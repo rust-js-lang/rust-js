@@ -689,6 +689,20 @@ jobs:
           path: target/junit
           if-no-files-found: error
           retention-days: 14
+      # Of each rule in shadow, what of the shard's failed tests its
+      # selection leaves out, as a push's line says it locally: a few bytes
+      # kept a month, which `bun scripts/ci.ts shadow-misses` counts
+      # across main's checks, what a rule's switch is judged by (ADR 1210).
+      - name: Shadow selections' misses
+        if: always() && !inputs.nightly && steps.test.outcome != 'skipped'
+        run: bun scripts/ci.ts shadow-missed target/junit target/selection.json target/shadow-missed/${{ matrix.shard }}.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always() && !inputs.nightly && steps.test.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: shadow-missed-${{ matrix.shard }}
+          path: target/shadow-missed/${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 30
       # What differs, blessed, as a patch to read and apply: never pushed.
       - name: Bless what differs
         if: failure() && steps.test.outcome == 'failure'

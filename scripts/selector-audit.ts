@@ -14,6 +14,11 @@
 //                                   it had one (#2482): said, not filed, the rule's switch
 //                                   read from them (ADR 1210)
 //
+// A check's own verdict of each rule in shadow, what of its shards' failed
+// tests the rule's selection leaves out, is `verdictOf`'s, kept by each
+// shard (`bun scripts/ci.ts shadow-missed`) and counted across `main`'s
+// checks by `bun scripts/ci.ts shadow-misses` (`missesAcross`, ADR 1210).
+//
 // Its input: bun's JUnit reports of the night's suite (scripts/test.ts
 // `--nightly`), and each check of `main` since the last green night, its
 // `selection` artifact (check.yml's `plan`).
@@ -21,6 +26,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { downloaded } from "./artifacts";
+import { shadowMissed } from "./select";
 
 const root = join(import.meta.dir, "..");
 
@@ -112,6 +118,45 @@ function file(missed: { file: string; cases: string[] }[], since: string | undef
   }
 }
 
+/** Each test file a directory's JUnit reports failed, and its cases. */
+export function failedInDir(dir: string): { file: string; cases: string[] }[] {
+  const reports = existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith(".xml")) : [];
+  return reports.flatMap((name) => failedIn(readFileSync(join(dir, name), "utf8")));
+}
+
+/** A shard's verdict of each rule in shadow: what of the tests the shard
+ * failed, `failed`, the rule's selection leaves out (`shadowMissed`, as a
+ * push's line says it). */
+export type Verdict = Record<string, string[]>;
+export function verdictOf(selection: { shadows?: Record<string, { all: boolean; files: string[]; cases: string[]; forms?: string[] }> }, failed: { file: string; cases: string[] }[]): Verdict {
+  const ran = failed.map(({ file, cases }) => ({ file, tests: cases }));
+  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));
+}
+
+/** Of the checks' verdicts, `runs` the newest first, each its shards'
+ * kept verdicts or none where it kept none: each rule's misses, and in how
+ * many checks it had a verdict. */
+export function missesAcross(runs: { sha: string; shards: Verdict[] | undefined }[]): { lines: string[]; totals: Record<string, { missed: number; checks: number }> } {
+  const totals: Record<string, { missed: number; checks: number }> = {};
+  const lines: string[] = [];
+  for (const { sha, shards } of runs) {
+    if (shards === undefined || shards.length === 0) {
+      lines.push(`${sha.slice(0, 9)}\tno verdict kept`);
+      continue;
+    }
+    const rules = [...new Set(shards.flatMap((shard) => Object.keys(shard)))].sort();
+    const said = rules.map((rule) => {
+      const missed = shards.flatMap((shard) => shard[rule] ?? []);
+      const total = (totals[rule] ??= { missed: 0, checks: 0 });
+      total.missed += missed.length;
+      total.checks++;
+      return `${rule} missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`;
+    });
+    lines.push(`${sha.slice(0, 9)}\t${said.join(", ")}`);
+  }
+  return { lines, totals };
+}
+
 if (import.meta.main) {
   const dir = process.argv[2];
   const shadow = process.argv.find((arg) => arg.startsWith("--shadow="))?.slice("--shadow=".length);
@@ -119,8 +164,7 @@ if (import.meta.main) {
     console.error("usage: bun scripts/selector-audit.ts <junit dir> [--shadow=<rule>]");
     process.exit(2);
   }
-  const reports = existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith(".xml")) : [];
-  const failed = reports.flatMap((name) => failedIn(readFileSync(join(dir, name), "utf8")));
+  const failed = failedInDir(dir);
   const merged = new Map<string, Set<string>>();
   for (const { file: test, cases } of failed) for (const name of cases) (merged.get(test) ?? merged.set(test, new Set()).get(test)!).add(name);
   for (const { file: test } of failed) if (!merged.has(test)) merged.set(test, new Set());

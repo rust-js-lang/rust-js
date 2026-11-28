@@ -11,4 +11,20 @@ export const mutations: Mutation[] = [
     replace: "    return false;",
     tests: ["test/select.test.ts", "-t", "a selector's miss"],
   },
+  {
+    name: "shadow-verdict-blind",
+    breaks: "a check's shard keeps no shadow's misses of its failures, so a rule's switch counts 0 missed over checks that missed (ADR 1210)",
+    file: "scripts/selector-audit.ts",
+    find: "  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));",
+    replace: "  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule]) => [rule, [] as string[]]));",
+    tests: ["test/select.test.ts", "-t", "keep each shadow's misses"],
+  },
+  {
+    name: "shadow-misses-unverdicted-counted",
+    breaks: "a check that kept no verdict counts as one with none missed, so checks from before the step, or expired, fill the switch's 30 (ADR 1210)",
+    file: "scripts/selector-audit.ts",
+    find: "    if (shards === undefined || shards.length === 0) {",
+    replace: "    if (shards === undefined) {",
+    tests: ["test/select.test.ts", "-t", "keep each shadow's misses"],
+  },
 ];

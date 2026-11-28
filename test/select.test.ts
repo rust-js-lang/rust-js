@@ -11,7 +11,7 @@ import { join, relative } from "node:path";
 import { jobSeconds, jobs, ranKey, totalKey } from "../scripts/checkFast";
 import { onlyPushedFiles, phases as pushPhases } from "../scripts/push";
 import { ownsTimes, slowest, timesLine, whoRuns } from "../scripts/devTimes";
-import { failedIn, misses } from "../scripts/selector-audit";
+import { failedIn, misses, missesAcross, verdictOf } from "../scripts/selector-audit";
 import { baselines, budgeted, capOf, type Costs, hunksAtMap, interaction, loadsArm, mapLine, movedUnits, osBranches, outcome, pushSelection, reachOf, type Reach, sanityRecord, select, type Selection, suiteFiles } from "../scripts/select";
 import { pathFunctions, readsOf, readsSources, type TestMap } from "../scripts/testMap";
 import { fixture, root } from "./support";
@@ -541,6 +541,35 @@ test("a test the night failed that no push's selection ran is a selector's miss"
   expect(misses(failed, [check([], ["two_fold.rs"]), check(["test/a.test.ts"])])).toEqual([]);
   expect(misses(failed, [check([], [], true)])).toEqual([]);
   expect(misses(failed, [])).toEqual(failed);
+});
+
+// A rule in shadow is switched on when about 30 checks of `main` said it
+// missed none of their failures (ADR 1210). Each check's verdict was a
+// line of a push's output alone, which no one could count; each CI shard
+// now keeps its own, `shadow-missed-<n>`, and `bun scripts/ci.ts
+// shadow-misses` counts them across `main`'s checks.
+test("a check's shards keep each shadow's misses of their failures, and they're counted across checks", () => {
+  const failed = [
+    { file: "test/a.test.ts", cases: [] },
+    { file: "test/corpus.test.ts", cases: ["two_fold.rs"] },
+  ];
+  const shadow = (files: string[], cases: string[] = [], all = false) => ({ all, files, cases });
+  // The edges' left out `test/a.test.ts`; the loads' ran both; the
+  // items' selected everything.
+  const verdict = verdictOf({ shadows: { edges: shadow(["test/corpus.test.ts"], ["two_fold.rs"]), loads: shadow(["test/a.test.ts", "test/corpus.test.ts"], ["two_fold.rs"]), items: shadow([], [], true) } }, failed);
+  expect(verdict).toEqual({ edges: ["test/a.test.ts"], loads: [], items: [] });
+  // A corpus case the shadow doesn't hold is its miss, by name.
+  expect(verdictOf({ shadows: { edges: shadow(["test/a.test.ts", "test/corpus.test.ts"]) } }, failed)).toEqual({ edges: ["test/corpus.test.ts: two_fold.rs"] });
+  // A selection with no shadows has no verdict.
+  expect(verdictOf({}, failed)).toEqual({});
+  const { lines, totals } = missesAcross([
+    { sha: "aaaaaaaaaaaa", shards: [verdict, { edges: [], loads: [], items: [] }] },
+    { sha: "bbbbbbbbbbbb", shards: undefined },
+    { sha: "cccccccccccc", shards: [{ edges: [], loads: [] }] },
+    { sha: "dddddddddddd", shards: [] },
+  ]);
+  expect(lines).toEqual(["aaaaaaaaa\tedges missed 1 (test/a.test.ts), items missed 0, loads missed 0", "bbbbbbbbb\tno verdict kept", "ccccccccc\tedges missed 0, loads missed 0", "ddddddddd\tno verdict kept"]);
+  expect(totals).toEqual({ edges: { missed: 1, checks: 2 }, items: { missed: 0, checks: 1 }, loads: { missed: 0, checks: 2 } });
 });
 
 // A push's check runs what its own change can affect (ADR 1101, amended):

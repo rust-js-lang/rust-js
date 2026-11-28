@@ -454,3 +454,42 @@ two items". Mutations: `edges-body-names-introduced`,
 `edges-attribute-the-holders`, `edges-insertion-the-holders`,
 `edges-inserted-attribute-unattached` (scripts/mutations/test-map.ts) and
 `edges-gap-from-the-holder` (scripts/mutations/testMapEdges.ts).
+
+## Amendment (2026-11-29, #2608): CI keeps each shadow's verdict, and one command counts it
+
+The switch condition is about 30 pushes with each rule's `missed 0`, plus
+the nightly audits. Each push's verdict was a line of `bun run push`'s
+output, on the machine that pushed. Nobody could count them. Now CI keeps
+its own:
+- **Each test shard of a check of `main`** runs `bun scripts/ci.ts
+  shadow-missed` after its suite (check.yml's step "Shadow selections'
+  misses"). Of the tests its JUnit reports failed, it finds what each
+  rule's selection in `selection.json` leaves out (`verdictOf` in
+  scripts/selector-audit.ts, by select.ts's `shadowMissed`, the same
+  function a push's line uses).
+  - The shard says each verdict in its step summary, `shadow edges: missed
+    0`.
+  - It keeps the verdict as an artifact, `shadow-missed-<shard>`, a JSON
+    object of each rule's misses: about 40 bytes, kept 30 days. That
+    outlives the 7 days `selection` is kept, so a count can reach back past
+    a week's pushes.
+- **`bun scripts/ci.ts shadow-misses [--runs=30]`** reads those artifacts
+  for `main`'s last completed checks (`missesAcross`). It prints one line
+  per check, `<sha>\tedges missed 0, items missed 0, loads missed 0`, or
+  `no verdict kept` where the check kept none (one from before this step,
+  or one whose artifacts expired). Then it prints each rule's total,
+  `edges: 0 missed in 28 of main's last 30 checks with a verdict`.
+
+This is the switch's counter. A rule switches on when that total is 0
+over about 30 checks with a verdict and 3 nights' `selector-audit.ts
+<dir> --shadow=<rule>`.
+
+A CI check's verdict is of the full rule (`selectChange`'s `full`), not
+of the push's own selection. It judges each shadow against what that
+check ran and failed, as a push's line judges it against the push's
+check. The step is CI's only (`bun scripts/ci.ts` is in `leftToCi`).
+
+Test: test/select.test.ts' "a check's shards keep each shadow's misses of
+their failures, and they're counted across checks". Mutations
+`shadow-verdict-blind` and `shadow-misses-unverdicted-counted`
+(scripts/mutations/selector-audit.ts).

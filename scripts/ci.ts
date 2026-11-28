@@ -10,6 +10,8 @@
 //   bun scripts/ci.ts control-parts          # in CI: the jobs a `--corpus` dispatch's shared control runs in, `parts` and `count` for $GITHUB_OUTPUT
 //   bun scripts/ci.ts nets                  # in CI: which of a job of nets' nets ran, and which failed, from its `STEPS`
 //   bun scripts/ci.ts prune-cache [--dry-run]    # in CI, after each check, nightly and test map: each cache family's newest 8 kept
+//   bun scripts/ci.ts shadow-missed <junit dir> <selection.json> <out>  # in CI, each test shard: each rule in shadow's misses of its failed tests
+//   bun scripts/ci.ts shadow-misses [--runs=30]  # each rule in shadow's misses across main's last checks, what its switch is judged by (ADR 1210)
 //
 // A run whose snapshots or rustc's lists differ uploads what blessing them
 // writes, as `bless-*` artifacts: applied here, to be read as a local bless
@@ -23,6 +25,7 @@ import { changedCases, changePicks, ROWS_PARTS, rowsShards, touchesAsync, touche
 import { changedSince, controlRuns, corpusCaseNames, type Mutation, mutationFile, mutations, TESTS_AS_IT_IS, testSet, testTimeout, wasmSplit } from "./mutations";
 import { outcome, type Selection, selectChange, suiteFiles } from "./select";
 import { downloaded } from "./artifacts";
+import { failedInDir, missesAcross, type Verdict, verdictOf } from "./selector-audit";
 import { browsers, caseFiles, controlParts, dealtByGroup, machine, drivesBrowser, fewestShards, type ShardFacts, shardFacts, shardTimings, testFileSeconds, timingsByShard, timingsUnder } from "./shard";
 import { timed, timings } from "./timing";
 
@@ -1015,6 +1018,35 @@ export function controlPartsOutput(count: number): string {
   return `parts=${JSON.stringify(Array.from({ length: count }, (_, i) => i + 1))}\ncount=${count}`;
 }
 
+/** A test shard's verdict of each rule in shadow (`verdictOf`): of the
+ * tests its JUnit reports in `junit` failed, what each rule's selection in
+ * `selection` leaves out, written to `out`, a few bytes its shard keeps as
+ * `shadow-missed-<n>`, and said in a line a rule for the step's summary. */
+function shadowMissed(junit: string, selection: string, out: string) {
+  const verdict = existsSync(selection) ? verdictOf(JSON.parse(readFileSync(selection, "utf8")), failedInDir(junit)) : {};
+  mkdirSync(join(out, ".."), { recursive: true });
+  writeFileSync(out, JSON.stringify(verdict));
+  for (const [rule, missed] of Object.entries(verdict)) console.log(`shadow ${rule}: missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`);
+}
+
+/** Each rule in shadow's misses across `main`'s last `count` completed
+ * checks, by the verdicts their shards kept, a line a check and the count
+ * across them: what a rule's switch is judged by (ADR 1210). A check that
+ * kept none, before its shards kept them or its artifacts expired, is said
+ * so and counted in none. */
+function shadowMisses(count: number) {
+  const listed: { databaseId: number; headSha: string }[] = JSON.parse(gh(["run", "list", "--workflow=check.yml", "--branch=main", "--event=push", "--status=completed", `--limit=${count}`, "--json=databaseId,headSha"]));
+  const verdicts = listed.map((run) => {
+    const into = join(root, "target", "shadow-missed", String(run.databaseId));
+    if (!downloaded(run.databaseId, ["--pattern=shadow-missed-*"], into)) return { sha: run.headSha, shards: undefined };
+    const files = existsSync(into) ? readdirSync(into, { recursive: true }).map(String).filter((name) => name.endsWith(".json")) : [];
+    return { sha: run.headSha, shards: files.map((name) => JSON.parse(readFileSync(join(into, name), "utf8")) as Verdict) };
+  });
+  const { lines, totals } = missesAcross(verdicts);
+  for (const line of lines) console.log(line);
+  for (const [rule, { missed, checks }] of Object.entries(totals)) console.log(`${rule}: ${missed} missed in ${checks} of main's last ${listed.length} checks with a verdict`);
+}
+
 if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   const branch = rest.find((arg) => !arg.startsWith("--"))
@@ -1033,8 +1065,10 @@ if (import.meta.main) {
     else if (command === "control-parts") console.log(controlPartsOutput(controlParts(machine().cores, corpusCaseNames().length, testTimeout)));
     else if (command === "nets") console.log(netsSummary(JSON.parse(process.env.STEPS ?? "{}")));
     else if (command === "prune-cache") await pruneCache(rest.includes("--dry-run"));
+    else if (command === "shadow-missed") shadowMissed(rest[0] ?? "", rest[1] ?? "", rest[2] ?? "");
+    else if (command === "shadow-misses") shadowMisses(Number(rest.find((arg) => arg.startsWith("--runs="))?.slice("--runs=".length) ?? 30));
     else {
-      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run]");
+      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run] | shadow-missed <junit dir> <selection.json> <out> | shadow-misses [--runs=30]");
       process.exit(2);
     }
   } catch (error) {
