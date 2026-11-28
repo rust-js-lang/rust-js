@@ -1033,9 +1033,10 @@ checked:
   Each phase's time is printed, the first, `turn`, its wait for the
   machine's turn, which a push takes before any other run waiting, and
   which a mutation run lets go to it between batches (ADR 1146, amended,
-  #2516) and a check:fast that took it between its jobs, those running
-  ended first or paused between their batches, its job of the change's
-  mutations (#2585), as check:fast's and a mutation run's lines say theirs too, where
+  #2516), and a check:fast or a retirement that took it, lending it,
+  once what it runs has ended or paused, a check's job of the change's
+  mutations between its batches, a retirement's check between its jobs
+  (#2585, #2651), as check:fast's and a mutation run's lines say theirs too, where
   each took the turn itself (#2517); and one line of them is appended to the
   machine's log of times, outside the repository (`RUST_JS_DEV_TIMES`,
   `~/rust-js-dev-times.log` unless given; `RUST_JS_MACHINE` and

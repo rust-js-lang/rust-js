@@ -33,7 +33,7 @@ import { ownCompiler, ownFolder } from "./own-compiler";
 import { said, strays } from "./strays";
 import { type CheckLogRun, checkLogRun } from "./checkLogs";
 import { expected, jobTimesStore, readJobTimes, recordJobTimes } from "./jobTimes";
-import { fairShare, holdLease, leaseStore, liveLeases, pushWaits, sharers, yieldWhenPaused } from "./leases";
+import { fairShare, holdLease, leaseStore, liveLeases, ownClock, pushWaits, relayPoll, sharers } from "./leases";
 import { elapsed, loadScale, median, shown, timed } from "./timing";
 import { devTimes, ownsTimes, slowest } from "./devTimes";
 
@@ -662,9 +662,6 @@ function busySince(): () => number {
  * and its output let go (`stopJob`). */
 export const stopGrace = 5_000;
 
-/** How often, in ms, check:fast's pool asks whether a push waits for its
- * turn, and whether its jobs have paused for it (#2585). */
-const yieldPoll = 250;
 
 /** A job's run, `pid`, the leader of a group of its own, stopped: its
  * group told to end, then killed `grace` ms on, and its pipes, `readers`,
@@ -780,30 +777,21 @@ export function run(
   const live = new Map<ReturnType<typeof Bun.spawn>, () => void>();
   let cutting = false;
   // A push waits for the turn this run holds (`pushWaits`, of a check that
-  // took it itself, not a push's own): no job more is started (`next`);
-  // once each running has ended or paused between its batches, a mutation
-  // run's (scripts/leases.ts' `pause`), the turn goes to the push and is
-  // waited for again, and the run and its jobs go on, no work lost, as a
-  // mutation run's batches do (#2516). Asked each `yieldPoll` ms while the
-  // pool runs, its last jobs too, after the last has started. Behind a
-  // whole check, three pushes waited about 1,600 s each; at its jobs' ends,
-  // 55 s on average, 171 s at most, of this machine's jobs; and its job of
-  // the change's mutations, past 3,600 s, was waited for whole (#2585).
-  // The ms the turn went to pushes, which each job's own time leaves out.
-  let yielded = 0;
-  const yielder = setInterval(() => {
-    if (cutting || (pending.length === 0 && running === 0)) return;
-    const jobs = [...live.keys()].map((p) => p.pid);
-    // A job between its runs, Bun's crash's rerun, has none: not paused.
-    if (jobs.length !== running) return;
-    const from = Date.now();
-    if (yieldWhenPaused(jobs)) yielded += Date.now() - from;
-  }, yieldPoll);
+  // took it itself, or of one in a retirement's lease, not a push's own):
+  // no job more is started (`next`); once each running has ended or paused
+  // between its batches, a mutation run's (scripts/leases.ts' `pause`), the
+  // turn goes to the push and is waited for again, and the run and its jobs
+  // go on, no work lost, as a mutation run's batches do (#2516): the lease's
+  // own look, `relayTick`, as the check took it lending it (`relays`).
+  // Behind a whole check, three pushes waited about 1,600 s each; at its
+  // jobs' ends, 55 s on average, 171 s at most, of this machine's jobs; and
+  // its job of the change's mutations, past 3,600 s, was waited for whole
+  // (#2585).
   const next = async (): Promise<Job | undefined> => {
     for (;;) {
       if (pending.length === 0) return undefined;
       if (!cutting && pushWaits()) {
-        await Bun.sleep(yieldPoll);
+        await Bun.sleep(relayPoll);
         continue;
       }
       const at = pending.findIndex((job) => running === 0 || (held + weight(job) <= share(cores) && heldMemory + job.memory <= share(budget)));
@@ -844,10 +832,9 @@ export function run(
       ran.push(
         (async () => {
           const start = Date.now();
-          const yieldedBefore = yielded;
           // Its own ms so far: its run, less the turn's yields to pushes
           // since it began, which it was paused for (#2585).
-          const ownMs = () => ranFor({ start, end: Date.now(), yielded: yielded - yieldedBefore });
+          const ownMs = ownClock(() => Date.now());
           const expected = Math.max(2, scale);
           // Its seconds, as the load scales them, and twice its own usual at
           // least: under the pool the load stays near the cores, and the
@@ -898,7 +885,7 @@ export function run(
           const { p, code, out, err } = ended;
           freed(holds, job.memory);
           // One a fail-fast run stopped: nothing of the compiler.
-          const paused = (yielded - yieldedBefore) / 1000;
+          const paused = (Date.now() - start - ownMs()) / 1000;
           if (cutting && code !== 0) return { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu: 0, cut: true } as Ran;
           const seconds = ownMs() / 1000;
           const stopped = code !== 0 && seconds >= timeout ? `, stopped at its ${timeout} s (×${scale.toFixed(1)} for the load)` : "";
@@ -955,7 +942,6 @@ export function run(
     .finally(() => {
       clearInterval(watching);
       clearInterval(sampling);
-      clearInterval(yielder);
     });
 }
 

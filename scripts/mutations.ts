@@ -32,7 +32,7 @@ import { elapsed, shown, timed } from "./timing";
 import { passed, summary } from "./test-summary";
 import { mutantsLock } from "./disk";
 import { ownCompiler } from "./own-compiler";
-import { acquire, holdLease, ownMemory, ownShare, runYielding, turnPhase, yieldBetween } from "./leases";
+import { acquire, holdLease, ownClock, ownMemory, ownShare, runYielding, turnPhase } from "./leases";
 import { makeSourceWorkspace, sourceFilesOf, sourceMutation } from "./source-mutations";
 import { installed } from "./checkFast";
 import { wasmPath } from "../wasm/web/site.ts";
@@ -1777,13 +1777,14 @@ export const retiredTrailer = "Retired-mutation";
  * run's dev-times line's (#2256). */
 const retirePhases: [string, number][] = [];
 
-/** `step()`, timed as `label` among `retirePhases`. */
+/** `step()`, timed as `label` among `retirePhases`: its own time, less
+ * what the run spent yielded to a push meanwhile (`ownClock`, #2651). */
 async function retirePhase<T>(label: string, step: () => Promise<T>): Promise<T> {
-  const began = performance.now();
+  const own = ownClock();
   try {
     return await step();
   } finally {
-    retirePhases.push([label, (performance.now() - began) / 1000]);
+    retirePhases.push([label, own() / 1000]);
   }
 }
 
@@ -1880,10 +1881,12 @@ async function retire(chosen: Mutation[], tree: string): Promise<void> {
   // the crate corpus's phase leaves half the cores free.
   let judged: Promise<void> = Promise.resolve();
   const unjudged: string[] = [];
+  // A push waiting gets the machine's turn between any two of the run's
+  // steps, its controls' too, and in its suite's check between its jobs,
+  // once what runs beside them, the name before's port and crate corpus,
+  // has ended: the retirement lends its turn (`relays`), starting nothing
+  // while a push waits (#2516, #2651).
   for (const [at, mutation] of chosen.entries()) {
-    // Between names, a push waiting gets the machine's turn, the name
-    // before judged first, so nothing of the run's runs beside it (#2516).
-    await yieldBetween(at, () => judged);
     // The crate as the run began, which each mutant is built from: gone,
     // none after can be, so the run stops here, naming them (#2272).
     if (!existsSync(crateSource)) {
@@ -2424,7 +2427,10 @@ async function main() {
   // there, and judged them.
   // Its wait for the machine's turn said apart (#2517), on its line, not
   // in its setup's phase.
-  phaseBegan += holdLease("mutations") ?? 0;
+  // A retirement lends its turn to what it runs, so a push waiting has it
+  // between its steps and its suite's jobs (#2651); a run of batches lets
+  // it go between them itself (`runYielding`).
+  phaseBegan += holdLease("mutations", { relays: retiring !== undefined }) ?? 0;
   const released = acquire(mutantsLock(root), {
     wait: 6 * 3_600_000,
     waiting: "waiting for this checkout's other mutation run, which builds in target/mutants",

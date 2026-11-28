@@ -137,28 +137,12 @@ export const mutations: Mutation[] = [
     tests: ["test/timing.test.ts", "-t", "fail-fast stop ends the run within seconds"],
   },
   {
-    name: "check-pool-never-yields",
-    breaks: "a check:fast that holds the machine's turn keeps it to its end however long a push waits, as three pushes waited about 1,600 s each behind a whole check (#2585)",
-    file: "scripts/checkFast.ts",
-    find: "    if (yieldWhenPaused(jobs)) yielded += Date.now() - from;\n",
-    replace: "    if (false) yielded += Date.now() - from;\n",
-    tests: ["test/leases.test.ts", "-t", "finishes its third after it \\(check\\)"],
-  },
-  {
     name: "check-starts-jobs-past-a-push",
     breaks: "a check:fast that holds the machine's turn starts its next job while a push waits for it, so the push waits for that job too, and for the next (#2585)",
     file: "scripts/checkFast.ts",
     find: "      if (!cutting && pushWaits()) {\n",
     replace: "      if (false) {\n",
     tests: ["test/leases.test.ts", "-t", "finishes its third after it \\(check\\)"],
-  },
-  {
-    name: "check-tail-never-yields",
-    breaks: "a check:fast yields its turn to a push only while it has jobs to start, so a push waits for its last jobs whole, its job of the change's mutations alone at its end past 3,600 s (#2585)",
-    file: "scripts/checkFast.ts",
-    find: "    if (cutting || (pending.length === 0 && running === 0)) return;\n",
-    replace: "    if (cutting || pending.length === 0) return;\n",
-    tests: ["test/leases.test.ts", "-t", "finishes its third after it \\(job\\)"],
   },
   {
     name: "check-lends-no-turn",

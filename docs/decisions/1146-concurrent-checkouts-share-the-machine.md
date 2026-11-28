@@ -326,7 +326,7 @@ Held by test/leases.test.ts:
   check whose one job is a mutation run's pool in its lease;
 - "a check's paused job waits for a job beside it that doesn't pause, and
   goes on when the push stops waiting";
-- "a push's own check's job never pauses for another push";
+- "a push's own check's job never pauses for another push" (now "a push's own check never pauses for another push, between its jobs", #2651);
 - "a check's job paused for a push isn't stopped by its timeout, and its
   recorded time leaves out the wait";
 - "a check's job lets each of two pushes have the turn once, between its
@@ -396,3 +396,96 @@ and pins push.ts' call before its `holdLease`. Mutations
 `push-beside-its-checkouts-run` and `pruner-ignores-a-yielded-run`;
 `push-not-first` retargeted. The retirement's yields, #2651's other part,
 are the next amendment's.
+
+## Amendment: a retirement lends its turn, and a run that lends it lets it go once what it runs has paused or ended (#2651, 2026-11-29)
+
+A retirement yielded only between its names (`yieldBetween`), never
+before its first. So its controls never yielded: the compiler build, the
+port, the unit tests and the crate corpus. A one-name retirement never
+yielded at all. And each name's work, its suite (a check:fast in its lease)
+plus the port and crate corpus beside the next name's suite, was about
+700–1,000 s, the 690–993 s four pushes waited.
+
+Now **one rule serves every run that lends its turn**, a check and a
+retirement alike, and it lives in `holdLease`'s `relays`:
+
+- **It starts nothing while a push waits.** check:fast's pool starts no
+  job (`next`), as before. Each child a run starts through test/child.ts'
+  `run` waits for the turn to be free first (`turnFree`). That is nothing
+  to wait for, so not even a turn of the event loop, unless the run lends
+  its turn and a push waits.
+- **It lets the turn go once each child process has paused for it or
+  ended** (`relayTick`, each 250 ms while it lives, `relayed` the
+  decision). Its children are `ps`'s, but the `ps` itself and its limit's
+  watcher (`childrenOf`, `limitWatcher`). A child the rule doesn't know
+  of can only keep the turn from going, never let it go while work runs.
+  It takes the turn again, then resumes them, as #2585's check did; its
+  pool's own yielder is gone. Where no push waits any more, those paused
+  are resumed at once.
+- **A run in its holder's lease that relays, a retirement's suite check,
+  pauses once it has no child process**: its jobs have ended and it
+  starts none more. Its holder, the retirement, lets the turn go once
+  that check has paused and the name before's port and crate corpus
+  beside it have ended. A push's own check also relays, but its push
+  lends nothing, so it never pauses.
+- **A run pauses only for the holder that is its parent** (`process.ppid`).
+  Every job's `RUST_JS_LEASED` names the run that holds the turn, so a
+  grandchild paused for it, a job of a retirement's check or a mutation run
+  a check's test starts, would wait for a holder that waits for its own
+  child to pause: no push would ever have the turn. It was latent in
+  #2585's protocol; the grandchild test failed on it.
+- **A guarded command's watcher is no child of the command**
+  (test/child.ts' `guarded` forks it twice). Each guarded command had one,
+  so a retirement's check, spawned guarded, never had none, and never
+  paused.
+- **Clocks are the run's own.** `ownClock` is a run's time less what it
+  spent yielded to a push. A paused run runs nothing across its pause, so
+  it counts none. It sets a child's deadline (test/child.ts' `spawned`
+  re-arms it for the yield), so a retirement's 40 min on its suite counts
+  no push's time. It also sets a check's job's timeout, line and job time, and each
+  retirement step's time (`retirePhase`).
+- **`yieldBetween` is gone**: the retirement lends its turn instead, which
+  covers between its names and much more. A mutation run's pool still
+  yields between its batches itself (`runYielding`), and lends nothing.
+
+So a push waits behind a retirement for its longest step that can't
+pause: a compiler build, the port about 60 s, the unit tests about 100 s,
+the crate corpus about 120 s, or its check's longest running test file.
+Before, it waited for a whole name or all the controls.
+
+Held by test/leases.test.ts:
+
+- "a run that lends its turn lets it go once each child has paused or none
+  runs, and in its holder's lease pauses once none runs": the decision, and
+  `childrenOf` without the `ps`;
+- "a retirement lets a push have the turn before its first name and between
+  its suite's jobs, once what runs beside them ends, never two holding it",
+  the stress test in #2585's shape. A retirement with a `--limit` runs a
+  control, then a "judged" child beside a suite check of two jobs. A push
+  waits during the control, and a second while the suite's first job runs.
+  Every mark is said with the turn's holder at that moment, and the whole
+  order is asserted. The first push has the turn after the control, before
+  the name. The second has it only after the suite has paused and the
+  judged child has ended. Each push has it once, and the retirement has it
+  again after each.
+- "a check's grandchild never pauses for it; the push has the turn once the
+  job ends";
+- "a child's deadline leaves out the time its parent yielded to a push";
+- the pins of the retirement's `relays` and `retirePhase`'s `ownClock`.
+- "a push's own check never pauses for another push, between its jobs",
+  #2585's test of a push's check's job, now of the check itself. Its job
+  pauses for no grandparent, and a check that paused between its jobs,
+  its push lending nothing, would wait for ever.
+
+The three process tests failed on the code before. The yield test's "names"
+form is gone, with `yieldBetween`. Mutations `lent-run-pauses-beside-its-children`,
+`holder-never-relays`, `pause-for-a-grandparent`,
+`watcher-counted-as-a-child`, `probe-counted-as-a-child`,
+`own-clock-counts-the-yield`, `deadline-counts-the-yield`,
+`spawn-past-a-waiting-push`, `guard-a-child-of-its-command`,
+`retire-phase-counts-the-yield`; `leased-run-never-pauses`,
+`check-yields-beside-a-running-job`,
+`paused-job-never-resumed-without-a-push`, `retire-never-yields` and
+`child-timeout-before-io-drain` retargeted; `names-never-yield`,
+`check-pool-never-yields` and `check-tail-never-yields` removed with their
+sites.

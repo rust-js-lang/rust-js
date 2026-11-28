@@ -28,11 +28,13 @@
 // names, lets the turn go between them where a push waits (`yieldToPush`),
 // and waits for it again, where it was in the queue: a push of a red
 // `main`'s fix waited 34 minutes behind one retirement, then behind the next.
-// A check lends its turn to its jobs (`relays`): a job that is itself such
-// a run, its mutations, pauses between its batches instead (`pausedStore`),
-// and the check, its holder, lets the turn go once every job it runs has
-// paused or ended, and resumes them once it has it again
-// (`yieldWhenPaused`). Only the holder takes or lets go of the turn (#2585).
+// A run that lends its turn to what it runs (`relays`), a check or a
+// retirement, starts nothing more while a push waits (`turnFree`), and lets
+// the turn go once each of its child processes has paused for it or ended,
+// and resumes them once it has it again (`relayTick`); one that is itself
+// such a run in its parent's lease, a retirement's check, or a mutation
+// run's pool between its batches, pauses instead (`pausedStore`). Only the
+// holder takes or lets go of the turn (#2585, #2651).
 //
 // A heavy run's limit is of its run, not of its waits for the turn (#2517):
 // an outer `timeout` counted both, so one that fit a one-mutant run killed
@@ -55,7 +57,7 @@ export const leaseStore = join(machineStore, "leases");
 
 /** A run's lease: its process, its checkout, what it is; and, of a check's,
  * that it lends its turn to its jobs: they pause for a push waiting, and it
- * lets the turn go between their batches (`relays`, `yieldWhenPaused`). */
+ * lets the turn go between their batches (`relays`, `relayTick`). */
 export type Lease = { pid: number; checkout: string; kind: string; lane?: true; relays?: true };
 
 /** The machine's turn of `store`'s leases: one run's at a time. */
@@ -170,7 +172,8 @@ export function turnPhase(): [string, number][] {
  * `RUST_JS_LEASED` set. Its wait for them, in ms, said once it's over, and
  * on the run's line (`turnPhase`). Its `limit`, `runLimit`'s, read before
  * the wait, so a wrong one is refused at once, and armed after it
- * (`watchLimit`): a run's limit is of its run, not its wait (#2517). */
+ * (`watchLimit`): a run's limit is of its run, not its wait (#2517). One
+ * that `relays` lends its turn to what it runs (`relay`). */
 export function holdLease(
   kind: string,
   {
@@ -184,6 +187,7 @@ export function holdLease(
 ): number | undefined {
   if (env.RUST_JS_LEASED) {
     lent = { kind, holder: Number(env.RUST_JS_LEASED), store, say };
+    if (relays) relay();
     return undefined;
   }
   const asked = Date.now();
@@ -208,6 +212,7 @@ export function holdLease(
   writeLease(at, lease);
   env.RUST_JS_LEASED = String(process.pid);
   if (!lane) held = { kind, since, store, at, lease, releaseTurn: releaseTurn!, say, every };
+  if (relays && !lane) relay();
   const release = () => {
     rmSync(at, { force: true });
     if (held) held.releaseTurn();
@@ -234,7 +239,12 @@ function armLimit(kind: string, limit: number, store: string, waited: number) {
     stdio: ["ignore", "ignore", "inherit"],
   });
   watcher.unref();
+  limitWatcher = watcher.pid;
 }
+
+/** The process that watches this run's limit (`armLimit`): a child of its
+ * own, which runs as long as the run, never one that pauses or ends. */
+let limitWatcher: number | undefined;
 
 /** Of the run `pid`, a heavy run of `kind` in `store`'s leases, given
  * `limit` seconds of its run: its run counted each `poll` ms but while it
@@ -327,10 +337,15 @@ let lent: { kind: string; holder: number; store: string; say: (line: string) => 
 
 /** Whether a push waits for the machine's turn this process holds; or, of
  * a job in its holder's lease, for the turn its holder holds and lends it,
- * a check's (`relays`): a push's own check holds none, and a job that
- * paused on the push's turn would wait for a resume none gives. */
+ * a check's or a retirement's (`relays`): a push's own check holds none,
+ * and a job that paused on the push's turn would wait for a resume none
+ * gives. Only of a job its holder started itself, its parent: each job's
+ * `RUST_JS_LEASED` names the run that holds the turn, so a job of a
+ * retirement's check, or a mutation run a check's test starts, would pause
+ * for a holder that waits for its own child to pause, never for it
+ * (#2651). */
 export function pushWaits(): boolean {
-  const holder = held !== undefined ? process.pid : lent !== undefined && lends(lent) ? lent.holder : undefined;
+  const holder = held !== undefined ? process.pid : lent !== undefined && process.ppid === lent.holder && lends(lent) ? lent.holder : undefined;
   if (holder === undefined) return false;
   return liveWaiters((held ?? lent)!.store).some((waiter) => waiter.kind === "push" && waiter.pid !== holder);
 }
@@ -359,12 +374,14 @@ export function yieldToPush(): boolean {
   if (!pushWaits()) return false;
   const turn = held;
   turn.say(`${turn.kind}: a push waits for the machine's turn: letting it go between batches, and waiting for it again (#2516)`);
+  const from = Date.now();
   rmSync(turn.at, { force: true });
   turn.releaseTurn();
   const asked = Date.now();
   turn.releaseTurn = takeTurn(turn.kind, turn.since, turn);
   waits = (waits ?? 0) + Date.now() - asked;
   writeLease(turn.at, turn.lease);
+  yielded += Date.now() - from;
   resume(turn.store);
   return true;
 }
@@ -372,7 +389,7 @@ export function yieldToPush(): boolean {
 /** This job paused for `holder`, which lends it its turn, a push waiting:
  * its mark written, and waited on until its holder removes it, once it has
  * the turn again (`yieldToPush`'s `resume`), or once no push waits
- * (`yieldWhenPaused`). It takes and lets go of no turn: its holder alone
+ * (`relayTick`). It takes and lets go of no turn: its holder alone
  * does, so the two never both hold it (#2613). A holder that ends ends its
  * job with it (test/child.ts' `guarded`). Whether it paused. */
 function pause({ kind, holder, store, say }: { kind: string; holder: number; store: string; say: (line: string) => void }): boolean {
@@ -381,7 +398,7 @@ function pause({ kind, holder, store, say }: { kind: string; holder: number; sto
   const mine = join(dir, `${process.pid}.json`);
   writeFileSync(`${mine}.writing`, JSON.stringify({ pid: process.pid, holder } satisfies Paused));
   renameSync(`${mine}.writing`, mine);
-  say(`${kind}: a push waits for the machine's turn its check holds: paused between batches while the check lets it go, and going on once it has it again (#2585)`);
+  say(`${kind}: a push waits for the machine's turn its holder holds: paused while the holder lets it go, and going on once it has it again (#2585)`);
   while (existsSync(mine)) Bun.sleepSync(20);
   return true;
 }
@@ -409,32 +426,85 @@ function resume(store: string) {
   for (const mark of pausedFor(store).values()) rmSync(mark, { force: true });
 }
 
-/** Of a check that lends its turn to its jobs, its jobs `running`, their
- * processes: where a push waits and each has paused for it (`pause`), or
- * none runs, the turn let go to the push and taken again, and they resumed
- * (`yieldToPush`); where one still runs, the push waits for it, as for any
- * job's end; and where no push waits, those paused resumed, a push gone
- * that one paused for. Whether it yielded (#2585). */
-export function yieldWhenPaused(running: number[]): boolean {
-  if (held === undefined) return false;
-  if (!pushWaits()) {
-    resume(held.store);
-    return false;
-  }
-  const paused = pausedFor(held.store);
-  if (!running.every((pid) => paused.has(pid))) return false;
-  return yieldToPush();
+/** How often, in ms, a run that lends its turn asks whether a push waits
+ * for it, and whether what it runs has paused (#2585). */
+export const relayPoll = 250;
+
+/** Whether this process lends its turn to what it runs (`relay`). */
+let relaying = false;
+
+/** The ms this process has spent yielded to a push, its turn let go and
+ * taken again (`yieldToPush`): what it runs across them, paused, keeps its
+ * time apart (`ownClock`). A paused run runs nothing across its pause. */
+let yielded = 0;
+
+/** A clock of this process's own time from now, `now`'s, less what it has
+ * spent yielded to a push since: a run's, a job's, a child's deadline and a
+ * step's time, none stopped or said slow for a push's time (#2585, #2651). */
+export function ownClock(now: () => number = () => performance.now()): () => number {
+  const began = now();
+  const before = yielded;
+  return () => now() - began - (yielded - before);
 }
 
-/** Of a run's items in turn, a retirement's names, before the one at `at`:
- * where a push waits for the turn this run holds, `before`, what of the
- * run's is still running, awaited, and the turn let go to the push and
- * waited for again (`yieldToPush`); never before the first. Whether it
- * yielded (#2516). */
-export async function yieldBetween(at: number, before: () => Promise<unknown>): Promise<boolean> {
-  if (at === 0 || !pushWaits()) return false;
-  await before();
-  return yieldToPush();
+/** Of a run that lends its turn, while a push waits for it, what to wait
+ * for, each `poll` ms, before it starts anything more: none waiting, so its
+ * children pause or end and the turn goes to the push (`relayTick`).
+ * `undefined`, nothing to wait for, where none waits, and of any other run,
+ * which never pauses what it starts: so a start isn't put off a turn of the
+ * event loop for nothing (#2651). */
+export function turnFree(poll = relayPoll): Promise<void> | undefined {
+  if (!relaying || !pushWaits()) return undefined;
+  return (async () => {
+    while (pushWaits()) await Bun.sleep(poll);
+  })();
+}
+
+/** This process's child processes, by `ps`, but the `ps` itself. */
+export function childrenOf(pid = process.pid): number[] {
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]);
+  const children: number[] = [];
+  for (const row of ps.stdout.toString().split("\n")) {
+    const fields = /^\s*(\d+)\s+(\d+)\s*$/.exec(row);
+    if (fields !== null && Number(fields[2]) === pid && Number(fields[1]) !== ps.pid) children.push(Number(fields[1]));
+  }
+  return children;
+}
+
+/** What a run that lends its turn does where a push waits, of its child
+ * processes `children` and those of them `paused` for it: of one that
+ * `holds` the turn, it lets it go once each has paused or none runs,
+ * `yield`, a child still running its to wait for, `wait`; of one in its
+ * holder's lease, a retirement's check, it pauses once none runs, `pause`,
+ * so nothing of it runs beside the push (#2651). */
+export function relayed(children: readonly number[], paused: ReadonlySet<number>, holds: boolean): "yield" | "pause" | "wait" {
+  if (holds) return children.every((pid) => paused.has(pid)) ? "yield" : "wait";
+  return children.length === 0 ? "pause" : "wait";
+}
+
+/** This process lending its turn to what it runs: each `relayPoll` ms,
+ * while it lives, `relayTick`. Of `holdLease`'s `relays`, so a run asks
+ * it once, a check and a retirement alike. */
+function relay() {
+  relaying = true;
+  setInterval(relayTick, relayPoll).unref();
+}
+
+/** One look of a run that lends its turn: where a push waits, by what its
+ * children are (`relayed`, its limit's watcher not counted), the turn let
+ * go to the push and taken again, its children then resumed
+ * (`yieldToPush`), or, in its holder's lease, it paused (`pause`); where
+ * none waits, those paused for it resumed, a push gone that one paused for
+ * (#2585, #2651). */
+function relayTick() {
+  if (!pushWaits()) {
+    if (held !== undefined) resume(held.store);
+    return;
+  }
+  const children = childrenOf().filter((pid) => pid !== limitWatcher);
+  const step = relayed(children, new Set(held === undefined ? [] : pausedFor(held.store).keys()), held !== undefined);
+  if (step === "yield") yieldToPush();
+  else if (step === "pause" && lent !== undefined) pause(lent);
 }
 
 /** `queue`'s batches run by `workers` at once, `one` each, a worker with

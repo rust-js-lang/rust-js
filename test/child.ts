@@ -9,6 +9,7 @@ import { dirname, resolve } from "node:path";
 import { keptBuildsAsync, keptCompile, keptCompileAsync } from "./compiles";
 import { compiler } from "./packages-of";
 import { workerJob } from "./workers";
+import { ownClock, turnFree } from "../scripts/leases";
 
 export type Exit = {
   code: number | null;
@@ -103,7 +104,12 @@ export const longestArgument = 32 * 4096;
  * leader, its pid, exit code and signal its own. The watcher goes with the
  * group, as `stopGroup` stops it once the command ends. */
 export function guarded(cmd: string[]): string[] {
-  const watch = '( while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 -$$ ) </dev/null >/dev/null 2>&1 & exec "$@"';
+  // The watcher forked twice, so it's no child of the command's: one that
+  // lends its turn to what it runs lets it go once its children have paused
+  // or ended (scripts/leases.ts' \`relayed\`), and a child of its own each
+  // command had, its watcher, kept a retirement's check from ever pausing
+  // (#2651).
+  const watch = '( ( while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 -$$ ) & ) </dev/null >/dev/null 2>&1; exec "$@"';
   return ["/bin/sh", "-c", watch, String(process.pid), ...cmd];
 }
 
@@ -304,7 +310,13 @@ export function treeBytes(tree: { pid: number; bytes: number }[], held: Map<numb
 
 /** `run`'s run of `cmd`, a compile kept or not (`test/compiles.ts`). */
 async function spawned(cmd: string[], cwd: string, timeout: number, env: Record<string, string | undefined>, memoryCap?: number): Promise<Exit> {
-  const began = performance.now();
+  // Of a run that lends its turn, started once no push waits for it, so
+  // what it runs pauses or ends and the push has the turn (#2651).
+  const free = turnFree();
+  if (free !== undefined) await free;
+  // Its time, its deadline's, is its own: less what its run spent yielded
+  // to a push meanwhile, as it paused (`ownClock`, #2651).
+  const own = ownClock();
   const p = Bun.spawn(guarded(cmd), { cwd, stdout: "pipe", stderr: "pipe", detached: true, env: { ...process.env, ...env } });
   let timedOut = false;
   let exited = false;
@@ -317,15 +329,22 @@ async function spawned(cmd: string[], cwd: string, timeout: number, env: Record<
     stopGroup(p.pid);
     cut ??= setTimeout(() => readers.forEach((reader) => reader.cancel()), grace);
   };
-  const timer = setTimeout(() => {
-    // A blocked parent can queue both this deadline and a completed exit.
-    // Drain pending I/O before deciding that the child is still running.
+  const deadline = (after: number): Timer =>
     setTimeout(() => {
-      if (exited) return;
-      timedOut = true;
-      stop();
-    }, 0);
-  }, timeout);
+      // A blocked parent can queue both this deadline and a completed exit.
+      // Drain pending I/O before deciding that the child is still running.
+      setTimeout(() => {
+        if (exited) return;
+        const left = timeout - own();
+        if (left > 0) {
+          timer = deadline(left);
+          return;
+        }
+        timedOut = true;
+        stop();
+      }, 0);
+    }, after);
+  let timer = deadline(timeout);
   // Each second, what it and what it started hold: past the cap, each is
   // stopped, a process another started in a group of its own too.
   const watching =
@@ -360,7 +379,7 @@ async function spawned(cmd: string[], cwd: string, timeout: number, env: Record<
   // it started may hold open: that goes with it then.
   void p.exited.then(() => {
     exited = true;
-    observedMs = performance.now() - began;
+    observedMs = own();
     clearTimeout(timer);
     clearInterval(watching);
     stop();

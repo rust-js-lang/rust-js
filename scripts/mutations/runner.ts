@@ -470,8 +470,8 @@ export const mutations: Mutation[] = [
     name: "retire-never-yields",
     breaks: "a retirement holds the machine's turn through all its names while a push waits, 34 minutes behind one on 2026-11-24 (#2516)",
     file: "scripts/mutations.ts",
-    find: "    await yieldBetween(at, () => judged);\n",
-    replace: "",
+    find: "  phaseBegan += holdLease(\"mutations\", { relays: retiring !== undefined }) ?? 0;\n",
+    replace: "  phaseBegan += holdLease(\"mutations\") ?? 0;\n",
     tests: ["test/leases.test.ts", "-t", "let the turn go through leases' own"],
   },
   {
@@ -529,5 +529,13 @@ export const mutations: Mutation[] = [
     find: "  if (args.every((arg) => arg.startsWith(flag) || arg.startsWith(\"--limit=\"))) return undefined;\n",
     replace: "  if (args.every((arg) => arg.startsWith(flag))) return undefined;\n",
     tests: ["test/mutation-changes.test.ts", "-t", "a push type-checks the mutations of each file"],
+  },
+  {
+    name: "retire-phase-counts-the-yield",
+    breaks: "a retirement's step says the time it spent yielded to a push as its own, a slow step on its line (#2517, #2651)",
+    file: "scripts/mutations.ts",
+    find: "  const own = ownClock();\n  try {\n    return await step();\n",
+    replace: "  const began = performance.now();\n  const own = () => performance.now() - began;\n  try {\n    return await step();\n",
+    tests: ["test/leases.test.ts", "-t", "let the turn go through leases' own"],
   },
 ];
