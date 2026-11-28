@@ -116,6 +116,48 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     }
 }
 
+/// The fields of what its parameter `param` refers to that `body`'s result
+/// reborrows, `|p| &p.inner.y`'s `[inner, y]`, each with its type, its
+/// result `&(*p).inner.y`, or a reborrow or copy of a reference made so,
+/// each local on the way written once (#2650): where a pointer to what it
+/// gives is in its caller's place. `None` of a result made otherwise, a
+/// call's, an index's, a variant's field's, and of one no field's, `|p| p`.
+pub(crate) fn reborrowed_fields<'tcx>(
+    body: &mir::Body<'tcx>,
+    param: Local,
+) -> Option<Vec<(rustc_abi::FieldIdx, Ty<'tcx>)>> {
+    use crate::body_queries::{Borrowed, Write, the_write};
+    let mut local = mir::RETURN_PLACE;
+    let mut fields = Vec::new();
+    for _ in 0..STEPS {
+        if local == param {
+            return (!fields.is_empty()).then_some(fields);
+        }
+        local = match the_write(body, local, Borrowed::Mutably)? {
+            Write::Statement(Rvalue::Ref(_, _, place)) => {
+                let (PlaceElem::Deref, rest) = place.projection.split_first()? else {
+                    return None;
+                };
+                let mut steps = Vec::with_capacity(rest.len() + fields.len());
+                for elem in rest {
+                    let PlaceElem::Field(field, ty) = elem else {
+                        return None;
+                    };
+                    steps.push((*field, *ty));
+                }
+                steps.extend(fields);
+                fields = steps;
+                place.local
+            }
+            Write::Statement(Rvalue::Use(mir::Operand::Copy(place) | mir::Operand::Move(place), _)) => {
+                place.as_local()?
+            }
+            _ => return None,
+        };
+    }
+    None
+}
+
 /// How a function's result is made of its parameter `param`, its index
 /// (`returned_from`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

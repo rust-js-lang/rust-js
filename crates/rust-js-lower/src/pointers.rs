@@ -31,6 +31,7 @@ pub use lending::{lends_a_place_handle, made_once_of};
 mod keeps;
 pub use keeps::{Libraries, argument_may_keep, closure_may_keep, pointer_may_keep, pointer_may_keep_behind};
 mod returned;
+pub(crate) use returned::reborrowed_fields;
 pub(crate) use returned::{Returned, Via, returned_iterator};
 mod rewritten;
 pub(crate) use catalog::address_facts;

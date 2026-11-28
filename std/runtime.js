@@ -12386,7 +12386,7 @@ export function $guardTicket(guard) {
 // object itself (`object`), a box writing through the handle `made` is
 // (`box`), or a `{ value }`; a guard of a cell, whose own guards a
 // mapped one's release would meet, refused, as the user decided (ADR 0328).
-export function $guardOf(made, form, ticket) {
+export function $guardOf(made, form, ticket, place) {
   if (form === "cell") {
     throw $unsupported("rust-js does not support a guard mapped to a cell, whose own guards would release what the mapped one holds (ADR 0328)");
   }
@@ -12403,7 +12403,10 @@ export function $guardOf(made, form, ticket) {
             },
           }
         : { value: made };
-  if (form !== "object") $mappedGuards.add(guard);
+  // Where what it lends is, a place in its cell, `$place`, where it's
+  // known (#2650).
+  if (place !== undefined) Object.defineProperty(guard, "$place", { value: place });
+  else if (form !== "object") $mappedGuards.add(guard);
   // Of a borrow nothing counted, a field's no borrow of which can meet
   // another, nothing owed (ADR 0863).
   if (typeof ticket.cell !== "object" || ticket.cell === null) return guard;
@@ -12418,9 +12421,9 @@ export function $guardOf(made, form, ticket) {
 // what `guard` guards, gives, in `form`, which releases what `guard`
 // held as it drops; where `f` panics, `guard` released first, as std
 // drops it as the panic unwinds (#1275).
-export function $guardMap(guard, made, form) {
+export function $guardMap(guard, made, form, place) {
   const part = $unwinds(made, () => $unborrow(guard));
-  return $guardOf(part, form, $guardTicket(guard));
+  return $guardOf(part, form, $guardTicket(guard), place);
 }
 
 // `Ref::filter_map(guard, f)`: `Ok` of a guard of what `f` gives, or of

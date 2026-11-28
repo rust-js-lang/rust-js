@@ -397,18 +397,29 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     ) -> bool {
         use crate::body_queries::{Borrowed, Write, the_write};
         use rustc_middle::mir::{Operand, Rvalue};
-        // The guard a map's call made, borrowed since for its `deref`.
+        // The guard a map's call made, borrowed since for its `deref`,
+        // whose closure's result is no place `mapped_fields` knows.
         let mapped = |guard: rustc_middle::mir::Local| {
             body.basic_blocks.iter().any(|block| {
-                let rustc_middle::mir::TerminatorKind::Call { func, destination, .. } = &block.terminator().kind else {
+                let rustc_middle::mir::TerminatorKind::Call {
+                    func,
+                    args,
+                    destination,
+                    ..
+                } = &block.terminator().kind
+                else {
                     return false;
                 };
                 *destination == guard.into()
-                    && crate::fn_def(func.ty(&body.local_decls, self.tcx)).is_some_and(|(def_id, args)| {
-                        matches!(
-                            self.recognition().classify(def_id, args),
-                            Some(crate::recognition::Std::GuardMap { .. })
-                        )
+                    && crate::fn_def(func.ty(&body.local_decls, self.tcx)).is_some_and(|(def_id, generic_args)| {
+                        match self.recognition().classify(def_id, generic_args) {
+                            Some(crate::recognition::Std::GuardMap { op, .. }) => {
+                                let closure = args.get(1).map(|f| f.node.ty(&body.local_decls, self.tcx));
+                                op != crate::std_types::cell::GuardMapOp::Map
+                                    || closure.and_then(|closure| self.mapped_fields(closure)).is_none()
+                            }
+                            _ => false,
+                        }
                     })
             })
         };
@@ -425,6 +436,60 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
             false
         })
+    }
+
+    /// The fields of what it's given that `closure`, a `Ref::map`'s or a
+    /// `RefMut::map`'s, gives a reference into, `|p| &p.inner.y`'s, each
+    /// with its type (`reborrowed_fields`), so the guard it makes carries
+    /// their place, `$place`, where a pointer to what it lends is (#2650).
+    /// `None` of a closure that gives another, or of no MIR here.
+    pub fn mapped_fields(&self, closure: Ty<'tcx>) -> Option<Vec<(FieldIdx, Ty<'tcx>)>> {
+        let ty::Closure(def_id, _) = *closure.kind() else {
+            return None;
+        };
+        if !def_id.is_local() || !self.tcx.is_mir_available(def_id) {
+            return None;
+        }
+        // Past its captures, `_1`, what it's given, `_2`.
+        let body = self.tcx.optimized_mir(def_id);
+        crate::pointers::reborrowed_fields(body, rustc_middle::mir::Local::from_usize(2))
+    }
+
+    /// Of a guard `Ref::map` or `RefMut::map` makes of `guarded`, what the
+    /// guard it's given guards, of type `held`, by `closure`: the pointer to
+    /// the place its closure's result reborrows (`mapped_fields`), in a crate
+    /// that asks an address, `$ptr(guard, "b", 4)`, rooted in `guarded`
+    /// where it's a field of a field, which the guard carries (#2650).
+    /// `None` elsewhere, or where a step's layout isn't known here.
+    pub fn mapped_place(&self, closure: Ty<'tcx>, guarded: Expr, held: Ty<'tcx>, span: Span) -> R<Option<Expr>> {
+        if !self.krate.stored_places.asks() {
+            return Ok(None);
+        }
+        let Some(fields) = self.mapped_fields(closure) else {
+            return Ok(None);
+        };
+        let (mut place, mut ty, mut at, mut offset) = (guarded.clone(), held, 0, 0);
+        for &(field, field_ty) in &fields {
+            let Some(layout) = self.layout(ty) else {
+                return Ok(None);
+            };
+            offset = layout.fields.offset(field.as_usize()).bytes();
+            at += offset;
+            place = self.project(place, ty, field.as_usize());
+            ty = field_ty;
+        }
+        let pointer = self.pointer_to(place, ty, Offset::At(offset), span)?;
+        // A field of a field's, rooted where its address is, in what the
+        // guard guards (#1089).
+        if fields.len() < 2 || pointer.helper_call_of("$ptr").is_none() {
+            return Ok(Some(pointer));
+        }
+        let js::ExprKind::Call(callee, mut given) = pointer.kind else {
+            unreachable!("a call of `$ptr`")
+        };
+        given.resize_with(3, Expr::js_undefined);
+        given.extend([guarded, Expr::int(i128::from(at))]);
+        Ok(Some(Expr::call(*callee, given)))
     }
 
     /// Whether `local` of `body` is what a call `lent` says of made, or a

@@ -62,7 +62,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         (guard, f): (Expr, Expr),
         (call, guard_ty): (&Call<'_, 'tcx>, Ty<'tcx>),
         out: &mut Vec<Stmt>,
-    ) -> Expr {
+    ) -> R<Expr> {
         let output = (self.tcx.fn_sig(call.def_id).instantiate(self.tcx, call.generic_args))
             .skip_normalization()
             .skip_binder()
@@ -70,6 +70,17 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let output = self.tcx.erase_and_anonymize_regions(output);
         let guard = self.spill(Role::Guard, guard, out);
         let guarded = self.guard_value(guard.clone(), guard_ty, mutable);
+        // Where what it lends is, which the guard carries (#2650).
+        let place = match op {
+            GuardMapOp::Map => {
+                let ty::Adt(_, guard_args) = guard_ty.peel_refs().kind() else {
+                    unreachable!("a guard")
+                };
+                let held = guard_args.types().next().expect("what it guards");
+                self.mapped_place(call.tys[1], guarded.clone(), held, call.span)?
+            }
+            _ => None,
+        };
         let made = Expr::arrow(
             Vec::new(),
             vec![StmtKind::Return(Some(Expr::call(f, vec![guarded]))).at(js::Span::NONE)],
@@ -88,7 +99,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             GuardMapOp::FilterMap => "$guardFilterMap",
             GuardMapOp::MapSplit => "$guardMapSplit",
         };
-        Expr::call_helper(name, [vec![guard, made], forms].concat())
+        Ok(Expr::call_helper(
+            name,
+            [vec![guard, made], forms, place.into_iter().collect()].concat(),
+        ))
     }
 
     /// The form of a guard of type `guard`, as `guard_value` reads it: the
@@ -845,7 +859,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 Expr::call(Expr::helper(if lock { "$tryLock" } else { "$tryBorrow" }), given)
             }
             Std::GuardValue { mutable } => self.guard_value(arg(), generic_args.type_at(0), mutable),
-            Std::GuardMap { mutable, op } => self.guard_map((op, mutable), (arg(), arg()), (&call, tys[0]), out),
+            Std::GuardMap { mutable, op } => self.guard_map((op, mutable), (arg(), arg()), (&call, tys[0]), out)?,
             Std::Lock => locked("$lockedValue", arg(), false),
             // `mem::drop(x)` is `x`'s destructor, run now (ADR 0098).
             // Of a guard of a field's `RefCell` no borrow of which can meet

@@ -40,4 +40,20 @@ export const mutations: Mutation[] = [
     replace: "    if false && walking.contains(&fn_id) {\n",
     tests: ["test/corpus.test.ts", "-t", "^in_place_collect_capacity_through_recursion_refused.rs$"],
   },
+  {
+    name: "mapped-fields-unread",
+    breaks: "a closure's result that reborrows fields of what it's given, `|p| &p.b`, is no place known, so a guard `Ref::map` gives of it carries none and a pointer to what it lends is refused (#2650)",
+    file: "crates/rust-js-lower/src/pointers/returned.rs",
+    find: "            return (!fields.is_empty()).then_some(fields);\n",
+    replace: "            return None;\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_mapped_guard_lends.rs$"],
+  },
+  {
+    name: "mapped-fields-reversed",
+    breaks: "a reborrow's fields are put after those of what reborrows it, so `{ let inner = &p.inner; &inner.y }`'s place is `y` then `inner`, another field's (#2650)",
+    file: "crates/rust-js-lower/src/pointers/returned.rs",
+    find: "                steps.extend(fields);\n                fields = steps;\n",
+    replace: "                fields.extend(steps);\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_mapped_guard_lends.rs$"],
+  },
 ];

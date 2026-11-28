@@ -251,4 +251,20 @@ export const mutations: Mutation[] = [
     replace: "                *destination == guard.into() && crate::body_queries::the_write(body, guard, crate::body_queries::Borrowed::Mutably).is_some()\n",
     tests: ["test/diagnostics.test.ts", "-t", "a raw pointer to what a RefMut::map guard lends"],
   },
+  {
+    name: "mapped-place-unrooted",
+    breaks: "the place of a field of a field a mapped guard lends isn't rooted in what the guard guards, so its address is the inner struct's own allocation, not `16` (#2650)",
+    file: "crates/rust-js-lower/src/lent.rs",
+    find: "        if fields.len() < 2 || pointer.helper_call_of(\"$ptr\").is_none() {\n",
+    replace: "        if true {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_mapped_guard_lends.rs$"],
+  },
+  {
+    name: "mapped-place-refused",
+    breaks: "a pointer to what a mapped guard of a closure of fields lends is refused where the body maps it, though the guard carries its place (#2650)",
+    file: "crates/rust-js-lower/src/lent.rs",
+    find: "                                    || closure.and_then(|closure| self.mapped_fields(closure)).is_none()\n",
+    replace: "                                    || true\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_mapped_guard_lends.rs$"],
+  },
 ];

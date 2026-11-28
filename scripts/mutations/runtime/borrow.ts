@@ -247,8 +247,8 @@ export const mutations: Mutation[] = [
     name: "panicking-map-keeps-its-guard",
     breaks: "a map whose function panics keeps the guard it was given, the cell borrowed after the panic (#1275)",
     file: "crates/rust-js-program/src/runtime/borrow.js",
-    find: "function $guardMap(guard, made, form) {\n  const part = $unwinds(made, () => $unborrow(guard));\n",
-    replace: "function $guardMap(guard, made, form) {\n  const part = made();\n",
+    find: "function $guardMap(guard, made, form, place) {\n  const part = $unwinds(made, () => $unborrow(guard));\n",
+    replace: "function $guardMap(guard, made, form, place) {\n  const part = made();\n",
     tests: ["test/corpus.test.ts", "-t", "^ref_cell_guards_mapped.rs$"],
   },
   {
@@ -399,8 +399,16 @@ export const mutations: Mutation[] = [
     name: "mapped-guard-unmarked",
     breaks: "a guard `Ref::map` gave of a number isn't marked as one, so the address of what it lends, reached through a parameter, is the guard's own allocation, `68` where wasm32 gives `8` (#2650)",
     file: "crates/rust-js-program/src/runtime/borrow.js",
-    find: "  if (form !== \"object\") $mappedGuards.add(guard);\n",
+    find: "  else if (form !== \"object\") $mappedGuards.add(guard);\n",
     replace: "",
     tests: ["test/runtime-pointers.test.ts", "-t", "the address of what a mapped guard lends is refused"],
+  },
+  {
+    name: "mapped-guard-place-dropped",
+    breaks: "a guard `Ref::map` gives carries no place, though it's given one, so the address of what it lends is refused as it runs, where wasm32 gives `8` (#2650)",
+    file: "crates/rust-js-program/src/runtime/borrow.js",
+    find: "  if (place !== undefined) Object.defineProperty(guard, \"$place\", { value: place });\n  else if",
+    replace: "  if",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_mapped_guard_lends.rs$"],
   },
 ];

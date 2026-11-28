@@ -1788,3 +1788,30 @@ refused", and limitations.test's example. Mutations:
 `mapped-guard-unmarked`, `mapped-guard-address-made-up`,
 `mapped-guard-lend-unseen`, `mapped-guard-borrowed-mutably-unseen` and
 `mapped-guard-pointer-unrefused`.
+
+## Amendment: a mapped guard carries the place its closure's result reborrows (2026-11-29, #2650)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): the same addresses
+as Rust's.
+
+This amendment lifts the stopgap above for the closure shape most
+programs write. A `Ref::map` or `RefMut::map` closure whose result is a
+reborrow of fields of what it's given, `|p| &p.b` or `|p| &mut
+p.inner.y`, or a reborrow of such a reborrow, names a place in the cell
+(`reborrowed_fields`, pointers/returned.rs, read from the closure's MIR).
+In a crate that asks an address, that place is built where the map is
+made (`mapped_place`, lent.rs): `$ptr(guard, "b", 4)` from rustc's layout,
+rooted in what the guard guards when it is a field of a field (#1089).
+`$guardMap` takes it as `place`, and the guard it gives carries it as
+`$place`, the one record #2632 made. So a pointer to what the guard lends
+is that place, wherever the guard goes, through a parameter too.
+
+A closure of another shape, `|v| &v[0]`, has no known place. It keeps
+both refusals, compile time and run time, and the guide's limitations
+page says so. Held by `address_of_what_a_mapped_guard_lends` against
+wasm32: a field, a field of a field, one reborrowed in the closure, one
+written through `RefMut::map`, one reached through a call, and a `{ value
+}` cell's tuple. The diagnostics rows now refuse `|v| &v[0]`. Mutations:
+`mapped-fields-unread`, `mapped-fields-reversed`, `mapped-place-unrooted`,
+`mapped-place-refused` and `mapped-guard-place-dropped`; two were
+retargeted.
