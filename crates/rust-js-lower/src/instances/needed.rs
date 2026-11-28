@@ -361,6 +361,10 @@ fn gives_more<'tcx>(
         // crate's Rust reads what it reveals (ADR 1169, #1999).
         || item.is_some_and(|item| item.calling.has(rust_js_program::library::ItemFact::ReturnsJs))
         || super::failing::fails_given(calls.tcx, calls.foreign, calls.failing, (caller, callee, args))
+        // An impl's own provided method of `Iterator` its body calls on
+        // its type parameter, which its export, compiled before that impl
+        // was in its reach, runs std's default of (#2414).
+        || shortcuts_an_override(calls.tcx, (caller, callee, args))
         // An impl its body chooses by what the call gives that asks the
         // hint of what it makes, which its export made not knowing it (#2518).
         || crate::analysis::chooses_an_asking_impl(
@@ -369,6 +373,41 @@ fn gives_more<'tcx>(
             ty::TypingEnv::post_analysis(calls.tcx, caller),
             (callee, args),
         )
+}
+
+/// Whether `caller`'s call of `callee`, a library's function, given `args`,
+/// reaches an impl's own provided method of `Iterator` that its export ran
+/// std's default of (`recognition::reaches_an_override`, #2414): only where
+/// what it's given holds a type that isn't std's, or one left generic, as an
+/// impl not std's is reached no other way. Refused where the walk can't
+/// answer within its bound, never answered from part of it.
+fn shortcuts_an_override<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    (caller, callee, args): (DefId, DefId, ty::GenericArgsRef<'tcx>),
+) -> bool {
+    let not_std =
+        |part: Ty<'tcx>| matches!(part.kind(), ty::Adt(adt, _) if !crate::recognition::is_std_crate(tcx, adt.did()));
+    let may_hold = (args.iter().flat_map(|arg| arg.walk()).filter_map(|part| part.as_type()))
+        .any(|part| crate::generic_facts::is_type_parameter(part) || not_std(part));
+    if !may_hold {
+        return false;
+    }
+    let typing_env = ty::TypingEnv::post_analysis(tcx, caller);
+    match crate::recognition::reaches_an_override(tcx, typing_env, (callee, args)) {
+        crate::recognition::OverrideReach::None => false,
+        crate::recognition::OverrideReach::Override => true,
+        crate::recognition::OverrideReach::TooFar => {
+            tcx.dcx().span_err(
+                tcx.def_span(caller),
+                format!(
+                    "rust-js: whether `{}`, of its library, runs an iterator's own provided method that its library's JS runs std's default of takes more than {} bodies to answer (#2414): call it with fewer layers of generic code between it and the iterator",
+                    tcx.def_path_str(callee),
+                    crate::recognition::OVERRIDE_WALK_BOUND,
+                ),
+            );
+            false
+        }
+    }
 }
 
 /// Whether a call gives `callee`, a library's function, a type an `Rc` of

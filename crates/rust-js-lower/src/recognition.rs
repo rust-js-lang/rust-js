@@ -33,7 +33,8 @@ pub use methods::keeps_each;
 pub(crate) use wrappers::{IntNewtype, PinTarget, pin_pointer};
 mod overrides;
 pub(crate) use overrides::{
-    Override, dispatched_call, dispatched_override, given_by_dispatch, overridden_in_reach, overrides_in_reach,
+    OVERRIDE_WALK_BOUND, Override, OverrideReach, dispatched_call, dispatched_override, given_by_dispatch,
+    overridden_in_reach, overrides_in_reach, reaches_an_override,
 };
 mod own_steps;
 mod std_steps;

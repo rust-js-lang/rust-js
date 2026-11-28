@@ -34,7 +34,8 @@ dispatch.**
 - `recognition/overrides.rs` `overridden_in_reach(tcx, provided)`: whether
   any impl rustc loads, std's, the crate's or a library's, writes it,
   `impl_item_implementor_ids` of each of its trait's impls. A crate built on
-  this one, which may write one too, is #2414's second step (its manifest).
+  this one, which may write one too, is #2414's second step (amended
+  below: that crate compiles the function itself, no manifest fact).
 - `in_std_dictionary` asks it, of the methods compiled into `@rust-js/std`,
   so each dictionary of the trait carries the method its impl writes: the
   crate's own (impls.rs's library-default path) and std's compiled impls'
@@ -330,3 +331,47 @@ its own, `Override::self_ty`, never read from them, which a first version
 did and panicked on), against native, and the mutations
 `given-by-dispatch-none`, `dispatched-overrides-unrelayed`,
 `convention-own-parameters-dropped` and `override-self-from-its-instance`.
+
+## Amended: a library's generic code given an impl it never saw (2026-11-29, #2414 step 2)
+
+A library is compiled before its consumers, so `dispatched_override` of its
+compile sees none of their impls: its generic `it.partition(..)` on its `I`
+runs std's default, and a consumer's iterator that writes `partition`, or
+`position`, gave std's answer (`([2], [1, 3])` where native's own gives
+`([], [])`). Results change (ADR 0262), so Rust's dispatch holds.
+
+**The consumer compiles that function itself (ADR 0914's compiled-here
+path), where its body reaches an impl's own provided method.** One owner,
+`recognition/overrides.rs` `reaches_an_override(tcx, typing_env, (callee,
+args))`, walks the callee's MIR as the call instantiates it: the closures it
+makes, the library's and std's functions and impls' methods it calls, each
+once. A call of a `dispatchable` method of `Iterator` (none of the steps a
+JS iterator carries) on what's a type parameter there reaches an override
+where it resolves to an impl's own that isn't std's, or stays generic, the
+consumer's own `I` passed on, where an impl not std's writes the method
+(`written_not_by_std`). `instances/needed.rs` `gives_more` asks it, only of
+a call given a type not std's or a type parameter, so the consumer's copy
+is compiled, whose own call then dispatches (`$provided(it,
+"ownPartition", ..)`), and so are the private functions it calls.
+
+- **Bounded:** past `OVERRIDE_WALK_BOUND` (4096) bodies the answer is
+  `OverrideReach::TooFar`, a compile error naming the function, never an
+  answer from part of the walk.
+- **No manifest fact:** the walk reads what the library's metadata keeps
+  (ADR 0914), with the call's own arguments, as #2518's
+  `chooses_an_asking_impl` does. Where the library already dispatched,
+  having an override in its own reach, the copy is needless but runs the
+  same.
+- **Not yet:** a std adapter that forwards a provided method to what it
+  holds, `Fuse::find` its inner's, reaches the consumer's override in the
+  walk, so the function is compiled here, but the adapter's value carries
+  no `ownFind`, so its `$provided` runs std's default: #2653, by the same
+  owner.
+
+Proof: crate pair `library_generic_code_given_an_iterator_writing_its_own`
+(a library's `partition`, `position` and `find`, through a private and a
+public function, through the consumer's own generic code, a `count` taking
+the export) against native; mutations `override-reach-never-found`,
+`override-reach-stops-at-the-callee`, `override-reach-generic-never-given`,
+`override-shortcut-never-compiled-here` and
+`override-shortcut-of-std-types-alone`.

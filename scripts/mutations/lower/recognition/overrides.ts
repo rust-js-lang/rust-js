@@ -3,6 +3,30 @@ import type { Mutation } from "../../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "override-reach-never-found",
+    breaks: "no library function's body is seen to reach an impl's own provided method, so its export, which runs std's default, is called: a library's `it.partition(..)` given a consumer's iterator that writes `partition` gives std's `([2], [1, 3])` (#2414)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "                if runs_own {\n",
+    replace: "                if runs_own && false {\n",
+    tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
+  },
+  {
+    name: "override-reach-stops-at-the-callee",
+    breaks: "what a library function calls isn't walked, so one that reaches the consumer's own `position` through a private function, or a public one, runs std's default (#2414)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "                Some((ty::InstanceKind::Item(def), def_args)) => todo.push((def, def_args)),\n",
+    replace: "                Some((ty::InstanceKind::Item(_), _)) => {}\n",
+    tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
+  },
+  {
+    name: "override-reach-generic-never-given",
+    breaks: "a call the consumer's generic code leaves generic, its own `I` passed on, is taken to reach no override, so `dep::at_two(it)` of a `Counter` given through it runs std's default (#2414)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "                    None => written_not_by_std(tcx, called),\n",
+    replace: "                    None => false,\n",
+    tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
+  },
+  {
     name: "provided-overridden-nowhere",
     breaks: "no impl is seen to write its own of a trait's provided method, so generic code's `read_line` of a reader of the crate's that writes it runs std's default, which reads the buffer (#2414)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",

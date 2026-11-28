@@ -30,22 +30,130 @@ pub(crate) fn overridden_in_reach(tcx: TyCtxt<'_>, provided: DefId) -> bool {
 
 /// Whether generic code's call of `provided`, a provided method of
 /// `Iterator`, is Rust's dispatch on the steps it holds, `$provided` (#2414,
-/// #2421): an impl of the crate's or a library's writes its own of it, and
-/// it's none of the steps a JS iterator carries of its own already
-/// (`OwnStep`, `ownFold`; `size_hint`, its `hint`). std's own impls' are
-/// what their JS forms step as, and give what the default does, so they ask
-/// none. The one answer of where a call dispatches and of what a crate's
-/// iterator carries (`own_provided`).
+/// #2421): it's `dispatchable`, and an impl of the crate's or a library's
+/// writes its own of it. Where none does, every call of it runs std's
+/// default, or std's own impl's, whose body may forward it (#2653). The one
+/// answer of where a call dispatches and of what a crate's iterator carries
+/// (`own_provided`).
 pub(crate) fn dispatched_override(tcx: TyCtxt<'_>, provided: DefId) -> bool {
+    dispatchable(tcx, provided) && written_not_by_std(tcx, provided)
+}
+
+/// Whether `provided` is a provided method of `Iterator` generic code's
+/// call of which may dispatch: none of the steps a JS iterator carries of its
+/// own already (`OwnStep`, `ownFold`; `size_hint`, its `hint`), which reach
+/// an impl's own however they're called.
+fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
     let iterator = super::std_item(tcx, super::StdItem::Iterator);
     let name = tcx.item_name(provided);
     tcx.trait_of_assoc(provided) == Some(iterator)
         && tcx.defaultness(provided).has_value()
         && super::OwnStep::of_method(name.as_str()).is_none()
         && name.as_str() != "size_hint"
-        && tcx
-            .all_impls(iterator)
-            .any(|imp| !super::is_std_crate(tcx, imp) && tcx.impl_item_implementor_ids(imp).contains_key(&provided))
+}
+
+/// Whether an impl rustc loads, not std's, writes its own `provided`.
+fn written_not_by_std(tcx: TyCtxt<'_>, provided: DefId) -> bool {
+    let Some(trait_id) = tcx.trait_of_assoc(provided) else {
+        return false;
+    };
+    (tcx.all_impls(trait_id))
+        .any(|imp| !super::is_std_crate(tcx, imp) && tcx.impl_item_implementor_ids(imp).contains_key(&provided))
+}
+
+/// The most bodies `reaches_an_override` walks of one call: past it, the
+/// question is refused, never answered from what it walked (#2414).
+pub(crate) const OVERRIDE_WALK_BOUND: usize = 4096;
+
+/// What `reaches_an_override` found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum OverrideReach {
+    /// No call it reaches is an override.
+    None,
+    /// A call of a dispatchable provided method on what's a type parameter
+    /// where it's called runs an impl's own, not std's, or what the call
+    /// leaves generic, of which an impl in reach writes one.
+    Override,
+    /// It walked `OVERRIDE_WALK_BOUND` bodies without an answer.
+    TooFar,
+}
+
+/// Whether the body of `callee`, a library's function or std's, given
+/// `args`, reaches a call of `Iterator`'s provided method on what's a type
+/// parameter there, generic code's call, that Rust's dispatch runs as an
+/// impl's own that isn't std's (#2414): through the functions and closures
+/// it calls, the library's and std's, std's own impls' methods, which may
+/// forward the method to what they hold, `Fuse::find` its inner's (#2653),
+/// each instantiated as the call gives it. A body compiled before that impl
+/// was in its reach called the default there, as `dispatched_override` of
+/// its compile said, so its caller compiles its own of it, whose own call
+/// then dispatches (ADR 0914). The crate's own bodies aren't walked: each
+/// dispatches itself.
+pub(crate) fn reaches_an_override<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    (callee, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+) -> OverrideReach {
+    use rustc_middle::{mir, ty};
+    let mut todo = vec![(callee, args)];
+    let mut seen: rust_js_program::collections::IndexSet<(DefId, ty::GenericArgsRef<'tcx>)> = Default::default();
+    while let Some((id, given)) = todo.pop() {
+        if id.is_local() || !seen.insert((id, given)) || !tcx.is_mir_available(id) {
+            continue;
+        }
+        if seen.len() > OVERRIDE_WALK_BOUND {
+            return OverrideReach::TooFar;
+        }
+        let instantiated = |args: ty::GenericArgsRef<'tcx>| {
+            tcx.try_instantiate_and_normalize_erasing_regions(given, typing_env, ty::EarlyBinder::bind(tcx, args))
+                .ok()
+        };
+        for data in tcx.optimized_mir(id).basic_blocks.iter() {
+            for statement in &data.statements {
+                if let mir::StatementKind::Assign(assign) = &statement.kind
+                    && let mir::Rvalue::Aggregate(kind, _) = &assign.1
+                    && let mir::AggregateKind::Closure(closure, closure_args) = **kind
+                    && let Some(closure_args) = instantiated(closure_args)
+                {
+                    todo.push((closure, closure_args));
+                }
+            }
+            let mir::TerminatorKind::Call { func, .. } = &data.terminator().kind else {
+                continue;
+            };
+            let Some((called, called_args)) = func.const_fn_def() else {
+                continue;
+            };
+            let Some(now) = instantiated(called_args) else {
+                continue;
+            };
+            let resolved = crate::traits::resolve(tcx, typing_env, called, now).ok().flatten();
+            // Generic code's own call, on its type parameter.
+            if dispatchable(tcx, called)
+                && called_args
+                    .types()
+                    .next()
+                    .is_some_and(crate::generic_facts::is_type_parameter)
+            {
+                let runs_own = match resolved {
+                    // Still generic where the walk began: an impl in reach
+                    // may be given.
+                    None => written_not_by_std(tcx, called),
+                    Some(instance) => instance.def_id() != called && !super::is_std_crate(tcx, instance.def_id()),
+                };
+                if runs_own {
+                    return OverrideReach::Override;
+                }
+            }
+            match resolved.map(|instance| (instance.def, instance.args)) {
+                Some((ty::InstanceKind::Item(def), def_args)) => todo.push((def, def_args)),
+                Some(_) => {}
+                None if tcx.trait_of_assoc(called).is_none() => todo.push((called, now)),
+                None => {}
+            }
+        }
+    }
+    OverrideReach::None
 }
 
 /// Whether generic code's call of `Iterator`'s provided method `id` of

@@ -2283,7 +2283,10 @@ What JS sees of a crate:
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,
   IVecCollect))`; a `&mut` of it or a `map` of it runs std's, as std's
-  impls for those pass none on (#2430).
+  impls for those pass none on (#2430). A library's generic function that
+  calls one on its `I`, given a consumer's iterator whose impl writes it,
+  is compiled by that consumer, whose copy dispatches, as the library's own
+  JS, compiled before that impl was in its reach, runs std's (#2414).
 - **A `dyn Debug` stored or passed is `{ value, impl }` too,** shown as
   `d.impl.fmt(d.value)`, or `d.impl.fmt(d.value, { alternate: true })` for
   `{:#?}`, so its `fmt` runs each time it's shown, as Rust's does. One
