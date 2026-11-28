@@ -100,4 +100,12 @@ export const mutations: Mutation[] = [
     replace: "const $checkAccessor = Object.freeze({});\n",
     tests: ["test/runtime-package.test.ts", "-t", "keeps no top-level statement"],
   },
+  {
+    name: "checked-callback-drop-lost",
+    breaks: "a callback's checked wrapper carries no drop of the function it checks, so a `Box<dyn Fn>` given to a library's generic `boxed<F: Fn>` is boxed with the new drop set on the wrapper, which drops itself until the stack overflows (#2644)",
+    file,
+    find: "  if (f[$disposeKey] !== undefined) checked[$disposeKey] = f[$disposeKey];\n",
+    replace: "",
+    tests: ["test/crates-pairs-2.test.ts", "-t", "library_boxed_function_boxed_again"],
+  },
 ];

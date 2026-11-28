@@ -116,3 +116,27 @@ that holds them, is unchecked, as before.
   - a binding's result checked, and its text left alone.
 - The mutations in `scripts/mutations/lower/boundary/callbacks.ts` and
   `results.ts`.
+
+## Amendment: a checked callback carries its function's drop (2026-11-29, #2644)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so
+Rust's behavior is kept.
+
+The wrapper `$checkCallback` makes is the value Rust then holds in place
+of the function it checks, but it carried no `Symbol.dispose` of that
+function. A library's generic `boxed<F: Fn() -> usize>(f: F) -> Box<dyn
+Fn() -> usize>` that was given a `Box<dyn Fn>` therefore boxed a wrapper
+with no drop. `$dropping` ([0484](0484-a-returned-closure-carries-its-drop.md),
+#1221) set the new box's drop on the wrapper itself, and that drop was
+`$dispose(f)` of the reassigned `f`, so it called itself. Native Rust drops
+the inner box once; the JS overflowed the stack (found by the nightly's
+metamorphic net, its `library` rewrite of `boxed_function_boxed_again.rs`).
+**The wrapper carries the drop of the function it checks, where that
+function carries one.** `$dropping` then sees a function that carries a
+drop, and boxes it as #1221 intends: a function of its own that calls the
+wrapper, whose drop drops it.
+
+`test/crates/pairs/library_boxed_function_boxed_again` compares the
+issue's library and consumer against native Rust. The mutation
+`checked-callback-drop-lost` in
+`scripts/mutations/runtime/boundary_checks.ts` removes the drop.

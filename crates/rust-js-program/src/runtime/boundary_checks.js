@@ -447,7 +447,13 @@ function $checkCell(value, where, none, inner) {
 // result checked where it returns, `discounted(rule) returned -100,
 // expected a u32`, its `name` and `length` the function's, as Rust may
 // read them (`js::function::name`). One Rust ignores the result of, or
-// that may give back anything, is given as it is.
+// that may give back anything, is given as it is. The wrapper is the value
+// Rust holds, `f` itself to Rust, so it carries `f`'s drop, `$dropping`'s,
+// where `f` carries one: a `Box<dyn Fn>` given to a library's generic
+// `boxed<F: Fn>(f: F) -> Box<dyn Fn>`, its parameter checked, is boxed as
+// one that carries a drop already, a function holding it, whose drop drops
+// it, not the wrapper given the new drop, which then dropped itself until
+// the stack overflowed (#2644).
 function $checkCallback(f, where, output, none) {
   if ($checkNone(f, none)) return f;
   if (typeof f !== "function") $checkFailed(TypeError, where, "a function", f);
@@ -465,6 +471,7 @@ function $checkCallback(f, where, output, none) {
   };
   Object.defineProperty(checked, "name", { value: f.name });
   Object.defineProperty(checked, "length", { value: f.length });
+  if (f[$disposeKey] !== undefined) checked[$disposeKey] = f[$disposeKey];
   return checked;
 }
 
