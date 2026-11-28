@@ -228,3 +228,108 @@ test("a change outside any function selects, by the edges, the functions that re
   // Without edges, a map selects as before: here, by the names, everything.
   expect(pick({ ...map, edges: null }, [{ file: "src/a.rs", hunks: [[25, 1]] }], files, [], sources).kind).toBe("all");
 });
+
+// A line's change is the item's it's of, not the definition holding both
+// (#2654). 2fd4c9f27's lent.rs hunk ran from `lent_from_a_holder`'s doc
+// comment through its header, laid out over lines with `mut local`, into
+// its body, which gained `use rustc_middle::mir::{Operand, PlaceElem,
+// Rvalue};`: each name the added lines wrote was taken as brought in, so
+// what names an `Operand` (2,326 functions), a `Write` or the method itself
+// (through its `impl`, every namer of `FnCx`) ran, 469 files where today's
+// selection picks 178. Likewise an attribute's line above an item, or
+// lines added between two items of an `impl`, were the `impl`'s.
+test("a hunk's lines are the items they're of: a header written again, a body's `use`, an attribute, lines between two items", () => {
+  const bits = (fn: number) => Buffer.from([1 << fn]).toString("base64");
+  const pairs = (...edges: [number, number][]) => Buffer.from(new Int32Array(edges.flat()).buffer).toString("base64");
+  const text = [
+    "pub struct FnCx;",
+    "",
+    "impl FnCx {",
+    "    /// One's doc.",
+    "    pub fn one(&self, local: u32) -> bool {",
+    "        let x = local;",
+    "        x > 0",
+    "            && true",
+    "    }",
+    "",
+    "    /// Two's doc.",
+    "    #[inline]",
+    "    pub fn two(&self) -> u32 {",
+    "        2",
+    "    }",
+    "}",
+    "",
+    "fn user(c: &FnCx) -> u32 {",
+    "    c.two()",
+    "}",
+    "fn other(_: FnCx) {}",
+    "use crate::old::Fresh;",
+    "pub struct Gone;",
+  ];
+  // Definitions: 0 the struct, 1 its `impl`, 2 `one`, 3 `two`, 4 `user`, 5
+  // `other`, 6 the `use`, 7 `Gone`. The struct names its `impl` (its self
+  // type), `one` it (`Self`); `user` names `two` and the struct, `other`
+  // the struct. The `impl`'s edges to its items are left out: the walk up
+  // through a parent is #2654's (D), not this rule.
+  const map: TestMap = {
+    version: 6,
+    commit: "0",
+    toolchain: "0",
+    made: 0,
+    functions: [
+      { file: "src/a.rs", spans: [[5, 9]] },
+      { file: "src/a.rs", spans: [[13, 15]] },
+      { file: "src/a.rs", spans: [[18, 20]] },
+      { file: "src/a.rs", spans: [[21, 21]] },
+    ],
+    units: { "test/one.test.ts": bits(0), "test/two.test.ts": bits(1) },
+    includes: {},
+    corpusReaders: [],
+    noCompiler: [],
+    paths: ["src/a.rs"],
+    defs: [
+      { file: 0, lines: [1, 1] },
+      { file: 0, lines: [3, 16] },
+      { file: 0, lines: [5, 9], fns: [0] },
+      { file: 0, lines: [13, 15], fns: [1] },
+      { file: 0, lines: [18, 20], fns: [2] },
+      { file: 0, lines: [21, 21], fns: [3] },
+      { file: 0, lines: [22, 22] },
+      { file: 0, lines: [23, 23] },
+    ],
+    edges: pairs([0, 1], [2, 1], [4, 3], [4, 0], [5, 0]),
+    // `one`, by its `impl`; `Ordering`, `Fresh` and `Gone`, by `other`.
+    edgeNames: { one: [1], Ordering: [5], Fresh: [5], Gone: [5] },
+  };
+  const files = ["test/one.test.ts", "test/two.test.ts"];
+  const of = (lines: string[], hunks: [number, number, string[], string[]][]) => {
+    const picked = pick(map, [{ file: "src/a.rs", hunks }], files, [], { text: () => lines.join("\n"), naming: () => [] });
+    return picked.kind === "picked" ? [...picked.functions].sort() : picked;
+  };
+  const at = (hunks: [number, number, string[], string[]][]) => of(text, hunks);
+  const was = (from: number, count: number) => text.slice(from - 1, from - 1 + count);
+  // 2fd4c9f27's shape: `one`'s doc, its header over lines, a `use` in its
+  // body. `one` alone, not what names an `Ordering` or `one`.
+  const rewritten = ["    /// One's doc, longer.", "    pub fn one(", "        &self,", "        mut local: u32,", "    ) -> bool {", "        use std::cmp::Ordering;", "        let x = local;", "        x > 0"];
+  expect(at([[4, 4, rewritten, was(4, 4)]])).toEqual([0]);
+  // An attribute changed: `two`'s, what reaches `two`, not the `impl`'s.
+  expect(at([[12, 1, ["    #[inline(always)]"], was(12, 1)]])).toEqual([1, 2]);
+  // A hunk from `one`'s end to `two`'s start: both, not the `impl`.
+  expect(at([[8, 6, ["            && false", ...was(9, 5)], was(8, 6)]])).toEqual([0, 1, 2]);
+  // An item added between the two: by its name alone; an attribute added
+  // above `two`, `two`'s; one above `user` at the top level, `user`'s.
+  expect(at([[9, 0, ["", "    pub fn fresh(&self) {}"], []]])).toEqual([]);
+  expect(at([[9, 0, ["", "    pub fn Fresh(&self) {}"], []]])).toEqual([3]);
+  expect(at([[11, 0, ["    #[track_caller]"], []]])).toEqual([1, 2]);
+  expect(at([[17, 0, ["#[track_caller]"], []]])).toEqual([2]);
+  // A name brought in again at its path as its kind is none new; at
+  // another path, or as another kind, it is.
+  expect(at([[22, 1, ["use crate::{old::Fresh};"], was(22, 1)]])).toEqual([]);
+  expect(at([[22, 1, ["use crate::new::Fresh;"], was(22, 1)]])).toEqual([3]);
+  expect(at([[23, 1, ["pub struct Gone; // kept"], was(23, 1)]])).toEqual([]);
+  expect(at([[23, 1, ["pub enum Gone {}"], was(23, 1)]])).toEqual([3]);
+  // Where rustfmt's layout can't say, a file with a `macro_rules!`: every
+  // name the added lines write, as before.
+  const macros = [...text.slice(0, 23), "macro_rules! m { () => {} }"];
+  expect(of(macros, [[4, 4, rewritten, was(4, 4)]])).toEqual([0, 2, 3]);
+});

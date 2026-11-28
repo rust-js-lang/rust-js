@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-11-29 (#2654, ADR 1210 amended): test/test-map-edges.test.ts gains "a hunk's lines are the items they're of: a header written again, a body's `use`, an attribute, lines between two items"; nine mutations.
+
 Changed on 2026-11-29 (#2638, ADR 1093 amended): test/judged.test.ts gains eight tests: two shards' records merged give the push one unsharded run's verdict, each run that judged named; a record of another tree, a malformed or another version's, or one naming an unknown mutation is refused; a shard's survivors stay unjudged past a merge, which adds only what its record judged on this tree; a run records its caught and, of its base, its latent apart, never a survivor; a merge is idempotent and order-free; a latent verdict is had at the base it was judged at alone, merged or carried; a merge of several records is all or nothing; `bun scripts/judged.ts merge` refuses a record of another tree than the checkout's. test/push.test.ts gains "a push carries the judging of the commit it started at past its first rebase". Fourteen mutations (scripts/mutations/judged.ts, `push-start-judging-uncarried`); `judged-of-any-tree` and `judged-record-replaced` retargeted to the record's second version.
 
 Changed on 2026-11-29 (#2608's class, ADR 1101 amended): test/test-map.test.ts gains "two items of one name, met in one chase, are each searched for their namers"; mutations `test-map-searched-by-bare-name` and `test-map-own-site-by-bare-name`.

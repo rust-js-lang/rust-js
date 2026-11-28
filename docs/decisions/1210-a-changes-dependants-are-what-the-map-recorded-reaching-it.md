@@ -377,3 +377,80 @@ What's left before the switch is the shadow: about 30 pushes with
 `[edges: …, missed 0]`, and the nightly audit (`bun
 scripts/selector-audit.ts <dir> --shadow=edges`). Then the switch deletes
 the name search, its valves and the item layer.
+
+## Amendment (2026-11-29, #2654): a hunk's lines are the items they're of
+
+Replaying #2608's 32 commits showed the edges selecting more than the
+running selection for one of them. 2fd4c9f27's lent.rs hunk ran from
+`lent_from_a_holder`'s doc comment, through its header (laid out again over
+lines with `mut local`), into its body, which gained `use
+rustc_middle::mir::{Operand, PlaceElem, Rvalue};`. It selected 469 files
+where the running selection picked 178. The cause was the names the hunk
+was taken to bring in, not its doc comment. Each name the added lines
+wrote counted as new:
+- the body's `use` leaves, `Operand` (whose namers are 2,326 functions),
+  `Rvalue` (1,676), `Write` (1,897);
+- the method's own name, whose `impl` names it, and through that `impl`
+  every namer of `FnCx` (6,943).
+
+The same class held a line between two items for the definition holding
+both:
+- an attribute's line, which rustc's span of the item leaves out, was the
+  `impl`'s. Its type's every namer ran, and the item's own callers didn't,
+  though `#[track_caller]` changes what their panics say;
+- lines added between two items of an `impl` were the `impl`'s;
+- an attribute added above an item at a module's top level was nothing's.
+
+Now, one rule: a hunk's line is the item it's of.
+- **The names a hunk brings in** (`introducedAt`) come only from its added
+  lines outside any function's body, by rustfmt's layout
+  (`outsideBodies`). An item written in a body is seen in it alone.
+  Removed lines that brought in the same name at the same path, as the
+  same kind, cancel it (`keyedNames`):
+  - an item is keyed by its block's path, its kind and its name;
+  - an `impl` by its header;
+  - a `use`'s leaf by its path in full, a glob by its prefix.
+
+  So a header written again brings in nothing, but `use crate::old::Fresh`
+  made `use crate::new::Fresh`, or a `struct Gone` made an `enum Gone`,
+  brings in its name. `introducedBy`, which a new file's names and a
+  hunk the layout can't speak for are read by, uses the same reading of
+  a `use` tree, its nested braces expanded, `a::{self}` as `a`. There is
+  one parser, not two. Where the layout can't say (a file holding a
+  `macro_rules!` or a `#[rustfmt::skip]`, or a line indented less than its
+  block), every name the added lines write counts, as before. The error
+  is always to select more.
+- **An attribute's line** in the gap above a definition goes to that
+  definition (`attachedBelow`, `edgeReach`'s `below`), as its doc comment
+  would. This holds where every line of the gap is a comment, a blank or
+  an attribute's. The gap starts after the last definition ending above
+  it, or after the header of the one holding it.
+- **Lines added between two items**, at a module's top level or in an
+  `impl` or an inline `mod` (`holder`, `itemsContainer`), count by the
+  names they bring in. An attribute they end with goes to the item below
+  them. Between two variants or fields, or in a trait, the definition
+  holding both is still theirs, since what's added there changes it.
+
+The recorded spans stay rustc's `def_span`. Each line is placed at lookup,
+which needs no new map version. Widening each definition over its
+attributes in the driver would have cost a `mapVersion` bump and a new
+map on every machine, for the same answer.
+
+Not done: the walk back from an associated item to its `impl`, then to
+everything that names the `impl`'s type (#2654's (D)). The map's
+definitions carry no kinds, so a parent's edge can't be told apart from a
+path's. Under-selecting is the worse error.
+
+Replayed over the same 32 commits: 2fd4c9f27's edges select 178 files, the
+running selection's exactly, where they selected 469. No other commit's
+selection moves, and none is narrower than the running one except
+8809ed58e's (288 files for 454), judged sound before.
+
+Tests: test/test-map-edges.test.ts' "a hunk's lines are the items they're
+of: a header written again, a body's `use`, an attribute, lines between
+two items". Mutations: `edges-body-names-introduced`,
+`edges-rewritten-header-introduced`, `edges-use-path-by-name`,
+`edges-item-kind-ignored`, `edges-unsure-layout-trusted`,
+`edges-attribute-the-holders`, `edges-insertion-the-holders`,
+`edges-inserted-attribute-unattached` (scripts/mutations/test-map.ts) and
+`edges-gap-from-the-holder` (scripts/mutations/testMapEdges.ts).

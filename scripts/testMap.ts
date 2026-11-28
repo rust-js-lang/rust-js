@@ -770,7 +770,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
   // two, what reaches the one holding both. A line no definition holds is
   // a `use`'s or a `mod`'s, which selects nothing, or new items nothing
   // names yet; anything else there, everything, said.
-  const byEdges = (reach: NonNullable<ReturnType<typeof edgeReach>>, file: string, from: number, count: number, added: string[]): number[] | string => {
+  const byEdges = (reach: NonNullable<ReturnType<typeof edgeReach>>, file: string, from: number, count: number, added: string[], removed: string[] | undefined): number[] | string => {
     // Inside a function's code alone, its own; an item written there is
     // seen in it alone.
     const lines = count === 0 ? [from, from + 1] : Array.from({ length: count }, (_, at) => from + at);
@@ -778,8 +778,10 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       return count === 0 ? holding(file, from).filter((f) => holding(file, from + 1).includes(f)) : lines.flatMap((line) => holding(file, line));
     }
     // What names a definition of a name the added lines bring in, an
-    // item's or a `use`'s, which may now resolve to theirs (`named`).
-    const introduced = introducedBy(added);
+    // item's or a `use`'s, which may now resolve to theirs (`named`): of
+    // the lines outside any function's body, a name the removed lines
+    // didn't bring in at the same path as the same kind (#2654).
+    const introduced = introducedAt(file, from, count, added, removed);
     if (typeof introduced === "string") return `${file}'s change at line ${from}: ${introduced}`;
     const named = introduced.names.length === 0 ? [] : reach.named(introduced.names);
     if (named === undefined) return `${file}'s change at line ${from} brings in ${introduced.names.join(", ")}, and the map's edges have no names to say what they may take the place of`;
@@ -788,9 +790,17 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
     const shadowed = introduced.glob ? [...named, ...reach.inFile(file)] : named;
     if (count === 0) {
       if (added.every(commentOnly) || unitTestsOnly(file, from)) return [];
-      const reached = reach(file, from, from + 1);
+      // Lines added between two items, at a module's top level or in an
+      // `impl` or an inline `mod`, aren't the definition holding both
+      // (#2654): items, `use`s and `mod`s, by their names; an attribute
+      // they end with, its item's below them.
+      const between = reach.holder(file, from, from + 1);
+      const header = between === undefined ? undefined : linesRead(file)?.[between[0] - 1];
+      const itemLevel = between === undefined || (header !== undefined && itemsContainer.test(header));
+      if (itemLevel && !endsInAttribute(added)) return shadowed;
+      const start = itemLevel ? attachedBelow(reach, file, from, from + 1) : undefined;
+      const reached = start !== undefined ? reach(file, start) : reach(file, from, from + 1);
       if (reached !== undefined) return [...reached, ...shadowed];
-      // At a module's top level: items, `use`s and `mod`s, by their names.
       return shadowed;
     }
     const found: number[] = [...shadowed];
@@ -802,7 +812,10 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       }
       const text = linesRead(file)?.[line - 1];
       if (text !== undefined && (commentOnly(text) || /^\s*#!\[/.test(text))) continue;
-      const reached = reach(file, line);
+      // An attribute's line above an item, its doc comment's too: the
+      // item's below it, not the definition holding both (#2654).
+      const start = attachedBelow(reach, file, line, line);
+      const reached = reach(file, start ?? line);
       if (reached !== undefined) {
         found.push(...reached);
         continue;
@@ -836,21 +849,161 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
   // they write, and whether one is a glob's; or why they can't be said: a
   // macro's call at a module's top level, which may write any item.
   const introducedBy = (lines: string[]): { names: string[]; glob: boolean } | string => {
-    let glob = false;
-    const names = definedIn(lines);
-    const text = lines.filter((line) => !commentOnly(line)).join("\n");
-    for (const [, tree] of text.matchAll(/(?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]*);/g)) {
-      if (/\*/.test(tree!)) glob = true;
-      for (const leaf of tree!.split(/[{},]/)) {
-        const said = /(?:::)?\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(leaf.trim());
-        if (said === null) continue;
-        const name = said[2] ?? said[1]!;
-        if (name !== "self" && name !== "_") names.push(name);
-      }
-    }
     const called = lines.find((line) => /^[A-Za-z_][\w:]*!\s*[({[]/.test(line) && !/^macro_rules!/.test(line));
     if (called !== undefined) return `\`${called.trim()}\` calls a macro at a module's top level, which may write any item`;
-    return { names: [...new Set(names)], glob };
+    const { keys, globs } = keyedNames(lines.filter((line) => !commentOnly(line)).map((text) => ({ text, path: "" })));
+    return { names: [...keys.keys()], glob: globs.size > 0 };
+  };
+
+  // Whether `lines` are each a comment's, a blank or an outer attribute's,
+  // `#[..]` over one line or several, its brackets closed.
+  const attributesOnly = (lines: string[]) => {
+    let depth = 0;
+    for (const text of lines) {
+      if (depth === 0 && commentOnly(text)) continue;
+      if (depth === 0 && !/^\s*#\[/.test(text)) return false;
+      const code = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+      depth += (code.match(/\[/g) ?? []).length - (code.match(/\]/g) ?? []).length;
+    }
+    return depth === 0;
+  };
+  // Whether `lines` end in an attribute, its own line or lines, past
+  // comments: one an item below them is marked by.
+  const endsInAttribute = (lines: string[]) => lines.some((text, at) => /^\s*#\[/.test(text) && attributesOnly(lines.slice(at)));
+  // An `impl`'s or an inline `mod`'s header: what its lines hold is items,
+  // each its own, as at a module's top level.
+  const itemsContainer = /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:impl\b|mod\s+\w+)/;
+  // The first line of the definition that starts first after `after`,
+  // where `line` is in the gap above it and that gap is comments, blanks
+  // and attributes alone: what an attribute or a doc comment there is of,
+  // not the definition holding both, an `impl` its type's every namer
+  // names (#2654, 2fd4c9f27's lent.rs).
+  const attachedBelow = (reach: NonNullable<ReturnType<typeof edgeReach>>, file: string, after: number, line: number) => {
+    const lines = linesRead(file);
+    const next = reach.below(file, after);
+    if (lines === undefined || next === undefined || line < next.gapFrom) return undefined;
+    return attributesOnly(lines.slice(next.gapFrom - 1, next.start - 1)) ? next.start : undefined;
+  };
+  // Of `lines`, written where a function's body indented `bodyAt` is open
+  // (none: at an item's level), each that's no function's body or
+  // signature, with the path of the `impl`s, `mod`s and `trait`s it's in
+  // that the lines open, by rustfmt's layout; none where the layout can't
+  // say, a line indented less than the body or block it's in.
+  const outsideBodies = (lines: string[], bodyAt: number | undefined): { text: string; path: string }[] | undefined => {
+    const indent = (text: string) => text.length - text.trimStart().length;
+    const fnHeader = /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|default|extern\s+"[^"]*")\s+)*fn\s+\w/;
+    const blockHeader = /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:impl\b|mod\s+\w+|trait\s+\w+)/;
+    const goesOn = /^\s*(?:[)\]>]|where\b|\{\s*$)/;
+    const out: { text: string; path: string }[] = [];
+    const open: { indent: number; label: string }[] = [];
+    let body = bodyAt;
+    for (const text of lines) {
+      if (commentOnly(text)) continue;
+      const at = indent(text);
+      if (body !== undefined) {
+        if (at > body) continue;
+        if (at < body) return undefined;
+        if (goesOn.test(text)) continue;
+        body = undefined;
+        if (/^\s*\}/.test(text)) continue;
+      }
+      const top = open.at(-1);
+      if (top !== undefined && at <= top.indent) {
+        if (at < top.indent) return undefined;
+        if (/^\s*\}/.test(text)) {
+          open.pop();
+          continue;
+        }
+        if (goesOn.test(text)) continue;
+        return undefined;
+      }
+      const code = text.replace(/\/\/.*$/, "").trimEnd();
+      out.push({ text, path: open.map(({ label }) => label).join(" / ") });
+      if (fnHeader.test(text)) {
+        if (!/[;}]$/.test(code)) body = at;
+      } else if (blockHeader.test(text) && !/[;}]$/.test(code)) open.push({ indent: at, label: code.replace(/\s*\{$/, "").trim().replace(/\s+/g, " ") });
+    }
+    return out;
+  };
+  // The names `lines` bring in, each by the paths and kinds it's brought
+  // in as: an item's by its block's path, its kind and its name, an
+  // `impl`'s by its header; a `use`'s leaf by its path in full; a glob's
+  // by its path.
+  const keyedNames = (lines: { text: string; path: string }[]) => {
+    const keys = new Map<string, Set<string>>();
+    const globs = new Set<string>();
+    const key = (name: string, said: string) => (keys.get(name) ?? keys.set(name, new Set()).get(name)!).add(said);
+    for (const name of definedIn(lines.map(({ text }) => text))) {
+      for (const { text, path } of lines) {
+        const kind = new RegExp(`\\b(fn|const|static|struct|enum|union|trait|type|mod|macro_rules!)\\s+${name}\\b`).exec(text)?.[1];
+        if (kind !== undefined) key(name, `${path}|${kind}|${name}`);
+        else if (/^\s*(?:unsafe\s+)?impl\b/.test(text) && new RegExp(`\\b${name}\\b`).test(text)) key(name, `${path}|impl|${text.trim().replace(/\s+/g, " ")}`);
+      }
+      // A name its lines don't say where: new, as the lines can't say.
+      if (!keys.has(name)) key(name, `?|${name}`);
+    }
+    const expand = (prefix: string, tree: string): string[] => {
+      const open = tree.indexOf("{");
+      if (open < 0) return [`${prefix}${tree}`];
+      const head = `${prefix}${tree.slice(0, open)}`;
+      const parts: string[] = [];
+      let depth = 0;
+      let part = "";
+      for (const ch of tree.slice(open + 1, tree.lastIndexOf("}"))) {
+        if (ch === "{") depth++;
+        if (ch === "}") depth--;
+        if (ch === "," && depth === 0) (parts.push(part), (part = ""));
+        else part += ch;
+      }
+      parts.push(part);
+      return parts.map((each) => each.trim()).filter((each) => each !== "").flatMap((each) => expand(head, each));
+    };
+    let statement: { text: string; path: string } | undefined;
+    for (const { text, path } of lines) {
+      if (statement === undefined && !/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s/.test(text)) continue;
+      statement = statement === undefined ? { text, path } : { ...statement, text: `${statement.text} ${text}` };
+      if (!/;/.test(statement.text)) continue;
+      const tree = /\buse\s+([^;]*);/.exec(statement.text)?.[1]?.replace(/\s+/g, " ").replace(/\s*(::|\{|\}|,)\s*/g, "$1") ?? "";
+      for (const leaf of expand("", tree)) {
+        const [path_, alias] = leaf.split(" as ");
+        const segments = path_!.split("::");
+        const last = segments.at(-1)!;
+        if (last === "*") {
+          globs.add(`${statement.path}|${path_}`);
+          continue;
+        }
+        const name = alias ?? (last === "self" ? segments.at(-2) : last);
+        if (name !== undefined && name !== "_" && name !== "self") key(name, `${statement.path}|use|${leaf}`);
+      }
+      statement = undefined;
+    }
+    return { keys, globs };
+  };
+  // What a hunk's added lines bring in that its removed ones didn't
+  // (#2654): of the lines outside any function's body, which are seen in
+  // it alone, each name brought in at a path or as a kind the removed lines
+  // didn't bring it in, so a header written again, `pub fn
+  // lent_from_a_holder(` laid out over lines, brings in none, but a name
+  // moved to another path or made another kind does. Where rustfmt's layout
+  // can't say, a `macro_rules!`'s or a `#[rustfmt::skip]`'s file or a line
+  // laid out otherwise, every name the added lines bring in, as before.
+  const introducedAt = (file: string, from: number, count: number, added: string[], removed: string[] | undefined) => {
+    const all = introducedBy(added);
+    const text = linesRead(file);
+    if (typeof all === "string" || removed === undefined || text === undefined || text.some((line) => /\bmacro_rules!|rustfmt::skip/.test(line))) return all;
+    if ([...added, ...removed].some((line) => /\bmacro_rules!|rustfmt::skip/.test(line))) return all;
+    // A hunk that starts inside a function's body, past its first line.
+    const outer = count === 0 ? [] : holding(file, from).sort((a, b) => extent[a][0] - extent[b][0]);
+    const first = outer[0] === undefined ? undefined : extent[outer[0]][0];
+    const bodyAt = first === undefined || first === from ? undefined : (text[first - 1] ?? "").length - (text[first - 1] ?? "").trimStart().length;
+    const now = outsideBodies(added, bodyAt);
+    const before = outsideBodies(removed, bodyAt);
+    if (now === undefined || before === undefined) return all;
+    const fresh = keyedNames(now);
+    const old = keyedNames(before);
+    const had = new Set([...old.keys.values()].flatMap((keys) => [...keys]));
+    const names = [...fresh.keys].filter(([, keys]) => [...keys].some((key) => !had.has(key))).map(([name]) => name);
+    return { names, glob: [...fresh.globs].some((glob) => !old.globs.has(glob)) };
   };
   // Where the item `name` that `file` declares can be named (#2608): by
   // its crate and module path, as rustc resolves it, not wherever its bare
@@ -1305,7 +1458,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       // Of a map with edges, each line outside any function's code by what
       // rustc resolved reaching it, no name searched (#2608, ADR 1210).
       if (reach !== undefined) {
-        const reached = byEdges(reach, file, from, count, added);
+        const reached = byEdges(reach, file, from, count, added, removed);
         if (typeof reached === "string") return { kind: "all", why: reached };
         for (const f of reached) touched.add(f);
         continue;

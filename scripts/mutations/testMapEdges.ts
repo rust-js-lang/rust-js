@@ -7,6 +7,14 @@ const read = ["test/test-map-edges.test.ts", "-t", "a crate's record is read whe
 
 export const mutations: Mutation[] = [
   {
+    name: "edges-gap-from-the-holder",
+    breaks: "the gap above a definition starts after its holder's header, not after the item above it, so an attribute above `two` takes `one`'s lines for its gap and is no item's (#2654)",
+    file: reader,
+    find: "      if (last < start) gapFrom = Math.max(gapFrom, last + 1);\n",
+    replace: "      if (last < start && last < 0) gapFrom = Math.max(gapFrom, last + 1);\n",
+    tests: ["test/test-map-edges.test.ts", "-t", "a hunk's lines are the items"],
+  },
+  {
     name: "edges-stale-record-read",
     breaks: "a crate's record of sources since changed is read, its lines and edges another tree's",
     file: reader,

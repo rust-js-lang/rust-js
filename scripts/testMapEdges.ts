@@ -151,7 +151,14 @@ export function edgeReach(map: {
   defs?: { file: number; lines: [number, number]; fns?: number[] }[];
   edges?: string | null;
   edgeNames?: Record<string, number[]>;
-}): (((file: string, from: number, to?: number) => number[] | undefined) & { named: (names: string[]) => number[] | undefined; inFile: (file: string) => number[] }) | undefined {
+}):
+  | (((file: string, from: number, to?: number) => number[] | undefined) & {
+      named: (names: string[]) => number[] | undefined;
+      inFile: (file: string) => number[];
+      holder: (file: string, from: number, to?: number) => [number, number] | undefined;
+      below: (file: string, line: number) => { start: number; gapFrom: number } | undefined;
+    })
+  | undefined {
   const { paths, defs, edges, edgeNames } = map;
   if (paths === undefined || defs === undefined || typeof edges !== "string") return undefined;
   const byFile = new Map<string, number[]>();
@@ -178,13 +185,39 @@ export function edgeReach(map: {
     }
     return [...reached];
   };
-  const at = (file: string, from: number, to = from) => {
+  const innermost = (file: string, from: number, to = from) => {
     let inner: number | undefined;
     for (const at of byFile.get(file) ?? []) {
       const [start, end] = defs[at]!.lines;
       if (start <= from && to <= end && (inner === undefined || end - start < defs[inner]!.lines[1] - defs[inner]!.lines[0])) inner = at;
     }
+    return inner;
+  };
+  const at = (file: string, from: number, to = from) => {
+    const inner = innermost(file, from, to);
     return inner === undefined ? undefined : walked([inner], inner);
+  };
+  // The lines of the innermost definition holding `from` to `to`.
+  const holder = (file: string, from: number, to = from) => {
+    const inner = innermost(file, from, to);
+    return inner === undefined ? undefined : defs[inner]!.lines;
+  };
+  // The definition of `file` that starts first after `line`, by its first
+  // line, and the first line of the gap above it: the line after the last
+  // definition ending above it, or after the header of the one holding it
+  // (#2654). What's in that gap, a doc comment or an attribute, is its.
+  const below = (file: string, line: number) => {
+    const of = byFile.get(file) ?? [];
+    let start: number | undefined;
+    for (const at of of) if (defs[at]!.lines[0] > line && (start === undefined || defs[at]!.lines[0] < start)) start = defs[at]!.lines[0];
+    if (start === undefined) return undefined;
+    let gapFrom = 1;
+    for (const at of of) {
+      const [first, last] = defs[at]!.lines;
+      if (last < start) gapFrom = Math.max(gapFrom, last + 1);
+      else if (first < start) gapFrom = Math.max(gapFrom, first + 1);
+    }
+    return { start, gapFrom };
   };
   // Of `names`, a new item's or a `use`'s, what names a definition of one
   // of them, whose name may now resolve to the new one: its functions, and
@@ -193,5 +226,5 @@ export function edgeReach(map: {
   // The functions of each definition of `file`, what a module's glob may
   // change the names of.
   const inFile = (file: string) => (byFile.get(file) ?? []).flatMap((at) => defs[at]!.fns ?? []);
-  return Object.assign(at, { named, inFile });
+  return Object.assign(at, { named, inFile, holder, below });
 }
