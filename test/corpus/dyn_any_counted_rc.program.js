@@ -26,7 +26,7 @@ function main() {
   }
   const loud = {
     value: [1],
-    impl: { typeId: () => "dyn_any_counted_rc::Loud#707d757d94514ec0", $drop: loudDrop_drop },
+    impl: { typeId: () => "dyn_any_counted_rc::Loud#e2e0a75821076b90", $drop: loudDrop_drop },
     strong: 1,
     weak: 0,
   };
@@ -100,7 +100,7 @@ function main() {
   let found;
   try {
     result =
-      back.impl.typeId() === "dyn_any_counted_rc::Loud#707d757d94514ec0"
+      back.impl.typeId() === "dyn_any_counted_rc::Loud#e2e0a75821076b90"
         ? { TAG: "Ok", _0: back }
         : { TAG: "Err", _0: back };
     if (result.TAG === "Ok") {

@@ -94,21 +94,48 @@ export const mutations: Mutation[] = [
   {
     name: "type-id-key-crate-once",
     breaks:
-      "a `TypeId`'s key lists each crate once, not once an occurrence, so `(v1::X, v2::X, v1::X)` and `(v1::X, v2::X, v2::X)`, of two crates of one name, are one type (#2646)",
+      "a `TypeId`'s key lists each crate once, not each item once an occurrence, so `(v1::X, v2::X, v1::X)` and `(v1::X, v2::X, v2::X)`, of two crates of one name, are one type (#2646)",
     file: "crates/rust-js-lower/src/std_types/any.rs",
-    find: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id)) {\n",
-    replace: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id))\n            && !self.crates.contains(&krate)\n        {\n",
+    find: "        if let Some(item) = item.filter(|&id| keyed_crate(self.tcx, id).is_some()) {\n",
+    replace: "        if let Some(item) = item.filter(|&id| keyed_crate(self.tcx, id).is_some())\n            && !self.items.iter().any(|seen| seen.krate == item.krate)\n        {\n",
     tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
   },
   {
     name: "type-id-key-crate-truncated",
     breaks:
-      "a `TypeId`'s key carries its crates' stable ids' first 32 bits, not the whole, so two crates whose ids share them key two types alike (#2646)",
+      "a `TypeId`'s key carries its items' ids' first 32 bits, not the whole, so two items whose ids share them key two types alike (#2646)",
     file: "crates/rust-js-lower/src/std_types/any.rs",
-    find: "            .map(|&krate| format!(\"{:016x}\", self.tcx.stable_crate_id(krate).as_u64()))\n",
-    replace: "            .map(|&krate| format!(\"{:08x}\", self.tcx.stable_crate_id(krate).as_u64() >> 32))\n",
+    find: "    format!(\"{:016x}\", rust_js_program::stable_hash::parts_hash(parts))\n",
+    replace: "    format!(\"{:08x}\", rust_js_program::stable_hash::parts_hash(parts) >> 32)\n",
     tests: ["test/corpus.test.ts", "-t", "^dyn_any.rs$"],
     snapshots: true,
+  },
+  {
+    name: "type-id-item-key-crate-only",
+    breaks:
+      "an item's id in a `TypeId`'s key is its crate's alone, so a struct in each of two blocks of a function, or in each of two `const _`, is one type (#2648)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "    let path: Vec<String> = (tcx.def_path(item).data.iter())\n",
+    replace: "    let path: Vec<String> = (tcx.def_path(item).data.iter().take(0))\n",
+    tests: ["test/corpus.test.ts", "-t", "^type_ids_of_items_printed_alike.rs$"],
+  },
+  {
+    name: "type-id-item-key-without-kinds",
+    breaks:
+      "an item's id in a `TypeId`'s key is of its path's names and disambiguators, not which kind each part is, so `mod f`'s `S` and `fn f`'s are one type (#2648)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "        .map(|part| format!(\"{part:?}\"))\n",
+    replace: "        .map(|part| part.as_sym(true).to_string())\n",
+    tests: ["test/corpus.test.ts", "-t", "^type_ids_of_items_printed_alike.rs$"],
+  },
+  {
+    name: "type-id-item-key-by-where",
+    breaks:
+      "an item's id in a `TypeId`'s key is of where its source is too, so one crate built from two directories keys its types two ways (#2648)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "    let parts = std::iter::once(krate.as_str()).chain(path.iter().map(String::as_str));\n",
+    replace: "    let at = format!(\"{:?}\", tcx.sess.source_map().span_to_filename(tcx.def_span(item)));\n    let parts = [krate.as_str(), at.as_str()].into_iter().chain(path.iter().map(String::as_str));\n",
+    tests: ["test/crates-type-ids.test.ts", "-t", "built from two directories"],
   },
   {
     name: "any-vec-pair",

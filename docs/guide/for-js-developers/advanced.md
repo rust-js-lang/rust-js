@@ -831,7 +831,7 @@ export const configErrorError = {
   Debug: () => configErrorDebug,
   Display: () => configErrorDisplay,
   source: $configErrorError_source,
-  typeId: () => "example::ConfigError#7ebd57e3c80d9be4",
+  typeId: () => "example::ConfigError#6d2bf93757f31de8",
   description: () => "description() is deprecated; use Display",
   cause: $configErrorError_source,
 };

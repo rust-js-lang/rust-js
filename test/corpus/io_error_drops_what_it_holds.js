@@ -48,7 +48,7 @@ export const loudError = {
   Debug: () => loudDebug,
   Display: () => loudDisplay,
   source: $loudError_source,
-  typeId: () => "io_error_drops_what_it_holds::Loud#b2ff0d07336735d1",
+  typeId: () => "io_error_drops_what_it_holds::Loud#f023be3679c77db1",
   description: () => "description() is deprecated; use Display",
   cause: $loudError_source,
   $drop: loudDrop_drop,
@@ -106,7 +106,7 @@ export const randErrorError = {
   },
   source: $randErrorError_source,
   typeId() {
-    return "io_error_drops_what_it_holds::RandError#b2ff0d07336735d1";
+    return "io_error_drops_what_it_holds::RandError#76a3274c7cd2988d";
   },
   description() {
     return "description() is deprecated; use Display";

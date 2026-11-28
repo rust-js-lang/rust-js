@@ -6,13 +6,13 @@ export function entry() {
 
 const ID_ISIZE = "isize";
 
-const IDS = ["usize", "&str", "type_id_statics::A#f29fae1ba86fcce1"];
+const IDS = ["usize", "&str", "type_id_statics::A#d67bf0d9d5f3a679"];
 
 function main() {
   console.log(`${ID_ISIZE === "isize"}`);
   console.log(`${ID_ISIZE === "usize"}`);
   console.log(
-    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#f29fae1ba86fcce1"}`,
+    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#d67bf0d9d5f3a679"}`,
   );
   const F = [
     "fn(fn(type_id_statics::A) -> type_id_statics::A) -> type_id_statics::A#5e8d9f4db175ed855b9894adfaa2cbb5",

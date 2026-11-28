@@ -23,7 +23,7 @@ export const loudError = {
   Debug: () => loudDebug,
   Display: () => loudDisplay,
   source: $loudError_source,
-  typeId: () => "io_error_other_drops_what_it_holds::Loud#d1e1ea1c9a82552c",
+  typeId: () => "io_error_other_drops_what_it_holds::Loud#4b77a6651c15d74e",
   description: () => "description() is deprecated; use Display",
   cause: $loudError_source,
   $drop: loudDrop_drop,

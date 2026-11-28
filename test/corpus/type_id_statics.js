@@ -7,7 +7,7 @@ import { $main } from "@rust-js/std";
 
 const ID_ISIZE = "isize";
 
-const IDS = ["usize", "&str", "type_id_statics::A#45188f4c7b070152"];
+const IDS = ["usize", "&str", "type_id_statics::A#11698a12cb7b49cf"];
 
 $main(main);
 
@@ -15,7 +15,7 @@ function main() {
   console.log(`${ID_ISIZE === "isize"}`);
   console.log(`${ID_ISIZE === "usize"}`);
   console.log(
-    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#45188f4c7b070152"}`,
+    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#11698a12cb7b49cf"}`,
   );
   const F = [
     "fn(fn(type_id_statics::A) -> type_id_statics::A) -> type_id_statics::A#ec3700ae850d1b2c8f6df9e8fe5d0cc0",

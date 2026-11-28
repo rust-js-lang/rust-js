@@ -801,21 +801,10 @@ pub fn key(name: &str, crate_id: &str) -> String {
 /// its package and name is another of (ADR 1196, amended). Never of a
 /// path: rustc's `StableCrateId` is of Cargo's `-C metadata`, which hashes
 /// where a path dependency is, so a crate built in two directories had two,
-/// and its brands' keys two (#2403). The hash is FNV-1a's, of each part's
-/// length and bytes, so no two lists of parts hash as one by their joins.
+/// and its brands' keys two (#2403). The hash is `stable_hash::parts_hash`'s.
 pub fn crate_identity(name: &str, executable: bool, package: &[String]) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut write = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    };
     let kind = if executable { "bin" } else { "lib" };
-    for part in [name, kind].into_iter().chain(package.iter().map(String::as_str)) {
-        write(&(part.len() as u64).to_le_bytes());
-        write(part.as_bytes());
-    }
+    let hash = crate::stable_hash::parts_hash([name, kind].into_iter().chain(package.iter().map(String::as_str)));
     format!("{name}#{hash:016x}")
 }
 

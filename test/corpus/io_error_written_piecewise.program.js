@@ -77,7 +77,7 @@ export const readErrorError = {
   Debug: () => readErrorDebug,
   Display: () => readErrorDisplay,
   source: $readErrorError_source,
-  typeId: () => "io_error_written_piecewise::ReadError#2a90e18d8f2581d8",
+  typeId: () => "io_error_written_piecewise::ReadError#46aa8ce098dd738d",
   description: () => "description() is deprecated; use Display",
   cause: $readErrorError_source,
 };

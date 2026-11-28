@@ -51,13 +51,13 @@ function main() {
   const any = {
     value: [4],
     impl: {
-      typeId: () => "std_dictionaries_drop_their_values::Point#1b2461ef617425d7",
+      typeId: () => "std_dictionaries_drop_their_values::Point#5cc2a30cc3070f26",
       $drop: pointDrop_drop,
     },
   };
   try {
     console.log(
-      `${any.impl.typeId() === "std_dictionaries_drop_their_values::Point#1b2461ef617425d7"}`,
+      `${any.impl.typeId() === "std_dictionaries_drop_their_values::Point#5cc2a30cc3070f26"}`,
     );
   } catch (error) {
     $cleanup(() => {

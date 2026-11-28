@@ -21,3 +21,4 @@ pub mod program;
 pub mod reachability;
 pub mod runtime;
 pub mod settings;
+pub mod stable_hash;

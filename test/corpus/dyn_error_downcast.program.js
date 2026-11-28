@@ -31,7 +31,7 @@ export const mineError = {
   Debug: () => mineDebug,
   Display: () => mineDisplay,
   source: $mineError_source,
-  typeId: () => "dyn_error_downcast::Mine#51dd38849aebb8c3",
+  typeId: () => "dyn_error_downcast::Mine#3e117ed786dfea53",
   description: () => "description() is deprecated; use Display",
   cause: $mineError_source,
 };
@@ -53,7 +53,7 @@ export const otherError = {
   Debug: () => otherDebug,
   Display: () => otherDisplay,
   source: $otherError_source,
-  typeId: () => "dyn_error_downcast::Other#51dd38849aebb8c3",
+  typeId: () => "dyn_error_downcast::Other#e484afdd760a2b7f",
   description: () => "description() is deprecated; use Display",
   cause: $otherError_source,
 };
@@ -103,8 +103,8 @@ function code(e) {
 
 function describe(e) {
   const mine =
-    e.impl.typeId?.() === "dyn_error_downcast::Mine#51dd38849aebb8c3" ? e.value : undefined;
-  const is = e.impl.typeId?.() === "dyn_error_downcast::Other#51dd38849aebb8c3";
+    e.impl.typeId?.() === "dyn_error_downcast::Mine#3e117ed786dfea53" ? e.value : undefined;
+  const is = e.impl.typeId?.() === "dyn_error_downcast::Other#e484afdd760a2b7f";
   const parsed = e.impl.typeId?.() === "core::num::error::ParseIntError" ? e.value : undefined;
   if (mine == null) {
     if (is) {
@@ -145,12 +145,12 @@ function main() {
 
   const boxed = { value: [1], impl: mineError };
   const mine =
-    boxed.impl.typeId?.() === "dyn_error_downcast::Mine#51dd38849aebb8c3" ? boxed.value : undefined;
+    boxed.impl.typeId?.() === "dyn_error_downcast::Mine#3e117ed786dfea53" ? boxed.value : undefined;
   if (mine != null) {
     mine[0] = (mine[0] + 10) >>> 0;
   }
   const downcast =
-    boxed.impl.typeId?.() === "dyn_error_downcast::Other#51dd38849aebb8c3"
+    boxed.impl.typeId?.() === "dyn_error_downcast::Other#e484afdd760a2b7f"
       ? { TAG: "Ok", _0: boxed.value }
       : { TAG: "Err", _0: boxed };
   if (downcast.TAG === "Ok") {
@@ -158,7 +158,7 @@ function main() {
   } else {
     const e = downcast._0;
     const value =
-      e.impl.typeId?.() === "dyn_error_downcast::Mine#51dd38849aebb8c3"
+      e.impl.typeId?.() === "dyn_error_downcast::Mine#3e117ed786dfea53"
         ? { TAG: "Ok", _0: e.value }
         : { TAG: "Err", _0: e };
     if (value.TAG === "Ok") {

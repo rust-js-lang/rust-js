@@ -229,3 +229,46 @@ The mutation `type-id-key-crate-once` restores the deduplicated list, and
 
 #2648 is a separate problem: two items of one path in one crate, such as
 a struct in each of two blocks, also share a name, and still share a key.
+
+## Amendment: a key carries an id of each item, of its crate and its path (2026-11-29, #2648)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so
+Rust's behavior is kept.
+
+`type_name` prints neither a path part's disambiguator nor its kind.
+So in one crate, a struct in each of two blocks of a function, a struct
+in each of two `const _: () = { … };`, and `mod f`'s `S` beside `fn f`'s
+`S` each print one name. A crate's id, as the amendment above gave it,
+can't tell such items apart: each pair was one type in JS, and two
+natively. **Each occurrence's entry in the key is now the item's own id:
+a 64-bit hash of its crate's stable id and each part of its path within
+the crate, with the part's kind, name and disambiguator as rustc's
+`Debug` writes them, `lib::Mine#1a2b3c4d5e6f7a8b`.** It is one rule for
+every item, with no exception for paths whose disambiguators are 0. It
+does not rely on `type_name` printing different items differently.
+`item_key` in `std_types/any.rs` writes the id, and
+`rust_js_program::stable_hash::parts_hash`, the FNV-1a of
+length-prefixed parts that `crate_identity` uses too, computes the hash. It has one
+owner, and `crate_identity` now calls it.
+
+rustc's own `DefPathHash` was considered instead and rejected. rustc
+seeds its root's local hash with the `StableCrateId`
+(rustc_hir_id/src/definitions.rs), so even its local part carries
+Cargo's path-derived `-C metadata`. The path part of the id here is of
+names and disambiguators alone, the same wherever the crate's files are.
+The crate part is still rustc's `StableCrateId`, as before. Cargo makes
+it of a path dependency's path, so until #2616 swaps in
+`recognition::std_crates::crate_identity` (#2647), a key is the same
+across checkouts only for crates whose `-C metadata` is.
+
+The key keeps its length: one 16-digit id an occurrence. 25 corpus cases'
+snapshots and the guide's example move, their keys' text alone.
+`test/corpus/type_ids_of_items_printed_alike.rs` compares the three
+shapes against native Rust. `test/crates-type-ids.test.ts` builds one
+crate from two directories with one `-C metadata`, and its keys are the
+same. The
+mutations `type-id-item-key-crate-only`, `type-id-item-key-without-kinds`
+and `type-id-item-key-by-where` put back an id of the crate alone, of
+the names without their kinds, and of where the source is.
+`type-id-key-crate-once` and `type-id-key-crate-truncated` are
+retargeted.

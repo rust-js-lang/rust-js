@@ -3,7 +3,7 @@
 // does. Split from crates.test.ts by concept (#1334).
 
 import { beforeAll, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printed } from "./crates";
 import { buildCompiler, compiler, fixture, programFlags, run } from "./support";
@@ -59,4 +59,39 @@ pub fn main() {
     "--", "--edition=2024", "--crate-name=app", ...externs((version) => join(lib(version), "libsealed.rmeta")),
     ...versions.flatMap((version) => ["-L", `dependency=${lib(version)}`])]);
   expect(printed(app)).toBe(native);
+}, 300_000);
+
+// An item's id in a `TypeId`'s key is the same wherever its crate is
+// built (#2648): its crate's id and its path within the crate, never where
+// its files are. One crate, built from two directories, keys its types
+// alike, a struct in a block of a function among them.
+test("a crate built from two directories keys its TypeIds alike", () => {
+  const dir = fixture("crates-type-ids-two-directories");
+  const source = `use std::any::TypeId;
+
+pub struct X;
+
+pub fn ids() -> [TypeId; 3] {
+    let first = {
+        struct S;
+        TypeId::of::<S>()
+    };
+    let second = {
+        struct S;
+        TypeId::of::<S>()
+    };
+    [first, second, TypeId::of::<(X, Vec<X>)>()]
+}
+`;
+  const keys = ["one", "two"].map((checkout) => {
+    mkdirSync(join(dir, checkout, "src"), { recursive: true });
+    writeFileSync(join(dir, checkout, "src", "lib.rs"), source);
+    const js = join(dir, checkout, "lib.js");
+    run([compiler, join(dir, checkout, "src", "lib.rs"), "-o", js, "--library", "--manifest", join(dir, checkout, "lib.manifest.json"),
+      "--", "--edition=2024", "--crate-type=lib", "--crate-name=sealed", "-Cmetadata=one"]);
+    return readFileSync(js, "utf8").match(/"[^"]*sealed::[^"]*#[0-9a-f-]+"/g);
+  });
+  expect(keys[0]).toHaveLength(3);
+  expect(new Set(keys[0]).size).toBe(3);
+  expect(keys[1]).toEqual(keys[0]);
 }, 300_000);

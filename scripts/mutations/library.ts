@@ -118,12 +118,4 @@ export const mutations: Mutation[] = [
     replace: '    let kind = if executable { "lib" } else { "lib" };\n',
     unitTests: "library::tests::identities_tell_apart_what_rust_does",
   },
-  {
-    name: "identity-parts-joined",
-    breaks: "a crate's identity hashes its parts' bytes alone, so two packages whose parts join to one text, `ab`+`c` and `a`+`bc`, are one identity (ADR 1196, amended)",
-    file: "crates/rust-js-program/src/library.rs",
-    find: "        write(&(part.len() as u64).to_le_bytes());\n",
-    replace: "",
-    unitTests: "library::tests::identities_tell_apart_what_rust_does",
-  },
 ];
