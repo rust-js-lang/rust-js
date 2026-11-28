@@ -1700,3 +1700,23 @@ missing: `of` and `at` are its key, and `root` and `rootAt` were already
 refined together. Held by `option_payload_address_after_a_generic_walk`,
 `address_of_an_option_payload`'s observe rewrites, and the mutation
 `ptr-offset-unrefined`.
+
+## Amendment: what a cell's guard lends, reborrowed, is the object's (2026-11-29, #2630)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): a wrong address.
+
+A pointer to what a reference std lent from a holder refers to is the
+object's pointer, `$ptrTo`, not a handle on the place the reference's JS
+reads (`lent_from_a_holder`, crates/rust-js-lower/src/lent.rs). Two lends
+missed it. A `RefCell`'s guard was asked as itself, `Ref<P>`, which is at
+the start of nothing, where JS holds it as its cell, a `RefCell<P>`, the
+object 4 bytes past its borrow flag; and `&*w.0.borrow() as *const P`
+reborrows what `deref` gave, `_5 = &*_6`, so the call wasn't found. The
+JS read the field's place, `$ptr(w, 0)`, the cell's own address: `0` where
+wasm32 gives `4`, of a cell in a tuple struct's field, a tuple's item and
+an array's, and through an `Rc` in a tuple, where the cell was a guard
+in a local of its own, `$ptrTo(r)`, as it was right. A guard is now asked
+as the cell it borrows (`guarded_cell`), and a reborrow, `&*r`, or a copy
+written once is followed back to the call. Held by
+`address_of_what_a_cell_lends`'s four lines of #2630 against wasm32, and
+the mutations `guard-held-as-itself` and `holder-lent-not-reborrowed`.

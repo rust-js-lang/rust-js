@@ -25,8 +25,14 @@ struct Counter {
     seen: Cell<u16>,
 }
 
+struct Wrapped<T>(T);
+
 fn at<T>(cell: &T) -> usize {
     cell as *const T as usize
+}
+
+fn of_cell(cell: &RefCell<P>) -> usize {
+    cell as *const RefCell<P> as usize
 }
 
 fn main() {
@@ -72,6 +78,21 @@ fn main() {
         let p: &P = &one.borrow();
         println!("object field {}", &raw const p.b as usize - own);
     }
+
+    // Of one in a tuple struct's field, a tuple's item and an array's,
+    // through the guard a borrow there gives, made and dropped in place, and
+    // of one an `Rc` in a tuple holds: each past the cell's borrow flag,
+    // where the JS read the place that holds the cell, the cell's own
+    // address, `0` where wasm32 gives `4` (#2630).
+    let w = Wrapped(RefCell::new(P { a: 21, b: 22 }));
+    println!("in a field {}", &*w.0.borrow() as *const P as usize - of_cell(&w.0));
+    let t = (1u8, RefCell::new(P { a: 23, b: 24 }));
+    println!("in a tuple {} {}", &*t.1.borrow() as *const P as usize - of_cell(&t.1), t.0);
+    let cells = [RefCell::new(P { a: 25, b: 26 })];
+    println!("in an array {}", &*cells[0].borrow() as *const P as usize - of_cell(&cells[0]));
+    let kept = (Rc::new(RefCell::new(P { a: 27, b: 28 })), 2u8);
+    let rc_cell = &*kept.0 as *const RefCell<P> as usize;
+    println!("in an rc {} {}", &*kept.0.borrow() as *const P as usize - rc_cell, kept.1);
 
     // A `Cell`'s, at its start.
     let mut c = Cell::new(P { a: 7, b: 8 });

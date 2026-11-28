@@ -365,24 +365,69 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     }
 
     /// Whether `local` of `body` is a reference std's call lent from a
-    /// receiver JS holds as the object it lends: past its start, an
-    /// `Option`'s `get_or_insert` or `insert`'s; or elsewhere, an `Rc`'s
-    /// or an `Arc`'s `deref`'s. Its JS reads the receiver's place, where a
-    /// pointer to what it refers to isn't (#1114).
-    pub fn lent_from_a_holder(&self, body: &rustc_middle::mir::Body<'tcx>, local: rustc_middle::mir::Local) -> bool {
-        body.basic_blocks.iter().any(|block| {
-            let rustc_middle::mir::TerminatorKind::Call { func, destination, .. } = &block.terminator().kind else {
-                return false;
+    /// receiver JS holds as the object it lends, or a reborrow or copy of
+    /// one, `&*cell.borrow()`'s: past its start, an `Option`'s
+    /// `get_or_insert` or `insert`'s, a `RefCell`'s guard's of one that's
+    /// the object it holds; or elsewhere, an `Rc`'s or an `Arc`'s `deref`'s.
+    /// Its JS reads the receiver's place, where a pointer to what it refers
+    /// to isn't (#1114, #2630).
+    pub fn lent_from_a_holder(
+        &self,
+        body: &rustc_middle::mir::Body<'tcx>,
+        mut local: rustc_middle::mir::Local,
+    ) -> bool {
+        use crate::body_queries::{Borrowed, Write, the_write};
+        use rustc_middle::mir::{Operand, PlaceElem, Rvalue};
+        let lent_here = |local| {
+            body.basic_blocks.iter().any(|block| {
+                let rustc_middle::mir::TerminatorKind::Call { func, destination, .. } = &block.terminator().kind else {
+                    return false;
+                };
+                destination.local == local
+                    && destination.projection.is_empty()
+                    && crate::fn_def(func.ty(&body.local_decls, self.tcx))
+                        .and_then(|callee| self.lent_from_receiver(callee))
+                        .is_some_and(|(receiver, _)| {
+                            // A guard is held as its cell.
+                            let holder = self.guarded_cell(receiver).unwrap_or(receiver);
+                            matches!(self.object_within(holder), Within::At(1..))
+                                || self.is_rc(receiver) && self.counted_rc(receiver).is_none()
+                        })
+            })
+        };
+        // Each step back a reborrow, `&*r`, or a copy, `r`, written once.
+        for _ in 0..body.local_decls.len() {
+            if lent_here(local) {
+                return true;
+            }
+            local = match the_write(body, local, Borrowed::Mutably) {
+                Some(Write::Statement(Rvalue::Ref(_, _, place)))
+                    if place.projection.as_slice() == [PlaceElem::Deref] =>
+                {
+                    place.local
+                }
+                Some(Write::Statement(Rvalue::Use(Operand::Copy(place) | Operand::Move(place), _))) => {
+                    match place.as_local() {
+                        Some(from) => from,
+                        None => return false,
+                    }
+                }
+                _ => return false,
             };
-            destination.local == local
-                && destination.projection.is_empty()
-                && crate::fn_def(func.ty(&body.local_decls, self.tcx))
-                    .and_then(|callee| self.lent_from_receiver(callee))
-                    .is_some_and(|(receiver, _)| {
-                        matches!(self.object_within(receiver), Within::At(1..))
-                            || self.is_rc(receiver) && self.counted_rc(receiver).is_none()
-                    })
-        })
+        }
+        false
+    }
+
+    /// Of a `RefCell`'s guard, `Ref<T>` or `RefMut<T>`, the cell it borrows,
+    /// `RefCell<T>`, which JS holds it as; `None` of another type.
+    fn guarded_cell(&self, guard: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(_, args) = *guard.kind() else {
+            return None;
+        };
+        (self.is_std_type(guard, StdItem::RefCellRef) || self.is_std_type(guard, StdItem::RefCellRefMut))
+            .then(|| args.types().next())
+            .flatten()
+            .map(|held| self.ref_cell_of(held))
     }
 
     /// Whether what std lends from inside a `receiver` is where this module

@@ -47,6 +47,10 @@ function at(cell, TSize) {
   return $addr($ptrTo(cell), TSize);
 }
 
+function ofCell(cell) {
+  return $addr($ptrOuter(cell, 4), 12);
+}
+
 $main(main);
 
 function main() {
@@ -89,7 +93,7 @@ function main() {
   const n = { value: 7 };
   const borrow = $borrow(
     $storedValue(n, 4),
-    "test/corpus/address_of_what_a_cell_lends.rs:62:20",
+    "test/corpus/address_of_what_a_cell_lends.rs:68:20",
     true,
   );
   try {
@@ -107,7 +111,56 @@ function main() {
   p = one;
   console.log(`object field ${($addr($ptr(p, "b", 4), 4) - own) >>> 0}`);
 
+  // Of one in a tuple struct's field, a tuple's item and an array's,
+  // through the guard a borrow there gives, made and dropped in place, and
+  // of one an `Rc` in a tuple holds: each past the cell's borrow flag,
+  // where the JS read the place that holds the cell, the cell's own
+  // address, `0` where wasm32 gives `4` (#2630).
+  const w = [{ a: 21, b: 22 }];
+  $stored($ptr(w, 0, 0), undefined, 4);
+  $stored($ptr(w, 0, 0), undefined, 4);
+  try {
+    console.log(`in a field ${($addr($ptrTo(w[0]), 8) - ofCell(w[0])) >>> 0}`);
+  } catch (error) {
+    $unborrow(borrow);
+    throw error;
+  }
+  const t = [1, { a: 23, b: 24 }];
+  $stored($ptr(t, 1, 4), undefined, 4);
+  $stored($ptr(t, 1, 4), undefined, 4);
+  try {
+    console.log(`in a tuple ${($addr($ptrTo(t[1]), 8) - ofCell(t[1])) >>> 0} ${t[0]}`);
+  } catch (error) {
+    $unborrow(borrow);
+    throw error;
+  }
+  const cells = [{ a: 25, b: 26 }];
+  $stored($ptr(cells, 0), 12, 4);
+  let tmp;
+  try {
+    tmp = $addr($ptrTo(cells[0]), 8);
+  } catch (error) {
+    $unborrow(borrow);
+    throw error;
+  }
+  $stored($ptr(cells, 0), 12, 4);
+  console.log(`in an array ${(tmp - ofCell(cells[0])) >>> 0}`);
+  const kept = [{ a: 27, b: 28 }, 2];
+  let rcCell;
+
   // A `Cell`'s, at its start.
+  try {
+    rcCell = $addr($ptrOuter(kept[0], 4), 12);
+  } catch (error) {
+    $unborrow(borrow);
+    throw error;
+  }
+  try {
+    console.log(`in an rc ${($addr($ptrTo(kept[0]), 8) - rcCell) >>> 0} ${kept[1]}`);
+  } catch (error) {
+    $unborrow(borrow);
+    throw error;
+  }
   const c = { value: { a: 7, b: 8 } };
   const cb = $addr($ptrTo(c), 8);
 
@@ -120,14 +173,14 @@ function main() {
   }
   const m = { value: { a: 9, b: 10 } };
   try {
-    guard = $lock($storedValue(m, 4), "test/corpus/address_of_what_a_cell_lends.rs:83:26");
+    guard = $lock($storedValue(m, 4), "test/corpus/address_of_what_a_cell_lends.rs:104:26");
   } catch (error) {
     $unborrow(borrow);
     throw error;
   }
-  let tmp;
+  let tmp$1;
   try {
-    tmp = $addr($ptr(guard.value, "b", 4), 4);
+    tmp$1 = $addr($ptr(guard.value, "b", 4), 4);
   } catch (error) {
     $cleanup(() => {
       $unlock(guard);
@@ -136,7 +189,7 @@ function main() {
     throw error;
   }
   try {
-    console.log(`mutex ${(tmp - $addr($ptrTo(m), 12)) >>> 0}`);
+    console.log(`mutex ${(tmp$1 - $addr($ptrTo(m), 12)) >>> 0}`);
   } catch (error) {
     $cleanup(() => {
       $unlock(guard);
@@ -147,21 +200,21 @@ function main() {
   $unlock(guard);
   const r = { value: { a: 11, b: 12 } };
   try {
-    read = $lockRead($storedValue(r, 4), "test/corpus/address_of_what_a_cell_lends.rs:88:29");
+    read = $lockRead($storedValue(r, 4), "test/corpus/address_of_what_a_cell_lends.rs:109:29");
   } catch (error) {
     $unborrow(borrow);
     throw error;
   }
-  let tmp$1;
+  let tmp$2;
   try {
-    tmp$1 = $addr($ptrTo(read.value), 8);
+    tmp$2 = $addr($ptrTo(read.value), 8);
   } catch (error) {
     $unborrow(read);
     $unborrow(borrow);
     throw error;
   }
   try {
-    console.log(`rwlock ${(tmp$1 - $addr($ptrTo(r), 12)) >>> 0}`);
+    console.log(`rwlock ${(tmp$2 - $addr($ptrTo(r), 12)) >>> 0}`);
   } catch (error) {
     $unborrow(read);
     $unborrow(borrow);
@@ -170,7 +223,7 @@ function main() {
   $unborrow(read);
   let written;
   try {
-    written = $lock($storedValue(r, 4), "test/corpus/address_of_what_a_cell_lends.rs:92:37");
+    written = $lock($storedValue(r, 4), "test/corpus/address_of_what_a_cell_lends.rs:113:37");
   } catch (error) {
     $unborrow(borrow);
     throw error;
@@ -192,15 +245,15 @@ function main() {
     $unborrow(borrow);
     throw error;
   }
-  let tmp$2;
+  let tmp$3;
   try {
-    tmp$2 = $storedValue(shared, 4).value;
+    tmp$3 = $storedValue(shared, 4).value;
   } catch (error) {
     $unborrow(borrow);
     throw error;
   }
-  $stored($ptr(tmp$2, 1), 8);
-  console.log(`rc ${($addr($ptr(tmp$2[1], "a", 0, tmp$2, 8), 1) - start) >>> 0}`);
+  $stored($ptr(tmp$3, 1), 8);
+  console.log(`rc ${($addr($ptr(tmp$3[1], "a", 0, tmp$3, 8), 1) - start) >>> 0}`);
 
   // A struct's `RefCell` field of a number, which holds it, and a `Cell`'s.
   const counter = { tag: 1, count: 3, seen: 4 };
@@ -212,7 +265,7 @@ function main() {
   try {
     count$1 = $borrow(
       $fieldCell(counter, "count"),
-      "test/corpus/address_of_what_a_cell_lends.rs:106:35",
+      "test/corpus/address_of_what_a_cell_lends.rs:127:35",
     );
   } catch (error) {
     $unborrow(borrow);
@@ -232,7 +285,7 @@ function main() {
   try {
     borrowMut = $borrowMut(
       $fieldCell(counter, "count"),
-      "test/corpus/address_of_what_a_cell_lends.rs:110:20",
+      "test/corpus/address_of_what_a_cell_lends.rs:131:20",
     );
   } catch (error) {
     $unborrow(borrow);
@@ -245,18 +298,18 @@ function main() {
   try {
     const value = $borrow(
       $fieldCell(counter, "count"),
-      "test/corpus/address_of_what_a_cell_lends.rs:115:23",
+      "test/corpus/address_of_what_a_cell_lends.rs:136:23",
     );
     const seen = counter.seen;
     const props = { ...c.value };
     const value$1 = $storedValue(items, 4).value;
     const value$2 = $storedValue(shared, 4).value;
-    const value$3 = $lock($storedValue(m, 4), "test/corpus/address_of_what_a_cell_lends.rs:119:63");
+    const value$3 = $lock($storedValue(m, 4), "test/corpus/address_of_what_a_cell_lends.rs:140:63");
     const value$4 = (((value$1[0].a + value$2[0].a) & 255) + value$3.value.a) & 255;
     try {
       const value$1 = $lockRead(
         $storedValue(r, 4),
-        "test/corpus/address_of_what_a_cell_lends.rs:119:85",
+        "test/corpus/address_of_what_a_cell_lends.rs:140:85",
       );
       try {
         console.log(
