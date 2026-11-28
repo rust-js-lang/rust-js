@@ -387,4 +387,12 @@ export const mutations: Mutation[] = [
     replace: "    $borrowMut(b, $stdSites.refCellSwap[0]);\n",
     tests: ["test/corpus.test.ts", "-t", "^refcell_swap_itself.rs$"],
   },
+  {
+    name: "field-cell-place-unread",
+    breaks: "a struct's `RefCell` field's one cell carries no place, so a pointer to what a guard of it lends, borrowed where nothing counts its borrows, is a handle on the cell's own `value`, refused where it runs, where wasm32 gives `4` (#2632)",
+    file: "crates/rust-js-program/src/runtime/borrow.js",
+    find: "    Object.defineProperty(cell, \"$place\", { get: () => $fieldPlace(object, key) });\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_quiet_cell_field_lends.rs$"],
+  },
 ];

@@ -124,6 +124,22 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends.rs$"],
   },
   {
+    name: "uncounted-guard-a-handle",
+    breaks: "the guard of a struct's `RefCell` field of a number, borrowed where nothing counts its borrows in a crate that asks an address, is a handle made where it's read, which carries no place, so a pointer to what it lends is refused where it runs, where wasm32 gives `4` (#2632)",
+    file: "crates/rust-js-lower/src/lent.rs",
+    find: "        if !self.krate.stored_places.asks() {\n            return None;\n        }\n        if cell.helper_call_of(\"$fieldCell\").is_some() {\n",
+    replace: "        if true {\n            return None;\n        }\n        if cell.helper_call_of(\"$fieldCell\").is_some() {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_quiet_cell_field_lends.rs$"],
+  },
+  {
+    name: "uncounted-handle-unplaced",
+    breaks: "a handle on a struct's quiet `RefCell` field, its guard where nothing counts its borrows, is kept a handle in a crate that asks an address, which carries no place, so a pointer to what it lends is refused where it runs (#2632)",
+    file: "crates/rust-js-lower/src/lent.rs",
+    find: "        let js::ExprKind::Handle(read, storage) = &cell.kind else {\n",
+    replace: "        let Some((read, storage)) = None::<(&Expr, &js::Storage)> else {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_quiet_cell_field_lends.rs$"],
+  },
+  {
     name: "option-inserted-item-strideless",
     breaks: "a payload `get_or_insert` writes to an array's `Option` is recorded with no item size, so its address is its own allocation, `4096` where wasm32 gives `16` (#1114, the net's `array` rewrite of `address_of_an_option_payload`)",
     file: "crates/rust-js-lower/src/lent.rs",

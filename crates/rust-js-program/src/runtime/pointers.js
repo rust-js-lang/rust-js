@@ -22,10 +22,13 @@ function $isPlaceHandle(handle) {
 }
 
 function $ptr(object, key, offset, root, at) {
-  // What a `&mut dyn`'s pair of a place JS can't share refers to, its `value`:
-  // the place's handle it was made with, `$withPlace`'s (#1519).
-  if (key === "value" && !offset && root === undefined && object !== null && typeof object === "object" && object.$place !== undefined) {
-    return object.$place;
+  // What a handle on a place it isn't refers to, its `value`: that place's
+  // pointer, the one record of it, `$place`: a `&mut dyn`'s pair's of a
+  // place JS can't share, `$withPlace`'s (#1519), and a struct's cell
+  // field's, `$fieldCell`'s, past its borrow flag (#1114, #2632).
+  if (key === "value" && !offset && root === undefined && object !== null && typeof object === "object") {
+    const place = object.$place;
+    if (place !== undefined) return place;
   }
   // What a place's handle refers to, its `value`, at its start: that
   // handle, the same place, never a place of the handle object's own, which
@@ -39,13 +42,11 @@ function $ptr(object, key, offset, root, at) {
   const part = typeof key === "number" ? object[$placeOfPart] : undefined;
   if (part?.first !== undefined) return $ptrAdd(part.first, key);
   if (part !== undefined) return $ptr(part.of, part.start + key, offset, root, at);
-  // What a cell field that's the property it holds lends, through a
-  // handle on it, or its one cell, `$fieldCell(x, "f")` (#1114).
-  const field = key === "value" ? $cellFields.get(object) : undefined;
-  if (offset === undefined || field !== undefined) {
-    const at = field ?? { object, key };
-    const content = $fieldContents.get(at.object)?.get(at.key);
-    if (content !== undefined) return $ptrIn(at.object, at.key, content.offset, content.within);
+  // What a cell field that's the property it holds lends, its place in
+  // its struct, past its borrow flag (#1114).
+  if (offset === undefined) {
+    const place = $fieldPlace(object, key);
+    if (place !== undefined) return place;
   }
   let handles = $places.get(object);
   if (handles === undefined) $places.set(object, (handles = new Map()));
@@ -404,6 +405,13 @@ function $storedValue(cell, offset, within) {
 // struct, `within`, past its borrow flag (#1114). A handle on the property
 // made of what the cell lends, which says no offset, is one on that.
 const $fieldContents = new WeakMap();
+
+// The place of `object[key]`, a cell field that's the property it holds,
+// where `$storedIn` recorded it; `undefined` where nothing did.
+function $fieldPlace(object, key) {
+  const content = $fieldContents.get(object)?.get(key);
+  return content === undefined ? undefined : $ptrIn(object, key, content.offset, content.within);
+}
 
 function $storedIn(object, key, offset, within) {
   let fields = $fieldContents.get(object);

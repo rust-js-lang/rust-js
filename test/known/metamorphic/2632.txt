@@ -1,2 +1,0 @@
-#2632 P2: the address of what a RefCell borrow lends, from a struct held in a field, is refused at run time
-plain std field address_of_what_a_cell_lends.rs

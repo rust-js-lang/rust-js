@@ -69,7 +69,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a nullable field's kept cell writes its `None` `undefined`, where JS's fiber's `return` is `null` (ADR 0863, amended)",
     file: "crates/rust-js-lower/src/representation/cells.rs",
-    find: "            given.push(Expr::bool(true));\n",
+    find: "        given.push(Expr::bool(true));\n",
     replace: "",
     tests: ["test/lowering-field-cells.test.ts", "-t", "lent is its one cell"],
   },

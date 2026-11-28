@@ -1720,3 +1720,40 @@ as the cell it borrows (`guarded_cell`), and a reborrow, `&*r`, or a copy
 written once is followed back to the call. Held by
 `address_of_what_a_cell_lends`'s four lines of #2630 against wasm32, and
 the mutations `guard-held-as-itself` and `holder-lent-not-reborrowed`.
+
+## Amendment: a handle on a place it isn't carries that place, one record (2026-11-29, #2632)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): refused where it ran,
+where Rust gives an address.
+
+The guard of a struct's `RefCell` field of a number, borrowed where
+nothing counts its borrows, is a handle on the property, `{ get value() {
+return plain.count; } … }`, made where it's read. A pointer to what it
+lends, `&*count as *const u32`, was a handle on the handle's own `value`,
+which `$offsetIn` refuses (#1527's message). `$storedIn` had recorded
+where the field keeps it, but only a `$fieldCell` was found there, through
+a side record, `$cellFields`. That held in a local and in a field, where
+wasm32 gives `4`.
+
+The runtime had three records of "the place a handle on a place it isn't
+refers to": `$withPlace`'s `$place` of a `&mut dyn`'s pair (#1519),
+`$cellFields` of a field's one cell, and `$fieldContents`, which both
+read. Now there is one record. A handle carries the place as `$place`,
+and `$ptr(h, "value")` at its start gives it. `$fieldCell` sets it, a
+getter over `$fieldContents` (`$fieldPlace`), so it is where `$storedIn`
+recorded at the time it's asked. `$cellFields` is removed.
+
+On the compiler's side, one owner, `handle_place` (lent.rs), says which
+handle carries its place. In a crate that asks an address, the guard of a
+field's `RefCell` borrowed where nothing counts its borrows (`uncounted`)
+is the field's one cell, `$fieldCell(plain, "count")`, not a handle made
+where it's read. Elsewhere the handle stays as it was, and so does the
+output. Held by `address_of_what_a_quiet_cell_field_lends`, which covers
+a local, a tuple struct's field, a field of a field (shared and `&mut`),
+an array's item and a `Cell` field's `get_mut`, all against wasm32. Also
+held by the metamorphic net's `field` rewrite of
+`address_of_what_a_cell_lends`, taken off the known list. Mutations:
+`field-cell-place-unread`, `uncounted-guard-a-handle` and
+`uncounted-handle-unplaced` are new; `field-content-handle-the-slots` and
+`pair-place-unread` were retargeted. A mapped guard's place, `Ref::map`'s,
+is #2650's.

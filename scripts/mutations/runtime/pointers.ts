@@ -414,8 +414,8 @@ export const mutations: Mutation[] = [
     name: "field-content-handle-the-slots",
     breaks: "a pointer to what a struct's `RefCell` field of a number lends, which holds it, is a handle on the field with no offset, refused where it runs, not past its borrow flag (#1114)",
     file: "crates/rust-js-program/src/runtime/pointers.js",
-    find: "    if (content !== undefined) return $ptrIn(at.object, at.key, content.offset, content.within);\n",
-    replace: "",
+    find: "  return content === undefined ? undefined : $ptrIn(object, key, content.offset, content.within);\n",
+    replace: "  return undefined;\n",
     tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends.rs$"],
   },
   {
@@ -775,8 +775,8 @@ export const mutations: Mutation[] = [
     name: "pair-place-unread",
     breaks: "a pointer through a `&mut dyn`'s pair made with its place's handle is a handle on the pair's own `value` (#1519)",
     file: "crates/rust-js-program/src/runtime/pointers.js",
-    find: "  if (key === \"value\" && !offset && root === undefined && object !== null && typeof object === \"object\" && object.$place !== undefined) {\n",
-    replace: "  if (false) {\n",
+    find: "    if (place !== undefined) return place;\n  }\n  // What a place's handle",
+    replace: "  }\n  // What a place's handle",
     tests: ["test/corpus.test.ts","-t","^address_of_a_field_given_to_generic_code.rs$"],
   },
   {

@@ -31,7 +31,7 @@ mod nones;
 mod options;
 mod variants;
 
-pub(crate) use cells::property_of_cell;
+pub(crate) use cells::{field_cell, property_of_cell};
 pub use consts::{StdZeroSized, const_js, zero_sized_js};
 use consts::{Units, const_js_by};
 pub use mut_ref::{MutRefForm, SignatureForms, held_ts};

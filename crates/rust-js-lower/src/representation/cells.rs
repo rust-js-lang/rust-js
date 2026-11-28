@@ -105,21 +105,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         {
             return None;
         }
-        let js::ExprKind::Member(object, key) = &read.kind else {
-            return None;
-        };
-        let mut given = vec![(**object).clone(), Expr::str(key)];
-        if nullable {
-            given.push(Expr::bool(true));
-        }
-        let cell = Expr::call_helper("$fieldCell", given);
-        Some(match nullable {
-            true => Expr {
-                facts: cell.facts.with(js::Known::NullStored),
-                ..cell
-            },
-            false => cell,
-        })
+        field_cell(read, nullable)
     }
 
     /// Of `cell`, a struct's field's one cell (`kept_cell`), `$fieldCell(x,
@@ -127,6 +113,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// field, as one never lent is, which reads and writes it in place, its
     /// nullable `None` `null` (ADR 0863, amended). Any other as it is.
     pub(crate) fn uncounted(&self, cell: Expr) -> Expr {
+        if let Some(placed) = self.handle_place(&cell) {
+            return placed;
+        }
         if let js::ExprKind::Call(callee, given) = &cell.kind
             && callee.helper_name() == Some("$fieldCell")
             && let [holder, key, ..] = given.as_slice()
@@ -192,6 +181,27 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             None => value,
         }
     }
+}
+
+/// Of `read`, a struct's cell field's read, `x.f`, its one cell,
+/// `$fieldCell(x, "f")`, its `None` `null` where it's `nullable` (ADR 0863,
+/// amended); `None` of a read that's no field's.
+pub(crate) fn field_cell(read: &Expr, nullable: bool) -> Option<Expr> {
+    let js::ExprKind::Member(object, key) = &read.kind else {
+        return None;
+    };
+    let mut given = vec![(**object).clone(), Expr::str(key)];
+    if nullable {
+        given.push(Expr::bool(true));
+    }
+    let cell = Expr::call_helper("$fieldCell", given);
+    Some(match nullable {
+        true => Expr {
+            facts: cell.facts.with(js::Known::NullStored),
+            ..cell
+        },
+        false => cell,
+    })
 }
 
 /// Of a cell field's JS that's the property it holds, a handle on it,

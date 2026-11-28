@@ -135,10 +135,9 @@ function $setBorrows(cell, borrows) {
 // is, made where it's first asked, which counts its borrows as a
 // `{ value }` does, its `value` the property; of a nullable field, its
 // `None` `null` where it's written.
+// Each carries its field's place, `$place`, where a pointer to what it
+// lends is (#1114, #2632).
 const $fieldCells = new WeakMap();
-// Each such cell's field, its object and key, where a pointer to what it
-// lends is (#1114).
-const $cellFields = new WeakMap();
 
 function $fieldCell(object, key, nullable) {
   let cells = $fieldCells.get(object);
@@ -153,8 +152,8 @@ function $fieldCell(object, key, nullable) {
         object[key] = nullable ? (value ?? null) : value;
       },
     };
+    Object.defineProperty(cell, "$place", { get: () => $fieldPlace(object, key) });
     cells.set(key, cell);
-    $cellFields.set(cell, { object, key });
   }
   return cell;
 }

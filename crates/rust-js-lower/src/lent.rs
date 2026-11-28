@@ -521,6 +521,28 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Some(StmtKind::Expr(Expr::call_helper("$storedIn", record)).at(self.js_span(span)))
     }
 
+    /// The guard of a struct's `RefCell` field that's the property it holds,
+    /// borrowed where nothing counts its borrows, `cell` its JS, a handle on
+    /// the field, `Handle(x.f)`, or its one cell, `$fieldCell(x, "f")`, in a
+    /// crate that asks an address: that one cell, its `None` `null` where
+    /// the field stores it so, which carries the field's place, `$place`,
+    /// the one record of the place a handle on a place it isn't refers to,
+    /// so a pointer to what the guard lends is in the struct, past the
+    /// cell's borrow flag (#2632). `None` in a crate that asks none, where
+    /// a handle reads the same, and of any other `cell`.
+    pub fn handle_place(&self, cell: &Expr) -> Option<Expr> {
+        if !self.krate.stored_places.asks() {
+            return None;
+        }
+        if cell.helper_call_of("$fieldCell").is_some() {
+            return Some(cell.clone());
+        }
+        let js::ExprKind::Handle(read, storage) = &cell.kind else {
+            return None;
+        };
+        crate::representation::field_cell(read, *storage == crate::representation::NoneForm::Null.storage())
+    }
+
     /// Of a container `ty` JS holds as a `{ value }`, a `RefCell`'s that
     /// isn't the object it holds, a lock's, a `Cell`'s or an atomic's: what
     /// it holds, and where, its offset in it (`HELD_INLINE`). `None` of
