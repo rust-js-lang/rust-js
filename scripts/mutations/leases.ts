@@ -19,7 +19,7 @@ export const mutations: Mutation[] = [
     file: "scripts/leases.ts",
     find: "      ahead: () => nextWaiter(liveWaiters(store))?.pid !== process.pid,",
     replace: "      ahead: () => false,",
-    tests: ["test/leases.test.ts", "-t", "a push waiting goes before"],
+    tests: ["test/leases.test.ts", "-t", "a run waits for a free turn while a push waits ahead of it"],
   },
   {
     name: "push-not-first",

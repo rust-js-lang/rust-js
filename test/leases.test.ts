@@ -405,8 +405,8 @@ while (!existsSync(marks + "/" + name + ".end")) Bun.sleepSync(20);
  * job, a mutation run's pool of the batches in a process of its own, on
  * its check's turn (#2585); `beside`, that job and a plain one beside it,
  * `plain`'s one batch, on two cores; `push`, the check of a push, a
- * process in the push's lease, of the one job `job`'s. Of none, it ends
- * when told. A check's job is given `timeout` seconds. Each mark of a run's
+ * process in the push's lease, of the one job `job`'s, the push ending
+ * when told once its check has. Of none, it ends when told. A check's job is given `timeout` seconds. Each mark of a run's
  * and of a job's is said in `events` first, with the turn's holder then. */
 function turnFixture(name: string) {
   const dir = fixture(name);
@@ -482,6 +482,7 @@ else if (form === "push") {
   // pool the one job \`job\`'s.
   const inner = Bun.spawn([process.execPath, import.meta.path, name, "check", store, marks, batches, "job", timeout], { env: process.env, stdout: "inherit", stderr: "inherit" });
   process.exitCode = await inner.exited;
+  mark("checked");
 }
 else if (form === "names") for (const [at, i] of items.entries()) {
   await yieldBetween(at, async () => {});
@@ -491,7 +492,9 @@ else for (const i of items) {
   await batch(i);
   yieldToPush();
 }
-if (items.length === 0) {
+// A push holds its turn until told, as one waiting behind it may otherwise
+// have it as it ends, before a test asks it hasn't (#2585's flake).
+if (items.length === 0 || form === "push") {
   while (!existsSync(marks + "/" + name + ".end")) Bun.sleepSync(20);
   mark("ending");
 }
@@ -510,6 +513,28 @@ if (items.length === 0) {
   const events = () => (existsSync(join(marks, "events")) ? readFileSync(join(marks, "events"), "utf8").trim().split("\n") : []);
   return { store, marks, start, until, mark, at, events, has: (file: string) => existsSync(join(marks, file)) };
 }
+
+// A run takes a turn that's free only where it's the next waiter: a push
+// waiting is ahead of it, so it waits, even where the lock is let go, until
+// that push has had it (#2516). Forced: a push's waiter written by hand, of
+// a live process, ahead of a run that finds the lock free. A run that took
+// a free lock whoever was next took it at once, saying no wait, and the
+// order test could only catch that where the push polled second.
+test("a run waits for a free turn while a push waits ahead of it, and takes it once that push is gone", async () => {
+  const { store, start, until, mark } = turnFixture("leases-ahead");
+  mkdirSync(`${store}.waiting`, { recursive: true });
+  const push = Bun.spawn(["sleep", "30"]);
+  writeFileSync(join(`${store}.waiting`, `${push.pid}.json`), JSON.stringify({ pid: push.pid, kind: "push", since: Date.now(), checkout: "/elsewhere" }));
+  expect(lockState(turnLock(store))).toBe("absent");
+  const run = start("run", "mutations");
+  expect(await until("run.waited")).toBe(true);
+  expect(lockState(turnLock(store))).toBe("absent");
+  push.kill("SIGKILL");
+  await push.exited;
+  expect(await until("run.held")).toBe(true);
+  mark("run.end");
+  expect(await run.exited).toBe(0);
+}, underLoad(60_000));
 
 // The turn has an order (#2516): a push's fix of a red `main` waited 34
 // minutes behind a retirement, then behind the next, which polled first as
@@ -635,8 +660,12 @@ test("a push's own check's job never pauses for another push", async () => {
   mark("run.go2");
   mark("run.go3");
   expect(await until("run.batch3")).toBe(true);
+  // Its check ended, the push still holding its turn: none went to the
+  // other, its job never paused. Until it ends, none can.
+  expect(await until("run.checked")).toBe(true);
   expect(has("other.held")).toBe(false);
   expect(pausedIn(store)).toEqual([]);
+  mark("run.end");
   expect(await run.exited).toBe(0);
   expect(await until("other.held")).toBe(true);
   expect(at("other.held")).toBeGreaterThan(at("run.batch3"));
