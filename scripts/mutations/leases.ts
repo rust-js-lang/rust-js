@@ -25,8 +25,8 @@ export const mutations: Mutation[] = [
     name: "push-not-first",
     breaks: "a push waits behind every run that began to wait before it, a red main's fix among them (#2516)",
     file: "scripts/leases.ts",
-    find: "  const rank = (waiter: Waiter) => (waiter.kind === \"push\" ? 0 : 1);",
-    replace: "  const rank = (_waiter: Waiter) => 1;",
+    find: "  const rank = (waiter: W) => (waiter.kind === \"push\" ? 0 : 1);",
+    replace: "  const rank = (_waiter: W) => 1;",
     tests: ["test/leases.test.ts", "-t", "a push waiting goes before"],
   },
   {
@@ -228,5 +228,21 @@ export const mutations: Mutation[] = [
     find: "  if (!pushWaits()) {\n    resume(held.store);\n    return false;\n  }\n",
     replace: "  if (!pushWaits()) return false;\n",
     tests: ["test/leases.test.ts", "-t", "waits for a job beside it"],
+  },
+  {
+    name: "waiter-checkout-unwritten",
+    breaks: "a run waiting for the machine's turn says no checkout, so a run of one yielded to a push isn't seen as in use: a push of its checkout rebases it under the run, and another checkout's pruner bounds its stores (#2651)",
+    file: "scripts/leases.ts",
+    find: "JSON.stringify({ pid: process.pid, kind, since, checkout } satisfies Waiter)",
+    replace: "JSON.stringify({ pid: process.pid, kind, since, checkout: undefined as unknown as string } satisfies Waiter)",
+    tests: ["test/leases.test.ts", "-t", "is refused at once, naming it"],
+  },
+  {
+    name: "in-use-ignores-waiters",
+    breaks: "a checkout is in use only while a run of it holds a lease, not while one waits for the turn again after yielding to a push, so its stores are pruned and a push of it rebases it under the run (#2651)",
+    file: "scripts/leases.ts",
+    find: ", ...liveWaiters(store).map((run) => ({ ...run, waiting: true }))];",
+    replace: "];",
+    tests: ["test/leases.test.ts", "-t", "a checkout is in use while"],
   },
 ];

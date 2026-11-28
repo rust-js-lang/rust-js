@@ -450,4 +450,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/push.test.ts", "-t", "a round refuses what it can cheaply first"],
   },
+  {
+    name: "push-beside-its-checkouts-run",
+    breaks: "a push starts beside a run of its own checkout, under way or yielded to it, and rebases and rebuilds the checkout under it, the run going on with another tree, compiler and target/mutants, or its own mutations waiting 6 h for the run's lock (#2651)",
+    file: "scripts/push.ts",
+    find: "  const busy = busyCheckoutRefusal();\n",
+    replace: "  const busy = undefined as string | undefined;\n",
+    tests: ["test/leases.test.ts", "-t", "is refused at once, naming it"],
+  },
 ];

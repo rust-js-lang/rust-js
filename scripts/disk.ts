@@ -30,7 +30,7 @@ import { join, resolve } from "node:path";
 import { bytesOf, evict, freeBytes, type Kept } from "../tooling/bounded.js";
 import { cargoHome, checkout, disk, floorBytes, machineStore, mainCheckoutOf, tempRoot } from "../test/bounded";
 import { checkLogsCap, checkLogsStore } from "./checkLogs";
-import { leasedIn, lockState } from "./leases";
+import { inUse, leaseStore, lockState } from "./leases";
 import { worktreeRoots } from "./strays";
 import { sanityRunsCap, sanityRunsStore } from "./select";
 import { jobTimesCap, jobTimesStore } from "./jobTimes";
@@ -305,14 +305,16 @@ export function stores(): Store[] {
 }
 
 /** A checkout's `target/` stores, `tree`'s, each of their own, and its
- * build, what's left; `main`, the main checkout, named by `target/` alone. */
-export function targetStores(tree: string, main: string): Store[] {
+ * build, what's left; `main`, the main checkout, named by `target/` alone;
+ * the runs that use them are `store`'s leases' and waiters'. */
+export function targetStores(tree: string, main: string, store = leaseStore): Store[] {
   const at = (path: string) => join(tree, "target", path);
   const own = tree === checkout;
-  // Another checkout's stores, while a run there holds a lease, are its
-  // to bound: one it's using, a crate's project mid-build, isn't taken
+  // Another checkout's stores, while a run there holds a lease or waits
+  // for the machine's turn, one yielded to a push among them (#2651), are
+  // its to bound: one it's using, a crate's project mid-build, isn't taken
   // from under it (scripts/leases.ts). Counted all the same.
-  const bounded = own || !leasedIn(tree);
+  const bounded = own || inUse(tree, store).length === 0;
   const label = (path: string) => (tree === main ? `target/${path}` : `${resolve(tree).split("/").pop()}/target/${path}`);
   return [
     { name: label("crate-corpus"), dir: at("crate-corpus"), cap: crateProjectsCap, bound: bounded ? (free) => void boundCrateProjects({ dir: at("crate-corpus"), free }) : undefined, kept: bounded ? () => crateProjectsKept(at("crate-corpus")) : undefined, remove: removeClaimed },

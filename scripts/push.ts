@@ -78,7 +78,8 @@
 // `check <outcome>; sanity <outcome>` (#2258), and the map's commit and
 // how far behind it is (scripts/select.ts); the machine and agent each
 // machine's sessions name (`whoRuns`). Written on every exit, a signal's too.
-import { holdLease, turnPhase } from "./leases";
+import { checkout } from "../test/bounded";
+import { holdLease, inUse, leaseStore, turnPhase } from "./leases";
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isCompilerSource } from "./compiler-crates";
@@ -362,6 +363,21 @@ export function untrackedRefusal(untracked: string[]): string | undefined {
   return `untracked ${untracked.join(", ")} would be tested but not pushed; commit it, delete it, or move it under target/`;
 }
 
+/** Why a push of `dir`'s checkout can't start beside a run of it, under
+ * way or waiting for the machine's turn, one that let it go to a push among
+ * them (`inUse`, `store`'s), naming each: the push rebases the checkout and
+ * rebuilds what the run judges, its tree, its compiler and
+ * `target/mutants`, under it, where a run that yielded to it would go on,
+ * and the push's own mutations wait 6 h for the run's `target/mutants.lock`
+ * (#2651); `undefined` where none is. Asked before the push waits for its
+ * turn, so none of its checkout's runs yields to it. */
+export function busyCheckoutRefusal(dir = checkout, store = leaseStore, env = process.env): string | undefined {
+  const runs = inUse(dir, store, env);
+  if (runs.length === 0) return undefined;
+  const said = runs.map(({ kind, pid, waiting }) => `${kind} run, process ${pid}, is ${waiting ? "waiting for the machine's turn" : "under way"}`);
+  return `push: this checkout's ${said.join(", and its ")}: a push rebases this checkout and rebuilds what ${runs.length === 1 ? "that run judges" : "those runs judge"}, its tree, its compiler and target/mutants, under it; let it end or stop it, then push (#2651)`;
+}
+
 /** The checkout's files this process has loaded, by their path in it. */
 export function loadedModules(): string[] {
   const root = process.cwd();
@@ -416,7 +432,15 @@ async function main() {
   // what it starts, its check and its mutants, inheriting it (ADR 1146);
   // a push the next waiter, before any other run (#2516). Its wait is the
   // line's first phase, `turn`, where it took the turn itself, not where
-  // it runs again in its first's lease (`turnPhase`, #2517).
+  // it runs again in its first's lease (`turnPhase`, #2517). Never beside a
+  // run of its own checkout, which it would rebase and rebuild under: asked
+  // first, so it never waits for the turn, nor takes it (#2651); a push run
+  // again in its first's lease is its first's.
+  const busy = busyCheckoutRefusal();
+  if (busy !== undefined && !process.env.RUST_JS_LEASED) {
+    console.error(busy);
+    process.exit(2);
+  }
   const waited = holdLease("push") ?? 0;
   const started = performance.now() - waited;
   const timed: [string, number][] = [];

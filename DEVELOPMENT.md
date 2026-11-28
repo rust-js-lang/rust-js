@@ -1010,7 +1010,11 @@ checked:
   doesn't start with them, the desktop app's, gives them on each heavy
   command, `RUST_JS_MACHINE=<machine> RUST_JS_AGENT=<agent> bun run push
   --limit=<s>`, the names an agent's brief gives it (#2620).
-  A tracked change not committed is refused. A rebase whose conflicts are
+  A tracked change not committed is refused, and so, at once, before it
+  waits for the machine's turn, is a push beside a run of its own
+  checkout, a check or a mutation run under way or yielded to a push,
+  each named with its process: the push would rebase and rebuild the
+  checkout under it (#2651). A rebase whose conflicts are
   each a blessed baseline's, a file .gitattributes merges as
   `merge=binary` (`regenerated` in scripts/push.ts), takes main's and
   blesses it again from the rebased tree, printing what changed and

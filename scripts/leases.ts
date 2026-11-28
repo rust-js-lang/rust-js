@@ -72,14 +72,15 @@ export const pausedStore = (store = leaseStore) => `${store}.paused`;
 /** A job paused for its holder: its process, and its holder's. */
 type Paused = { pid: number; holder: number };
 
-/** A run waiting for the machine's turn: its process, what it is, and when
- * it began to wait. */
-export type Waiter = { pid: number; kind: string; since: number };
+/** A run waiting for the machine's turn: its process, what it is, when it
+ * began to wait, and its checkout, whose stores it still uses as it waits,
+ * a run yielded to a push among them (`inUse`, #2651). */
+export type Waiter = { pid: number; kind: string; since: number; checkout: string };
 
 /** Of `waiters`, whose the turn is next: a push's first, then the longest
  * waiting, the lower process on a tie (#2516). */
-export function nextWaiter(waiters: Waiter[]): Waiter | undefined {
-  const rank = (waiter: Waiter) => (waiter.kind === "push" ? 0 : 1);
+export function nextWaiter<W extends Pick<Waiter, "pid" | "kind" | "since">>(waiters: W[]): W | undefined {
+  const rank = (waiter: W) => (waiter.kind === "push" ? 0 : 1);
   return [...waiters].sort((a, b) => rank(a) - rank(b) || a.since - b.since || a.pid - b.pid)[0];
 }
 
@@ -296,7 +297,7 @@ function takeTurn(kind: string, since: number, { store, say, every }: { store: s
   const dir = waiterStore(store);
   mkdirSync(dir, { recursive: true });
   const mine = join(dir, `${process.pid}.json`);
-  writeFileSync(`${mine}.writing`, JSON.stringify({ pid: process.pid, kind, since } satisfies Waiter));
+  writeFileSync(`${mine}.writing`, JSON.stringify({ pid: process.pid, kind, since, checkout } satisfies Waiter));
   renameSync(`${mine}.writing`, mine);
   const holder = () => {
     try {
@@ -516,8 +517,13 @@ export function ownMemory(budget: number, env = process.env, leases?: number): n
   return budget * ownPart(env, leases);
 }
 
-/** Whether any live lease is of `dir`'s checkout: its stores are in use. */
-export function leasedIn(dir: string, store = leaseStore): boolean {
+/** The live runs of `dir`'s checkout, its stores in use: each that holds a
+ * lease, and each that waits for the machine's turn, `waiting`, a run that
+ * let it go to a push and waits for it again among them, its lease gone
+ * meanwhile, whose stores another checkout's pruner bounded then (#2651).
+ * None of this process's or its holder's (`RUST_JS_LEASED`): a push's own
+ * check is its push's. */
+export function inUse(dir: string, store = leaseStore, env = process.env): { pid: number; kind: string; waiting: boolean }[] {
   const real = (path: string) => {
     try {
       return realpathSync(path);
@@ -525,7 +531,14 @@ export function leasedIn(dir: string, store = leaseStore): boolean {
       return path;
     }
   };
-  return liveLeases(store).some((lease) => real(lease.checkout) === real(dir));
+  const own = new Set([process.pid, Number(env.RUST_JS_LEASED)]);
+  const runs = new Map<number, { pid: number; kind: string; waiting: boolean }>();
+  const of = [...liveLeases(store).map((run) => ({ ...run, waiting: false })), ...liveWaiters(store).map((run) => ({ ...run, waiting: true }))];
+  for (const { pid, kind, checkout: at, waiting } of of) {
+    if (own.has(pid) || runs.has(pid) || typeof at !== "string" || real(at) !== real(dir)) continue;
+    runs.set(pid, { pid, kind, waiting });
+  }
+  return [...runs.values()];
 }
 
 /** What a wait reads its time of and sleeps by: the machine's, or a

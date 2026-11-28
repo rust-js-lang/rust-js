@@ -6,8 +6,9 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJobTimes } from "../scripts/jobTimes";
-import { acquire, fairShare, holdLease, leasedIn, sharers, turnLock, liveLeases, liveWaiters, lockState, nextWaiter, ownMemory, ownPart, ownShare, pausedStore, runLimit, withLock } from "../scripts/leases";
-import { mutantsLock, mutantsStore } from "../scripts/disk";
+import { acquire, fairShare, holdLease, inUse, sharers, turnLock, liveLeases, liveWaiters, lockState, nextWaiter, ownMemory, ownPart, ownShare, pausedStore, runLimit, withLock } from "../scripts/leases";
+import { mutantsLock, mutantsStore, targetStores } from "../scripts/disk";
+import { busyCheckoutRefusal } from "../scripts/push";
 import { underLoad } from "../scripts/timing";
 import { fixture, root } from "./support";
 
@@ -39,7 +40,7 @@ test("a run's share is the machine divided by the live leases, and a lease of a 
     expect(existsSync(join(store, `${gone}.json`))).toBe(false);
     expect(fairShare(14, live.length)).toBe(7);
     expect(fairShare(14, 0)).toBe(14);
-    expect([leasedIn("/elsewhere", store), leasedIn("/gone", store)]).toEqual([true, false]);
+    expect([inUse("/elsewhere", store), inUse("/gone", store)]).toEqual([[{ pid: other.pid, kind: "check", waiting: false }], []]);
   } finally {
     other.kill();
   }
@@ -176,6 +177,66 @@ test("a lock is held while its owner lives, and a run's mutants store isn't prun
   // Another checkout's, leased, stays unbounded as before.
   expect(mutantsStore(tree, "another checkout's mutants", false).bound).toBeUndefined();
 });
+
+// A checkout is in use while a run of it holds a lease or waits for the
+// machine's turn, a run that let it go to a push and waits for it again
+// among them, whose lease is gone meanwhile (#2651): another checkout's
+// pruner bounded its stores then. None of this process's or its holder's.
+test("a checkout is in use while a run of it holds a lease or waits for the turn, and its stores aren't bounded then", async () => {
+  const store = join(fixture("leases-in-use"), "leases");
+  rmSync(store, { recursive: true, force: true });
+  mkdirSync(store, { recursive: true });
+  mkdirSync(`${store}.waiting`, { recursive: true });
+  const tree = fixture("leases-in-use-tree");
+  const [leased, waiting] = [living(), living()];
+  try {
+    const bounded = () => targetStores(tree, root, store).find((each) => each.name.endsWith("/target/crate-corpus"))!.bound !== undefined;
+    expect([inUse(tree, store), bounded()]).toEqual([[], true]);
+    writeFileSync(join(`${store}.waiting`, `${waiting.pid}.json`), JSON.stringify({ pid: waiting.pid, kind: "mutations", since: 1, checkout: tree }));
+    expect([inUse(tree, store), bounded()]).toEqual([[{ pid: waiting.pid, kind: "mutations", waiting: true }], false]);
+    writeFileSync(join(store, `${leased.pid}.json`), JSON.stringify({ pid: leased.pid, checkout: tree, kind: "check" }));
+    expect(inUse(tree, store)).toEqual([{ pid: leased.pid, kind: "check", waiting: false }, { pid: waiting.pid, kind: "mutations", waiting: true }]);
+    // Not this process's, nor its holder's: a push's own check is its push's.
+    expect(inUse(tree, store, { RUST_JS_LEASED: String(leased.pid) })).toEqual([{ pid: waiting.pid, kind: "mutations", waiting: true }]);
+    expect(inUse("/elsewhere", store)).toEqual([]);
+  } finally {
+    leased.kill();
+    waiting.kill();
+  }
+});
+
+// A push rebases its checkout and rebuilds what a run of it judges, its
+// tree, its compiler and its `target/mutants`: beside a run of its own
+// checkout, under way or yielded to a push, it's refused at once, before
+// it waits for the turn, naming the run (#2651). Of another checkout's, it
+// isn't.
+test("a push beside a run of its own checkout, leased or yielded to a push, is refused at once, naming it; beside another checkout's it isn't", async () => {
+  const { store, start, until, mark } = turnFixture("leases-busy-checkout");
+  const env = { RUST_JS_LEASED: "" };
+  expect(busyCheckoutRefusal(root, store, env)).toBeUndefined();
+  const run = start("run", "mutations", 2, "direct");
+  expect(await until("run.held")).toBe(true);
+  expect(busyCheckoutRefusal(root, store, env)).toBe(
+    `push: this checkout's mutations run, process ${run.pid}, is under way: a push rebases this checkout and rebuilds what that run judges, its tree, its compiler and target/mutants, under it; let it end or stop it, then push (#2651)`,
+  );
+  expect(busyCheckoutRefusal("/elsewhere", store, env)).toBeUndefined();
+  // Yielded to another push, its lease let go: waiting for the turn again.
+  const push = start("push", "push");
+  expect(await until("push.waited")).toBe(true);
+  mark("run.go1");
+  expect(await until("push.held")).toBe(true);
+  expect(busyCheckoutRefusal(root, store, env)).toContain(`mutations run, process ${run.pid}, is waiting for the machine's turn`);
+  expect(busyCheckoutRefusal("/elsewhere", store, env)).toBeUndefined();
+  mark("push.end");
+  mark("run.go2");
+  expect([await push.exited, await run.exited]).toEqual([0, 0]);
+  expect(busyCheckoutRefusal(root, store, env)).toBeUndefined();
+  // And the push asks it first, before it waits for the turn.
+  const pushSource = readFileSync(join(root, "scripts/push.ts"), "utf8");
+  const asked = pushSource.indexOf("  const busy = busyCheckoutRefusal();\n");
+  expect(asked).toBeGreaterThan(0);
+  expect(asked).toBeLessThan(pushSource.indexOf('  const waited = holdLease("push") ?? 0;'));
+}, underLoad(60_000));
 
 // A lock gone between `mkdir` refusing it and its state asked, its holder
 // done, is made again, never removed: in that instant another run may

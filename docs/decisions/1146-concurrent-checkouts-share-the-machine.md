@@ -309,7 +309,7 @@ of the change's mutations, and the jobs beside it, not for the job whole.
 To measure on a real check: a push's line's `turn <s>` behind a check
 whose mutation job runs.
 
-Left to a follow-up:
+Left to a follow-up, #2651:
 
 - **A retirement's waits.** `--retire` yields between its names, never
   before its first, so its controls never yield, and a one-name retirement
@@ -345,3 +345,54 @@ Mutations `leased-run-never-pauses`, `relays-never-written`,
 `check-tail-never-yields`, `check-lends-no-turn` and
 `job-time-counts-its-yield`. `check-pool-never-yields`,
 `push-yield-never-made` and `limit-armed-before-the-wait` are retargeted.
+
+## Amendment: a push is refused beside a run of its own checkout, and a yielded run's checkout is in use (#2651, 2026-11-29)
+
+Since #2585 a check, as a mutation run and a retirement did already, lets
+the turn go to a push between its jobs, and waits for it again. Two things
+of its checkout went unguarded while it waits:
+
+- **A push of the same checkout ran under it.** It rebases the checkout and
+  rebuilds what the run judges: its tree, which a run's tests and corpus
+  are read from; `target/debug`, `std/` and the runtime; and
+  `target/mutants`, where the push's own mutations remove the run's
+  workspaces and write its results, beside a crate snapshot of the old
+  tree. The run, once it has the turn again, went on with another tree's.
+  A paused or yielded mutation run keeps `target/mutants.lock`, so where
+  the push's own mutations came to it, they waited 6 h for it instead.
+  Letting the lock go would only trade that wait for wrong verdicts.
+- **Its stores were pruned.** A yielded run lets its lease go, and another
+  checkout's pruner bounded a checkout's stores whenever none of its runs
+  held a lease (`leasedIn`): a crate's project mid-build could go.
+
+Now:
+
+- **A waiter says its checkout** (`Waiter.checkout`), and a checkout is
+  in use while a run of it holds a lease or waits for the turn (`inUse`,
+  where `leasedIn` was), a run yielded to a push among them. That
+  doesn't count this process or its holder: a push's own check is its
+  push's. The pruner bounds another checkout's stores only where none is
+  (`targetStores`).
+- **A push asks first** (`busyCheckoutRefusal`), before it waits for the
+  turn or takes it. Beside a run of its own checkout it is refused at once,
+  exit 2, naming each run: `push: this checkout's mutations run, process
+  <pid>, is waiting for the machine's turn: a push rebases this checkout
+  and rebuilds what that run judges, its tree, its compiler and
+  target/mutants, under it; let it end or stop it, then push (#2651)`. A
+  push run again in its first's lease is its first's, and isn't asked.
+  So no run yields to a push of its own checkout, and the lock is never
+  let go. A run of the checkout started after the push began to wait waits
+  behind it, and runs on the pushed tree.
+- Waiting instead, without the push's priority, was rejected: the push
+  would wait, saying nothing, for the run's whole hour.
+
+Held by test/leases.test.ts' "a checkout is in use while a run of it holds
+a lease or waits for the turn, and its stores aren't bounded then" and "a
+push beside a run of its own checkout, leased or yielded to a push, is
+refused at once, naming it; beside another checkout's it isn't". The
+second uses a real run that holds a lease, then yields to a push stand-in,
+and pins push.ts' call before its `holdLease`. Mutations
+`waiter-checkout-unwritten`, `in-use-ignores-waiters`,
+`push-beside-its-checkouts-run` and `pruner-ignores-a-yielded-run`;
+`push-not-first` retargeted. The retirement's yields, #2651's other part,
+are the next amendment's.

@@ -103,4 +103,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/disk-owners.test.ts", "-t", "serde's snapshots are a store of their own, not the build's"],
   },
+  {
+    name: "pruner-ignores-a-yielded-run",
+    breaks: "another checkout's stores are bounded while a run of it waits for the machine's turn, one yielded to a push, its lease gone meanwhile: a crate's project mid-build taken from under it (#2651)",
+    file: "scripts/disk.ts",
+    find: "  const bounded = own || inUse(tree, store).length === 0;\n",
+    replace: "  const bounded = own || inUse(tree, store).every((run) => run.waiting);\n",
+    tests: ["test/leases.test.ts", "-t", "a checkout is in use while"],
+  },
 ];
