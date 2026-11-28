@@ -220,8 +220,9 @@ could also give two crates one id. `type_id_key` writes the key;
 
 25 corpus cases' snapshots and the guide's example read the longer keys.
 Nothing else in them moves except the lines the printer now wraps.
-`test/crates.test.ts` compiles two `sealed` crates with `-C metadata=one`
-and `two`, and compares five `TypeId` equalities against native Rust.
+`test/crates-type-ids.test.ts` compiles two `sealed` crates with `-C
+metadata=one` and `two`, and compares five `TypeId` equalities against
+native Rust.
 The mutation `type-id-key-crate-once` restores the deduplicated list, and
 `type-id-key-crate-truncated` restores the 32-bit ids.
 `higher-ranked-by-name` is retargeted to the visitor.

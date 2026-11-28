@@ -98,7 +98,7 @@ export const mutations: Mutation[] = [
     file: "crates/rust-js-lower/src/std_types/any.rs",
     find: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id)) {\n",
     replace: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id))\n            && !self.crates.contains(&krate)\n        {\n",
-    tests: ["test/crates.test.ts", "-t", "two crates of one name each is from"],
+    tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
   },
   {
     name: "type-id-key-crate-truncated",
