@@ -5,8 +5,12 @@
 //   rebase    onto origin/main; a conflict stops it, the rebase aborted, but
 //             one each side's change merges mechanically: a blessed baseline,
 //             a ratchet, an ADR's two amendments, a line set (`remakeable`),
-//             and std/'s generated files, taken as main's and written again
-//             by `bun run std` once the round has built (`remadeStd`, #2259);
+//             and std/'s generated files (scripts/std.ts' `stdGenerated`),
+//             taken as main's, a deletion too, and written again by `bun run
+//             std` once the round has built, its compiler built again of
+//             them (`remadeStd`, #2259, #2640); any other conflict named
+//             apart from these, with how to finish it by hand
+//             (`conflictRefusal`);
 //             then, before any build or test, a push of nothing of its own,
 //             or whose diff against main holds a file no pushed commit
 //             changes, refused (#2615)
@@ -89,6 +93,7 @@ import { devTimes, ownsTimes } from "./devTimes";
 import { PORT_DOES_NOT_COMPILE, touchesPort } from "./iteratorSlice";
 import { refusal, undone } from "./push-guard";
 import { mergedChanges } from "./merge-changes";
+import { stdGenerated } from "./std";
 import { join } from "node:path";
 
 /** The phases, in the order they run. */
@@ -1069,12 +1074,6 @@ export function remakeable(conflicts: string[]): boolean {
   return conflicts.every((file) => file in regenerated || stdGenerated(file) || ratchets.includes(file) || decision(file) || lineSet(file) || changesLog(file));
 }
 
-/** One of std/'s files `bun run std` writes: its runtime, its compiled
- * modules and their maps, its manifest and its entry and types, which a
- * rebase's conflict resolves by writing them again from the rebased tree
- * (`remadeStd`), never by hand (#2259); not its crate, its README or its
- * package.json, written by hand. */
-export const stdGenerated = (file: string) => /^std\/[^/]+\.(?:js|js\.map|d\.ts|json)$/.test(file) && file !== "std/package.json";
 
 /** An ADR, docs/decisions/<n>-<name>.md, which a change amends by
  * appending to its end. */
@@ -1092,6 +1091,25 @@ export function appendedBoth(base: string, ours: string, theirs: string): string
   const yours = theirs.slice(base.length);
   const joined = mine.endsWith("\n") || mine === "" ? mine : `${mine}\n`;
   return base + joined + yours;
+}
+
+/** Why a rebase is refused where a step's `conflicts` aren't each one it
+ * resolves mechanically (`remakeable`), `at` the commit it stopped at, its
+ * short hash and subject: those that aren't, its author's to merge, and
+ * apart those it resolves where they're a step's only conflicts, each with
+ * how to finish it by hand. #2509's named std/runtime.js among the files to
+ * merge, which it then made again by hand twice (#2640). */
+export function conflictRefusal(conflicts: string[], at: string): string {
+  const yours = conflicts.filter((file) => !remakeable([file]));
+  const push = conflicts.filter((file) => remakeable([file]));
+  const how = (file: string) =>
+    stdGenerated(file)
+      ? "take either side, and once the rebase is done, `bun run std` and commit"
+      : file in regenerated
+        ? `take either side, and once the rebase is done, \`BLESS=1 bun test ${regenerated[file]}\` and commit`
+        : "merge it as push does (scripts/push.ts' `remakeable`)";
+  const theirs = [...new Set(push.map(how))].map((said) => `${push.filter((file) => how(file) === said).join(", ")}, which push resolves where they're a step's only conflicts: ${said}`);
+  return `the rebase stopped on a conflict at ${at}, aborted: ${[`${yours.join(", ")}, yours to merge`, ...theirs].join("; ")}`;
 }
 
 /** Onto origin/main. A conflict in a blessed baseline alone (`regenerated`)
@@ -1117,8 +1135,9 @@ export function rebase(): string[] {
     const conflicts = lines(git("diff", "--name-only", "--diff-filter=U").out);
     if (conflicts.length === 0) break;
     if (!remakeable(conflicts)) {
+      const at = git("log", "-1", "--format=%h %s", "REBASE_HEAD").out.trim();
       git("rebase", "--abort");
-      throw new Refused(`the rebase stopped on a conflict, aborted: ${conflicts.join(", ")}`);
+      throw new Refused(conflictRefusal(conflicts, at));
     }
     for (const file of conflicts) {
       if (decision(file)) {
@@ -1161,8 +1180,12 @@ export function rebase(): string[] {
         git("add", file);
         continue;
       }
-      git("checkout", "--ours", file);
-      git("add", file);
+      // Main's side whole: a file it deleted, deleted, where `checkout
+      // --ours` of it failed and `add` kept the change's (#2640).
+      if (git("cat-file", "-e", `:2:${file}`).code === 0) {
+        git("checkout", "--ours", file);
+        git("add", file);
+      } else git("rm", "-q", "--", file);
       remade.add(file);
     }
     const next = sh(["git", "-c", "core.editor=true", "rebase", "--continue"], true);
@@ -1172,12 +1195,20 @@ export function rebase(): string[] {
   return [...remade];
 }
 
+/** How std/ is made again past a rebase: the package's one recipe, `bun
+ * run std`, whose last step builds the compiler again, so the manifest and
+ * catalogue it wrote, which the compiler builds in, are those the round's
+ * std-fresh and React gate run; `bun scripts/std.ts` alone left main's
+ * built in (#2640). */
+export const STD_REMADE_BY = ["bun", "run", "std"];
+
 /** std/'s generated files written again by `bun run std` from the rebased
  * tree, just built, after a rebase resolved them as main's (`stdGenerated`),
- * its diff's files printed, and the top commit amended with them where they
- * changed, which it says; refused only where the writing fails (#2259). */
+ * a module it no longer writes removed (`finishStd`), its diff's files
+ * printed, and the top commit amended with them where they changed, which
+ * it says; refused only where the writing fails (#2259, #2640). */
 function remadeStd(): boolean {
-  const made = spawnSync("bun", ["scripts/std.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const made = spawnSync(STD_REMADE_BY[0]!, STD_REMADE_BY.slice(1), { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (made.status !== 0) throw new Refused(`std/ couldn't be made again after the rebase resolved it as main's:\n${(made.stdout + made.stderr).slice(-2000)}`);
   const changed = lines(git("diff", "--name-only", "--", "std").out);
   if (changed.length === 0) return false;

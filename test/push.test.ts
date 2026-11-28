@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, stdGenerated } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
+import { finishStd, stdGenerated, stdWritten } from "../scripts/std";
 import { mergedChanges } from "../scripts/merge-changes";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
 import { underLoad } from "../scripts/timing";
@@ -444,16 +445,66 @@ test("a round past a rebase runs the fast tests again only where the incoming co
 // and entry, are made again on a rebase's conflict, never merged by hand;
 // its crate, README and package.json are written by hand (#2259).
 test("a rebase's conflict in std/'s generated files is made again, one in what's written by hand stops", () => {
-  for (const file of ["std/runtime.js", "std/iter.js", "std/iter.js.map", "std/manifest.json", "std/index.d.ts", "std/index.js"]) expect([file, stdGenerated(file)]).toEqual([file, true]);
+  for (const file of ["std/runtime.js", "std/iter.js", "std/iter.js.map", "std/manifest.json", "std/compiled-std.json", "std/index.d.ts", "std/index.js"]) expect([file, stdGenerated(file)]).toEqual([file, true]);
   for (const file of ["std/lib.rs", "std/README.md", "std/package.json", "crates/rust-js-program/src/runtime/flat_map.js", "std/sub/x.js"]) expect([file, stdGenerated(file)]).toEqual([file, false]);
   expect(remakeable(["std/runtime.js", "std/iter.js", "docs/readability.txt"])).toBe(true);
   expect(remakeable(["std/runtime.js", "std/lib.rs"])).toBe(false);
+});
+
+// Which of std/'s files are generated is scripts/std.ts's, which writes
+// them: what it writes of the committed manifest is each generated file
+// std/ holds, and .gitattributes marks exactly those `-merge`, a module
+// std hasn't yet too. std/compiled-std.json, which it writes, was merged
+// line by line by git, into a catalogue no compiler wrote (#2640). Git
+// asks the attributes in a repository of the test's own, as a mutation's
+// copy of the tree is none.
+test("std/'s generated files are what `bun run std` writes, and .gitattributes marks exactly them `-merge`", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "std", "manifest.json"), "utf8"));
+  const held = readdirSync(join(root, "std"), { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => `std/${entry.name}`);
+  expect(stdWritten(manifest).sort()).toEqual(held.filter(stdGenerated).sort());
+  const dir = fixture("push-std-attributes");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, ".gitattributes"), readFileSync(join(root, ".gitattributes"), "utf8"));
+  const asked = [...held, "std/fmt.js", "std/fmt.js.map", "std/fmt.d.ts", "std/other.json"];
+  expect(held).toContain("std/lib.rs");
+  const attributes = spawnSync("git", ["check-attr", "merge", "--", ...asked], { cwd: dir, encoding: "utf8" }).stdout;
+  const unmerged = attributes.split("\n").filter((line) => line.endsWith(": merge: unset")).map((line) => line.slice(0, -": merge: unset".length));
+  expect(unmerged.sort()).toEqual(asked.filter(stdGenerated).sort());
+});
+
+// `bun run std` ends std/ as it writes it: its entry of its manifest, and
+// a generated file it no longer writes, a module std's crate dropped,
+// removed, which a rebase's resolution as main's keeps (#2640); what's
+// written by hand is left.
+test("std/ made again holds what it writes alone, a module it no longer has removed", () => {
+  const dir = fixture("push-std-finished");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "std"), { recursive: true });
+  writeFileSync(join(dir, "std", "manifest.json"), JSON.stringify({ modules: [{ file: "iter.js" }] }));
+  for (const name of ["iter.js", "iter.js.map", "old.js", "old.js.map", "runtime.js", "compiled-std.json", "index.d.ts", "lib.rs", "README.md", "package.json"]) writeFileSync(join(dir, "std", name), name);
+  expect(finishStd(join(dir, "std"))).toEqual(["std/old.js", "std/old.js.map"]);
+  expect(readdirSync(join(dir, "std")).sort()).toEqual(["README.md", "compiled-std.json", "index.d.ts", "index.js", "iter.js", "iter.js.map", "lib.rs", "manifest.json", "package.json", "runtime.js"]);
+  expect(readFileSync(join(dir, "std", "index.js"), "utf8")).toContain('export * from "./iter.js";');
+});
+
+// A rebase's std/ is made again as `bun run std` makes it: its second
+// build links the manifest and catalogue it wrote into the compiler,
+// which std-fresh and the React gate then run. `bun scripts/std.ts` alone
+// left the round's compiler with main's built in (#2640).
+test("std/ is made again past a rebase by `bun run std`, whose last step builds the compiler again", () => {
+  expect(STD_REMADE_BY).toEqual(["bun", "run", "std"]);
+  const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+  expect(scripts.std!.endsWith("bun scripts/std.ts && cargo build")).toBe(true);
 });
 
 // A constructed conflict: main and the change each write std/runtime.js
 // and std/iter.js, and the change a file of its own; the rebase takes
 // main's std/, which the round makes again after its build, and goes on,
 // the change's own file kept. One in std/lib.rs stops it, aborted (#2259).
+// Main's side is taken whole, a file it deleted too: `checkout --ours` of
+// one failed, and the change's copy was kept (#2640).
 test("a rebase with std/'s generated files in conflict goes on, main's taken; one in std/lib.rs is aborted", () => {
   const dir = fixture("push-std-conflict");
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
@@ -472,10 +523,15 @@ test("a rebase with std/'s generated files in conflict goes on, main's taken; on
   const identity = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
   const before = identity.map((key) => process.env[key]);
   for (const key of identity) process.env[key] = env[key];
-  const setUp = (name: string, generated: string[], [base, ours, theirs] = ["base\n", "main\n", "change\n"]) => {
+  // A side's `null` deletes the file.
+  const setUp = (name: string, generated: string[], [base, ours, theirs]: [string, string | null, string | null] = ["base\n", "main\n", "change\n"]) => {
     const origin = join(dir, `${name}.git`);
     const main = join(dir, `${name}-main`);
     const work = join(dir, `${name}-work`);
+    rmSync(origin, { recursive: true, force: true });
+    rmSync(main, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+    const side = (cwd: string, file: string, text: string | null) => (text === null ? git(cwd, "rm", "-q", file) : write(cwd, file, text));
     git(dir, "init", "-q", "--bare", "-b", "main", origin);
     git(dir, "clone", "-q", origin, main);
     for (const file of generated) write(main, file, base);
@@ -484,10 +540,10 @@ test("a rebase with std/'s generated files in conflict goes on, main's taken; on
     git(main, "commit", "-q", "-m", "base");
     git(main, "push", "-q", "origin", "HEAD:main");
     git(dir, "clone", "-q", origin, work);
-    for (const file of generated) write(main, file, ours);
+    for (const file of generated) side(main, file, ours);
     git(main, "commit", "-q", "-am", "main");
     git(main, "push", "-q", "origin", "HEAD:main");
-    for (const file of generated) write(work, file, theirs);
+    for (const file of generated) side(work, file, theirs);
     write(work, "own.txt", "own\n");
     git(work, "add", "-A");
     git(work, "commit", "-q", "-m", "change");
@@ -507,10 +563,82 @@ test("a rebase with std/'s generated files in conflict goes on, main's taken; on
     process.chdir(apart);
     expect(rebase()).toEqual(["std/runtime.js"]);
     expect(readFileSync(join(apart, "std/runtime.js"), "utf8")).toBe("A\nb\nc\n");
+    // A module main deleted and the change wrote again: deleted, as main has it.
+    const gone = setUp("gone", ["std/old.js"], ["base\n", null, "change\n"]);
+    process.chdir(gone);
+    expect(rebase()).toEqual(["std/old.js"]);
+    expect(existsSync(join(gone, "std/old.js"))).toBe(false);
+    expect(git(gone, "ls-files", "std").trim()).toBe("");
+    expect(git(gone, "status", "--porcelain", "--untracked-files=no").trim()).toBe("");
+    // One the change deleted and main wrote again: main's, which `bun run
+    // std` then removes, as it writes no such module (`finishStd`).
+    const dropped = setUp("dropped", ["std/old.js"], ["base\n", "main\n", null]);
+    process.chdir(dropped);
+    expect(rebase()).toEqual(["std/old.js"]);
+    expect(readFileSync(join(dropped, "std/old.js"), "utf8")).toBe("main\n");
     const crate = setUp("crate", ["std/lib.rs"]);
     process.chdir(crate);
-    expect(() => rebase()).toThrow("the rebase stopped on a conflict, aborted: std/lib.rs");
+    const at = git(crate, "log", "-1", "--format=%h %s").trim();
+    expect(() => rebase()).toThrow(`the rebase stopped on a conflict at ${at}, aborted: std/lib.rs, yours to merge`);
     expect(existsSync(join(crate, ".git", "rebase-merge"))).toBe(false);
+  } finally {
+    process.chdir(was);
+    identity.forEach((key, at) => (before[at] === undefined ? delete process.env[key] : (process.env[key] = before[at])));
+  }
+});
+
+// A rebase of two commits, the first in conflict in std/runtime.js alone,
+// which it resolves, the second there and in a page written by hand: the
+// whole rebase aborted, the branch as it was, and the refusal names the
+// commit it stopped at, the page as its author's to merge, and std/ as
+// what push makes again, with how to finish it by hand. #2509's said all
+// three files alike, std/runtime.js among those to merge (#2640).
+test("a rebase that conflicts in a file written by hand beside std/ is aborted, naming which is whose", () => {
+  const dir = fixture("push-mixed-conflict");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (cwd: string, ...args: string[]) => {
+    const p = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    if (p.status !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr}`);
+    return p.stdout;
+  };
+  const write = (cwd: string, files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      writeFileSync(join(cwd, file), text);
+    }
+    git(cwd, "add", "-A");
+  };
+  const origin = join(dir, "origin.git");
+  const main = join(dir, "main");
+  const work = join(dir, "work");
+  git(dir, "init", "-q", "--bare", "-b", "main", origin);
+  git(dir, "clone", "-q", origin, main);
+  write(main, { ".gitattributes": readFileSync(join(root, ".gitattributes"), "utf8"), "std/runtime.js": "base\n", "docs/guide/page.md": "base\n" });
+  git(main, "commit", "-q", "-m", "base");
+  git(main, "push", "-q", "origin", "HEAD:main");
+  git(dir, "clone", "-q", origin, work);
+  write(main, { "std/runtime.js": "main\n", "docs/guide/page.md": "main\n" });
+  git(main, "commit", "-q", "-m", "main");
+  git(main, "push", "-q", "origin", "HEAD:main");
+  write(work, { "std/runtime.js": "one\n", "own.txt": "own\n" });
+  git(work, "commit", "-q", "-m", "one");
+  write(work, { "std/runtime.js": "two\n", "docs/guide/page.md": "two\n" });
+  git(work, "commit", "-q", "-m", "two");
+  const at = git(work, "log", "-1", "--format=%h %s").trim();
+  const was = process.cwd();
+  const identity = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+  const before = identity.map((key) => process.env[key]);
+  for (const key of identity) process.env[key] = env[key];
+  try {
+    process.chdir(work);
+    expect(() => rebase()).toThrow(
+      `the rebase stopped on a conflict at ${at}, aborted: docs/guide/page.md, yours to merge; std/runtime.js, which push resolves where they're a step's only conflicts: take either side, and once the rebase is done, \`bun run std\` and commit`,
+    );
+    expect(existsSync(join(work, ".git", "rebase-merge"))).toBe(false);
+    expect(git(work, "log", "--format=%s").trim().split("\n")).toEqual(["two", "one", "base"]);
+    expect(readFileSync(join(work, "std/runtime.js"), "utf8")).toBe("two\n");
   } finally {
     process.chdir(was);
     identity.forEach((key, at) => (before[at] === undefined ? delete process.env[key] : (process.env[key] = before[at])));

@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-11-29 (#2640, ADR 1212; #2638's follow-up): test/push.test.ts gains "std/'s generated files are what `bun run std` writes, and .gitattributes marks exactly them `-merge`", "std/ made again holds what it writes alone, a module it no longer has removed", "std/ is made again past a rebase by `bun run std`, whose last step builds the compiler again" and "a rebase that conflicts in a file written by hand beside std/ is aborted, naming which is whose", and its std/ conflict fixture a deletion on either side; test/judged.test.ts gains "a record that isn't there is refused by name, nothing merged". Seven mutations (scripts/mutations/push.ts, std-script.ts, judged.ts); `judged-merge-malformed-read-empty` retargeted.
+
 Changed on 2026-11-29 (#2608, ADR 1210 amended): test/select.test.ts gains "a check's shards keep each shadow's misses of their failures, and they're counted across checks"; check.yml's test shards keep `shadow-missed-<n>`.
 
 Changed on 2026-11-29 (#2654, ADR 1210 amended): test/test-map-edges.test.ts gains "a hunk's lines are the items they're of: a header written again, a body's `use`, an attribute, lines between two items"; nine mutations.

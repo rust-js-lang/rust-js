@@ -23,11 +23,14 @@ react/coverage.txt merge=binary
 webapi/coverage.txt merge=binary
 
 
-# std/'s generated files, which `bun run std` writes: never merged line by
-# line, which could join two changes' halves into a std no compiler wrote,
-# but a conflict on rebase, which `bun run push` writes again from the
-# rebased tree (scripts/push.ts's `stdGenerated`, #2259).
+# std/'s generated files, which `bun run std` writes (scripts/std.ts's
+# `stdGenerated`, the one rule, which test/push.test.ts holds these lines
+# to), its catalogue too: never merged line by line, which could join two
+# changes' halves into a std no compiler wrote, but a conflict on rebase,
+# which `bun run push` writes again from the rebased tree (#2259, #2640).
+# Its package.json is written by hand.
 std/*.js -merge
 std/*.js.map -merge
 std/*.d.ts -merge
-std/manifest.json -merge
+std/*.json -merge
+std/package.json !merge

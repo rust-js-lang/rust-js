@@ -209,6 +209,28 @@ test("a merge of several records is all or nothing", () => {
   expect(existsSync(here!)).toBe(false);
 });
 
+// A record named that isn't there is refused in words, naming it, and with
+// a good one beside it merges none: the merge threw node's raw ENOENT
+// (#2638's follow-up).
+test("a record that isn't there is refused by name, nothing merged", () => {
+  const [good, missing, here] = records("judged-merge-missing", "good.json", "missing.json", "here.json");
+  recordJudged(merging, { caught: ["a"] }, good!);
+  expect(() => mergeJudged([good!, missing!], merging, known, here!)).toThrow(`${missing} doesn't exist: no judged record (scripts/judged.ts) to merge; nothing merged`);
+  expect(existsSync(here!)).toBe(false);
+  const dir = fixture("judged-merge-missing-command");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+  git("init", "-q");
+  writeFileSync(join(dir, "kept.ts"), "kept");
+  git("add", ".");
+  git("commit", "-qm", "files");
+  const merged = Bun.spawnSync([process.execPath, join(root, "scripts", "judged.ts"), "merge", missing!], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+  expect(merged.exitCode).not.toBe(0);
+  expect(merged.stderr.toString()).toContain(`${missing} doesn't exist`);
+  expect(merged.stderr.toString()).not.toContain("ENOENT: no such file");
+});
+
 // `bun scripts/judged.ts merge <file>..` merges onto the checkout's tree as
 // it is, `treeOf`, and refuses another's, naming both, exiting non-zero.
 test("`bun scripts/judged.ts merge` refuses a record of another tree than the checkout's", () => {

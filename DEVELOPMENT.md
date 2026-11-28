@@ -846,7 +846,14 @@ checked:
   both sides' kept, newest first, in a cherry-pick, a `git am -3` and a
   rebase alike: its driver `changes-log` (scripts/merge-changes.ts,
   .gitattributes), which `bun install` names in git's config; a conflict
-  in its table or prose still stops, yours to merge (#2587).
+  in its table or prose still stops, yours to merge (#2587). std/'s
+  generated files (`stdGenerated`, scripts/std.ts, the one rule, which
+  .gitattributes marks `-merge`) conflict whenever both sides changed
+  one: `bun run push` takes main's side and writes them again itself, but
+  where it refuses a rebase for a conflict in another file, it names that
+  file as yours to merge apart from them, and the commit it stopped at.
+  Rebasing by hand then, take either side of std/'s at each step it stops
+  on them, and once the rebase is done, `bun run std` and commit (#2640).
 - **After a rebase, check again only what the incoming commits touch**.
   With several agents pushing, `main` moves about as often as a
   `check:fast --all` takes (about 10 minutes under load), so a full re-run
@@ -1033,7 +1040,12 @@ checked:
   waits for the machine's turn, is a push beside a run of its own
   checkout, a check or a mutation run under way or yielded to a push,
   each named with its process: the push would rebase and rebuild the
-  checkout under it (#2651). A rebase whose conflicts are
+  checkout under it (#2651). A rebase whose conflicts are each in std/'s
+  generated files takes main's side of them, a deletion too, and writes
+  them again with `bun run std` once the round has built, whose last
+  build links the manifest and catalogue it wrote into the compiler the
+  round's std check and React gate run, amending the top commit (#2259,
+  #2640); one whose conflicts are
   each a blessed baseline's, a file .gitattributes merges as
   `merge=binary` (`regenerated` in scripts/push.ts), takes main's and
   blesses it again from the rebased tree, printing what changed and
@@ -1046,7 +1058,9 @@ checked:
   merged as a set, a line either side took off gone and
   one either added kept, where a line each side changed still stops it
   (test/push.test.ts); any other conflict, hand-written code's too, stops
-  the push. `--bless-readability` blesses `docs/readability.txt`
+  the push, which names it as yours to merge apart from the files it
+  resolves itself, with how to finish each by hand, and the commit it
+  stopped at (`conflictRefusal`). `--bless-readability` blesses `docs/readability.txt`
   first without a conflict; without it a readability failure stops the
   push like any other.
   Each phase's time is printed, the first, `turn`, its wait for the

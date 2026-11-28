@@ -138,17 +138,31 @@ export function judgedBy(env: Record<string, string | undefined>, shard: { index
   return `${"machine" in who ? who.machine : "a machine unnamed"}${shard ? ` ${shard.index}/${shard.count}` : ""}`;
 }
 
-/** `from`'s record of `tree`, refused where it isn't a record of this
- * version, has none of `tree`, or names a mutation `known`, this tree's
- * lists, doesn't have, which a record of the same tree can't. */
+/** `from`'s record of `tree`, refused where it isn't there or can't be
+ * read, isn't a record of this version, has none of `tree`, or names a
+ * mutation `known`, this tree's lists, doesn't have, which a record of the
+ * same tree can't. */
 function entryFrom(from: string, tree: string, known: ReadonlySet<string>): Entry {
-  const record = parsed(readFileSync(from, "utf8"));
+  const record = parsed(recordText(from));
   if (typeof record === "string") throw new Error(`${from} isn't a judged record (scripts/judged.ts): ${record}; nothing merged`);
   const entry = record.find((each) => each.tree === tree);
   if (entry === undefined) throw new Error(`${from} has no record of this checkout's tree ${tree}: its trees are ${record.map((each) => each.tree).join(", ") || "none"}. A record merges only onto the tree its runs judged; nothing merged`);
   const unknown = [...entry.caught, ...entry.latent.flatMap((at) => at.names)].filter((name) => !known.has(name));
   if (unknown.length > 0) throw new Error(`${from} names mutations no list of this tree has, ${[...new Set(unknown)].join(", ")}: a record of this tree judges its mutations alone; nothing merged`);
   return entry;
+}
+
+/** `from`'s text, refused in words where it isn't there or can't be read,
+ * naming it: node's raw ENOENT said neither what was missing nor that
+ * nothing was merged (#2638's follow-up). */
+function recordText(from: string): string {
+  try {
+    return readFileSync(from, "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw new Error(`${from} doesn't exist: no judged record (scripts/judged.ts) to merge; nothing merged`);
+    throw new Error(`${from} can't be read (${code ?? String(error)}): no judged record (scripts/judged.ts) to merge; nothing merged`);
+  }
 }
 
 /** What each of `files`, other checkouts' records, judged on `tree`,

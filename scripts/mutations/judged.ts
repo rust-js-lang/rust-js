@@ -12,6 +12,7 @@ const survivors = ["test/judged.test.ts", "-t", "a shard's survivors stay unjudg
 const recorded = ["test/judged.test.ts", "-t", "a run records its caught and, of its base, its latent apart"];
 const latentBase = ["test/judged.test.ts", "-t", "a latent verdict is had at the base it was judged at alone"];
 const whole = ["test/judged.test.ts", "-t", "a merge of several records is all or nothing"];
+const missing = ["test/judged.test.ts", "-t", "a record that isn't there is refused by name"];
 
 export const mutations: Mutation[] = [
   {
@@ -131,9 +132,17 @@ export const mutations: Mutation[] = [
     name: "judged-merge-malformed-read-empty",
     breaks: "a merge reads a record that isn't one as having no trees, so a truncated or forged file is said to lack the tree, not to be no record",
     file,
-    find: '  const record = parsed(readFileSync(from, "utf8"));\n',
+    find: '  const record = parsed(recordText(from));\n',
     replace: "  const record: Entry[] | string = read(from);\n",
     tests: refused,
+  },
+  {
+    name: "judged-merge-missing-unworded",
+    breaks: "a merge of a record that isn't there throws node's raw ENOENT, naming neither the record missing nor that nothing was merged (#2638's follow-up)",
+    file,
+    find: "  const record = parsed(recordText(from));\n",
+    replace: "  const record = parsed(readFileSync(from, \"utf8\"));\n",
+    tests: missing,
   },
   {
     name: "judged-version-unchecked",
