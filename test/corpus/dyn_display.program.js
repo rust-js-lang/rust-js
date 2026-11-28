@@ -33,7 +33,7 @@ export const missingError = {
   Debug: () => missingDebug,
   Display: () => missingDisplay,
   source: $missingError_source,
-  typeId: () => "dyn_display::Missing#5524e347",
+  typeId: () => "dyn_display::Missing#5524e347fc79e82b",
   description: () => "description() is deprecated; use Display",
   cause: $missingError_source,
 };

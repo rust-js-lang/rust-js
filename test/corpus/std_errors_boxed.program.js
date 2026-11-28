@@ -38,7 +38,7 @@ export const negativeError = {
   Debug: () => negativeDebug,
   Display: () => negativeDisplay,
   source: $negativeError_source,
-  typeId: () => "std_errors_boxed::Negative#2911636e",
+  typeId: () => "std_errors_boxed::Negative#2911636e558e9158",
   description: () => "description() is deprecated; use Display",
   cause: $negativeError_source,
 };

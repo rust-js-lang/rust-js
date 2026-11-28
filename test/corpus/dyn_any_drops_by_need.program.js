@@ -40,13 +40,18 @@ function boxed(value, TAny) {
 }
 
 function main() {
-  const noisyAny = { typeId: () => "dyn_any_drops_by_need::Noisy#e7e72be2", $drop: noisyDrop_drop };
+  const noisyAny = {
+    typeId: () => "dyn_any_drops_by_need::Noisy#e7e72be28d3747eb",
+    $drop: noisyDrop_drop,
+  };
   const _guard = ["guard"];
   try {
     console.log(`${$debugStr(describe(1))} ${$debugStr(describe(3))}`);
     const any = boxed(["boxed"], noisyAny);
     try {
-      console.log(`is noisy: ${any.impl.typeId() === "dyn_any_drops_by_need::Noisy#e7e72be2"}`);
+      console.log(
+        `is noisy: ${any.impl.typeId() === "dyn_any_drops_by_need::Noisy#e7e72be28d3747eb"}`,
+      );
     } catch (error) {
       $cleanup(() => {
         any.impl.$drop?.(any.value);

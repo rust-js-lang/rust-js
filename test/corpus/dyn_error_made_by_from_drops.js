@@ -24,7 +24,7 @@ export const loudError = {
   Debug: () => loudDebug,
   Display: () => loudDisplay,
   source: $loudError_source,
-  typeId: () => "dyn_error_made_by_from_drops::Loud#68c6b97d",
+  typeId: () => "dyn_error_made_by_from_drops::Loud#68c6b97dee4ebf7d",
   description: () => "description() is deprecated; use Display",
   cause: $loudError_source,
   $drop: loudDrop_drop,

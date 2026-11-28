@@ -29,7 +29,7 @@ function describe(payload) {
     return `an i32, ${n}`;
   }
   const code =
-    payload.impl.typeId() === "catch_unwind_typed_payloads::Code#45061144"
+    payload.impl.typeId() === "catch_unwind_typed_payloads::Code#45061144b2024c99"
       ? payload.value
       : undefined;
   if (code != null) {
@@ -44,7 +44,7 @@ function describe(payload) {
 $main(main);
 
 function main() {
-  const codeAny = { typeId: () => "catch_unwind_typed_payloads::Code#45061144" };
+  const codeAny = { typeId: () => "catch_unwind_typed_payloads::Code#45061144b2024c99" };
   const i32Any = { typeId: () => "i32" };
   console.log(`${describe(thrown(5, i32Any))}`);
   console.log(`${describe(thrown({ n: 3, why: "lost" }, codeAny))}`);
@@ -67,7 +67,7 @@ function main() {
   // `Box::downcast` takes the value out, or gives the box back.
   const any = thrown({ n: 9, why: "taken" }, codeAny);
   const downcast =
-    any.impl.typeId() === "catch_unwind_typed_payloads::Code#45061144"
+    any.impl.typeId() === "catch_unwind_typed_payloads::Code#45061144b2024c99"
       ? { TAG: "Ok", _0: any.value }
       : { TAG: "Err", _0: any };
   if (downcast.TAG === "Ok") {

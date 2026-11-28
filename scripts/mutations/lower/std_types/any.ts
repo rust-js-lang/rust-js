@@ -87,9 +87,28 @@ export const mutations: Mutation[] = [
     breaks:
       "`dyn for<'a> T<'a, 'a>` and `.. T<'a, 'static>` share a `TypeId`, their name",
     file: "crates/rust-js-lower/src/std_types/any.rs",
-    find: "                ty::FnPtr(..) | ty::Dynamic(..) => {\n                    whole = true;\n                    None\n                }\n",
-    replace: "                ty::FnPtr(..) | ty::Dynamic(..) => None,\n",
+    find: "            ty::FnPtr(..) | ty::Dynamic(..) => return ControlFlow::Break(()),\n",
+    replace: "            ty::FnPtr(..) | ty::Dynamic(..) => None,\n",
     tests: ["test/corpus.test.ts", "-t", "dyn_any_generic"],
+  },
+  {
+    name: "type-id-key-crate-once",
+    breaks:
+      "a `TypeId`'s key lists each crate once, not once an occurrence, so `(v1::X, v2::X, v1::X)` and `(v1::X, v2::X, v2::X)`, of two crates of one name, are one type (#2646)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id)) {\n",
+    replace: "        if let Some(krate) = item.and_then(|id| keyed_crate(self.tcx, id))\n            && !self.crates.contains(&krate)\n        {\n",
+    tests: ["test/crates.test.ts", "-t", "two crates of one name each is from"],
+  },
+  {
+    name: "type-id-key-crate-truncated",
+    breaks:
+      "a `TypeId`'s key carries its crates' stable ids' first 32 bits, not the whole, so two crates whose ids share them key two types alike (#2646)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "            .map(|&krate| format!(\"{:016x}\", self.tcx.stable_crate_id(krate).as_u64()))\n",
+    replace: "            .map(|&krate| format!(\"{:08x}\", self.tcx.stable_crate_id(krate).as_u64() >> 32))\n",
+    tests: ["test/corpus.test.ts", "-t", "^dyn_any.rs$"],
+    snapshots: true,
   },
   {
     name: "any-vec-pair",

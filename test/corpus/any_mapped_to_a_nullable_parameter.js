@@ -19,7 +19,7 @@ function withStatement(frames) {
     noted();
     return {
       value: f,
-      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8" },
+      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8da12d7bc" },
     };
   }
   return JSON.stringify(((frames != null ? map(frames) : null) ?? { value: null }).value);
@@ -33,7 +33,7 @@ function chosen(frames, pick) {
   if (pick) {
     return {
       value: frames,
-      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8" },
+      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8da12d7bc" },
     };
   }
 }
@@ -51,7 +51,7 @@ function main() {
   console.log(
     `${given()} ${given({
       value: k,
-      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8" },
+      impl: { typeId: () => "any_mapped_to_a_nullable_parameter::Keyframes#a7d533c8da12d7bc" },
     })}`,
   );
   console.log(`${called(k, false)} ${called(k, true)}`);

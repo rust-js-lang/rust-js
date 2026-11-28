@@ -196,3 +196,35 @@ and 0.2, against native Rust. The mutation
 `type-id-key-crate-only-when-linked-twice` puts the old rule back, and
 `std-type-ids-hashed-beside-their-name` is retargeted to a key of std's
 carrying its crate.
+
+## Amendment: a key carries the crate of each occurrence, whole (2026-11-29, #2646)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so
+Rust's behavior is kept.
+
+The amendment above listed each crate a key names once, in the order
+`Ty::walk` first met it, and `Ty::walk` visits a part it has seen before
+once. Two crates named `sealed`, a program's two versions of one, each
+have an `X` that prints `sealed::X`. So `(v1::X, v2::X, v1::X)` and
+`(v1::X, v2::X, v2::X)` were both `(sealed::X, sealed::X,
+sealed::X)#<one>-<two>`, one type in JS and two natively. **A key now
+lists the crate of each part an item names, once for each time the part
+occurs, in the order rustc's `TypeVisitor` visits them, and each crate's
+whole 64-bit stable id: `lib::Mine#1a2b3c4d5e6f7a8b`.** Two types with
+one name have one shape, so their parts are visited in the same order,
+and a part from another crate changes the list. The first 32 bits alone
+could also give two crates one id. `type_id_key` writes the key;
+`KeyedParts` in `std_types/any.rs` visits the parts, asking
+`recognition::keyed_crate` for each, as before. A function pointer's or a
+`dyn`'s type still keeps rustc's hash of the whole type.
+
+25 corpus cases' snapshots and the guide's example read the longer keys.
+Nothing else in them moves except the lines the printer now wraps.
+`test/crates.test.ts` compiles two `sealed` crates with `-C metadata=one`
+and `two`, and compares five `TypeId` equalities against native Rust.
+The mutation `type-id-key-crate-once` restores the deduplicated list, and
+`type-id-key-crate-truncated` restores the 32-bit ids.
+`higher-ranked-by-name` is retargeted to the visitor.
+
+#2648 is a separate problem: two items of one path in one crate, such as
+a struct in each of two blocks, also share a name, and still share a key.
