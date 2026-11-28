@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJobTimes } from "../scripts/jobTimes";
-import { acquire, fairShare, holdLease, leasedIn, sharers, turnLock, liveLeases, liveWaiters, lockState, nextWaiter, ownMemory, ownPart, ownShare, runLimit, withLock } from "../scripts/leases";
+import { acquire, fairShare, holdLease, leasedIn, sharers, turnLock, liveLeases, liveWaiters, lockState, nextWaiter, ownMemory, ownPart, ownShare, pausedStore, runLimit, withLock } from "../scripts/leases";
 import { mutantsLock, mutantsStore } from "../scripts/disk";
 import { underLoad } from "../scripts/timing";
 import { fixture, root } from "./support";
@@ -340,7 +340,13 @@ while (!existsSync(marks + "/" + name + ".end")) Bun.sleepSync(20);
  * mark, as `form` runs them: `direct`, `yieldToPush` after each; `pool`,
  * a mutation run's pool (`runYielding`); `names`, a retirement's names in
  * turn (`yieldBetween`); `check`, check:fast's pool, each batch a job of
- * its own, a process, on one core (#2585). Of none, it ends when told. */
+ * its own, a process, on one core (#2585); `job`, check:fast's pool of one
+ * job, a mutation run's pool of the batches in a process of its own, on
+ * its check's turn (#2585); `beside`, that job and a plain one beside it,
+ * `plain`'s one batch, on two cores; `push`, the check of a push, a
+ * process in the push's lease, of the one job `job`'s. Of none, it ends
+ * when told. A check's job is given `timeout` seconds. Each mark of a run's
+ * and of a job's is said in `events` first, with the turn's holder then. */
 function turnFixture(name: string) {
   const dir = fixture(name);
   rmSync(dir, { recursive: true, force: true });
@@ -348,36 +354,73 @@ function turnFixture(name: string) {
   const marks = join(dir, "marks");
   mkdirSync(marks, { recursive: true });
   const child = join(dir, "run.ts");
+  const leases = JSON.stringify(join(root, "scripts/leases.ts"));
+  // Of a run's and a job's: its mark, said first in `events` with the
+  // turn's holder as it's made.
+  const marking = `const owner = () => { try { return readFileSync(turnLock(store) + "/owner", "utf8").trim(); } catch { return "none"; } };
+const mark = (what: string) => {
+  appendFileSync(marks + "/events", name + " " + what + " " + owner() + "\\n");
+  writeFileSync(marks + "/" + name + "." + what, String(Date.now()));
+};
+const batch = async (i: number) => {
+  mark("started" + i);
+  while (!existsSync(marks + "/" + name + ".go" + i)) await Bun.sleep(20);
+  mark("batch" + i);
+};`;
   // A check's job, a process: its batch, as `batch` below.
   const job = join(dir, "job.ts");
   writeFileSync(
     job,
-    `import { existsSync, writeFileSync } from "node:fs";
-const [name, marks, i] = process.argv.slice(2);
-writeFileSync(marks + "/" + name + ".started" + i, String(Date.now()));
-while (!existsSync(marks + "/" + name + ".go" + i)) await Bun.sleep(20);
-writeFileSync(marks + "/" + name + ".batch" + i, String(Date.now()));
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { turnLock } from ${leases};
+const [name, store, marks, i] = process.argv.slice(2);
+${marking}
+await batch(Number(i));
+`,
+  );
+  // A check's job that is a mutation run, its batches a pool in its
+  // check's lease (\`RUST_JS_LEASED\`), as scripts/mutations.ts' are.
+  const pooled = join(dir, "pooled.ts");
+  writeFileSync(
+    pooled,
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { holdLease, runYielding, turnLock } from ${leases};
+const [name, store, marks, batches] = process.argv.slice(2);
+holdLease("mutations", { store });
+${marking}
+await runYielding(Array.from({ length: Number(batches) }, (_, i) => i + 1), 1, batch, { poll: 20 });
 `,
   );
   writeFileSync(
     child,
-    `import { existsSync, writeFileSync } from "node:fs";
-import { holdLease, runYielding, yieldBetween, yieldToPush } from ${JSON.stringify(join(root, "scripts/leases.ts"))};
-const [name, kind, store, marks, batches, form] = process.argv.slice(2);
-holdLease(kind, { store, every: 50, say: () => writeFileSync(marks + "/" + name + ".waited", "") });
-writeFileSync(marks + "/" + name + ".held", String(Date.now()));
-const batch = async (i: number) => {
-  writeFileSync(marks + "/" + name + ".started" + i, String(Date.now()));
-  while (!existsSync(marks + "/" + name + ".go" + i)) await Bun.sleep(20);
-  writeFileSync(marks + "/" + name + ".batch" + i, String(Date.now()));
-};
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { holdLease, runYielding, turnLock, yieldBetween, yieldToPush } from ${leases};
+const [name, kind, store, marks, batches, form, timeout] = process.argv.slice(2);
+const pooled = form === "job" || form === "beside" || form === "push";
+holdLease(kind, { store, every: 50, say: () => writeFileSync(marks + "/" + name + ".waited", ""), relays: form === "check" || (pooled && kind !== "push") });
+${marking}
+mark("held");
 const items = Array.from({ length: Number(batches) }, (_, i) => i + 1);
-if (form === "pool") await runYielding([...items], 1, batch, { poll: 20 });
-else if (form === "check") {
+const check = async (jobs: unknown[], cores: number) => {
   const { run } = await import(${JSON.stringify(join(root, "scripts/checkFast.ts"))});
   const { checkLogRun } = await import(${JSON.stringify(join(root, "scripts/checkLogs.ts"))});
-  const jobs = items.map((i) => ({ name: "job " + i, cmd: [process.execPath, ${JSON.stringify(job)}, name, marks, String(i)], env: {}, timeout: 600, weight: 1, memory: 0 }));
-  await run(jobs, "unused", 1, { began: Date.now(), samples: [] }, checkLogRun({ store: marks + "/logs" }), marks + "/times", store);
+  const ran = await run(jobs, "unused", cores, { began: Date.now(), samples: [] }, checkLogRun({ store: marks + "/logs" }), marks + "/times", store);
+  for (const each of ran) if (each.code !== 0) {
+    console.error(each.job.name + " failed: " + each.log);
+    process.exitCode = 1;
+  }
+};
+const job = (at: string, name: string, ...args: string[]) => ({ name, cmd: [process.execPath, at, ...args], env: {}, timeout: Number(timeout), weight: 1, memory: 0 });
+const ofPool = () => job(${JSON.stringify(pooled)}, "job", name, store, marks, batches);
+if (form === "pool") await runYielding([...items], 1, batch, { poll: 20 });
+else if (form === "check") await check(items.map((i) => job(${JSON.stringify(job)}, "job " + i, name, store, marks, String(i))), 1);
+else if (form === "job") await check([ofPool()], 1);
+else if (form === "beside") await check([ofPool(), job(${JSON.stringify(job)}, "plain", "plain", store, marks, "1")], 2);
+else if (form === "push") {
+  // The push's check, a process of its own in the push's lease, its
+  // pool the one job \`job\`'s.
+  const inner = Bun.spawn([process.execPath, import.meta.path, name, "check", store, marks, batches, "job", timeout], { env: process.env, stdout: "inherit", stderr: "inherit" });
+  process.exitCode = await inner.exited;
 }
 else if (form === "names") for (const [at, i] of items.entries()) {
   await yieldBetween(at, async () => {});
@@ -387,18 +430,24 @@ else for (const i of items) {
   await batch(i);
   yieldToPush();
 }
-while (items.length === 0 && !existsSync(marks + "/" + name + ".end")) Bun.sleepSync(20);
+if (items.length === 0) {
+  while (!existsSync(marks + "/" + name + ".end")) Bun.sleepSync(20);
+  mark("ending");
+}
 `,
   );
   const env = { ...process.env, RUST_JS_LEASED: "", RUST_JS_LANE: "" };
-  const start = (name: string, kind: string, batches = 0, form = "direct") => Bun.spawn(["bun", child, name, kind, store, marks, String(batches), form], { cwd: root, stdout: "inherit", stderr: "inherit", env });
+  const start = (name: string, kind: string, batches = 0, form = "direct", { timeout = 600 } = {}) =>
+    Bun.spawn(["bun", child, name, kind, store, marks, String(batches), form, String(timeout)], { cwd: root, stdout: "inherit", stderr: "inherit", env });
   const until = async (file: string) => {
     for (let i = 0; i < 400 && !existsSync(join(marks, file)); i++) await Bun.sleep(25);
     return existsSync(join(marks, file));
   };
   const mark = (file: string) => writeFileSync(join(marks, file), "");
   const at = (file: string) => Number(readFileSync(join(marks, file), "utf8"));
-  return { store, start, until, mark, at, has: (file: string) => existsSync(join(marks, file)) };
+  // What was said, in order, each `<who> <what> <the turn's holder>`.
+  const events = () => (existsSync(join(marks, "events")) ? readFileSync(join(marks, "events"), "utf8").trim().split("\n") : []);
+  return { store, marks, start, until, mark, at, events, has: (file: string) => existsSync(join(marks, file)) };
 }
 
 // The turn has an order (#2516): a push's fix of a red `main` waited 34
@@ -436,7 +485,10 @@ test("a push waiting goes before a run that waited longer, and the rest by how l
 // run's pool, its batches running ending first, and a retirement between
 // its names. And check:fast's pool, between its jobs: three pushes waited
 // about 1,600 s each behind a whole check (#2585).
-for (const form of ["direct", "pool", "names", "check"]) {
+// And a check's job that is itself long, a mutation run's pool in its
+// check's lease, between its batches on its check's turn: the push waited
+// for the job whole, past 3,600 s (#2585).
+for (const form of ["direct", "pool", "names", "check", "job"]) {
   test(`a run of three batches lets a push have the turn between two, and finishes its third after it (${form})`, async () => {
     const { store, start, until, mark, at, has } = turnFixture(`leases-yield-${form}`);
     const run = start("run", "mutations", 3, form);
@@ -471,6 +523,144 @@ for (const form of ["direct", "pool", "names", "check"]) {
   }, underLoad(60_000));
 }
 
+/** The jobs paused for their check in `store`'s leases, each a mark. */
+const pausedIn = (store: string) => (existsSync(pausedStore(store)) ? readdirSync(pausedStore(store)) : []);
+
+// A check whose job is paused for a push keeps the turn while another job
+// of its runs: the push waits for that one's end, as for any job's. And a
+// push that stops waiting lets the paused job go on, none to yield to.
+test("a check's paused job waits for a job beside it that doesn't pause, and goes on when the push stops waiting", async () => {
+  const { store, start, until, mark, has } = turnFixture("leases-yield-beside");
+  const run = start("run", "mutations", 3, "beside");
+  expect(await until("run.held")).toBe(true);
+  expect(await until("plain.started1")).toBe(true);
+  mark("run.go1");
+  expect(await until("run.started2")).toBe(true);
+  const push = start("push", "push");
+  expect(await until("push.waited")).toBe(true);
+  mark("run.go2");
+  expect(await until("run.batch2")).toBe(true);
+  // Paused, its batches running ended; the plain job runs on, so the
+  // check keeps the turn.
+  for (let i = 0; i < 400 && pausedIn(store).length === 0; i++) await Bun.sleep(25);
+  expect(pausedIn(store)).toHaveLength(1);
+  await Bun.sleep(1_000);
+  expect(has("push.held")).toBe(false);
+  push.kill("SIGKILL");
+  await push.exited;
+  // No push waits: the job goes on, the plain one still running.
+  mark("run.go3");
+  expect(await until("run.batch3")).toBe(true);
+  expect(has("plain.batch1")).toBe(false);
+  expect(pausedIn(store)).toEqual([]);
+  mark("plain.go1");
+  expect(await run.exited).toBe(0);
+  expect(has("push.held")).toBe(false);
+  expect(lockState(turnLock(store))).toBe("absent");
+}, underLoad(60_000));
+
+// A push's own check holds no turn of its own (`holdLease` in its push's
+// lease), so its job's holder is the push, which lends it no pause: a job
+// that paused there would wait for a resume none gives, and the push never
+// end. Another push waiting waits for the whole push, as before.
+test("a push's own check's job never pauses for another push", async () => {
+  const { store, start, until, mark, at, has } = turnFixture("leases-yield-in-push");
+  const run = start("run", "push", 3, "push");
+  expect(await until("run.held")).toBe(true);
+  mark("run.go1");
+  expect(await until("run.started2")).toBe(true);
+  const other = start("other", "push");
+  expect(await until("other.waited")).toBe(true);
+  mark("run.go2");
+  mark("run.go3");
+  expect(await until("run.batch3")).toBe(true);
+  expect(has("other.held")).toBe(false);
+  expect(pausedIn(store)).toEqual([]);
+  expect(await run.exited).toBe(0);
+  expect(await until("other.held")).toBe(true);
+  expect(at("other.held")).toBeGreaterThan(at("run.batch3"));
+  mark("other.end");
+  expect(await other.exited).toBe(0);
+  expect(lockState(turnLock(store))).toBe("absent");
+}, underLoad(60_000));
+
+// A job's time is its own, not its check's yield: a job given 3 s, paused
+// 10 s for a push, more than its 3 s at the load's most (×3), isn't
+// stopped, and the machine's times keep its run alone, which its next run
+// is given time by.
+test("a check's job paused for a push isn't stopped by its timeout, and its recorded time leaves out the wait", async () => {
+  const { marks, start, until, mark } = turnFixture("leases-yield-job-time");
+  const run = start("run", "mutations", 2, "job", { timeout: 3 });
+  expect(await until("run.started1")).toBe(true);
+  const push = start("push", "push");
+  expect(await until("push.waited")).toBe(true);
+  mark("run.go2");
+  mark("run.go1");
+  expect(await until("push.held")).toBe(true);
+  await Bun.sleep(10_000);
+  mark("push.end");
+  expect(await push.exited).toBe(0);
+  expect(await run.exited).toBe(0);
+  expect(await until("run.batch2")).toBe(true);
+  const [seconds] = readJobTimes(join(marks, "times")).job!.seconds;
+  expect(seconds).toBeLessThan(9);
+}, underLoad(60_000));
+
+// Two pushes, each waiting in turn while a check's job runs its batches:
+// each has the turn once, between two batches, and the check has it again
+// after each, its job going on where it paused. Never two holders: each
+// mark is made by the turn's holder of the moment, the check's job's by
+// the check, a push's by the push, and as a push has the turn the check's
+// job is paused, its lease let go (#2613's shape).
+test("a check's job lets each of two pushes have the turn once, between its batches, and goes on after each, never two holding it", async () => {
+  const { store, start, until, mark, events } = turnFixture("leases-yield-two-pushes");
+  const run = start("run", "check", 4, "job");
+  expect(await until("run.held")).toBe(true);
+  mark("run.go1");
+  expect(await until("run.started2")).toBe(true);
+  const first = start("first", "push");
+  expect(await until("first.waited")).toBe(true);
+  mark("run.go2");
+  expect(await until("first.held")).toBe(true);
+  // As the push holds it: the job paused, the check's lease let go.
+  expect(pausedIn(store)).toHaveLength(1);
+  expect(liveLeases(store).map((lease) => lease.kind)).toEqual(["push"]);
+  mark("first.end");
+  expect(await first.exited).toBe(0);
+  expect(await until("run.started3")).toBe(true);
+  // The check's again, its job going on.
+  expect(pausedIn(store)).toEqual([]);
+  expect(liveLeases(store).map((lease) => lease.kind)).toEqual(["check"]);
+  const second = start("second", "push");
+  expect(await until("second.waited")).toBe(true);
+  mark("run.go3");
+  expect(await until("second.held")).toBe(true);
+  expect(pausedIn(store)).toHaveLength(1);
+  expect(liveLeases(store).map((lease) => lease.kind)).toEqual(["push"]);
+  mark("second.end");
+  expect(await second.exited).toBe(0);
+  expect(await until("run.started4")).toBe(true);
+  mark("run.go4");
+  expect(await run.exited).toBe(0);
+  const [check, one, two] = [run.pid, first.pid, second.pid];
+  expect(events()).toEqual([
+    `run held ${check}`,
+    `run started1 ${check}`,
+    `run batch1 ${check}`,
+    `run started2 ${check}`,
+    `run batch2 ${check}`,
+    `first held ${one}`,
+    `first ending ${one}`,
+    `run started3 ${check}`,
+    `run batch3 ${check}`,
+    `second held ${two}`,
+    `second ending ${two}`,
+    `run started4 ${check}`,
+    `run batch4 ${check}`,
+  ]);
+  expect(lockState(turnLock(store))).toBe("absent");
+}, underLoad(60_000));
+
 // The mutation runner's pool and its retirement go through these, so what
 // they hold holds of them.
 test("a mutation run's pool and a retirement's names let the turn go through leases' own", async () => {
@@ -479,6 +669,10 @@ test("a mutation run's pool and a retirement's names let the turn go through lea
   const runner = readFileSync(join(root, "scripts/mutations.ts"), "utf8");
   expect(runner).toContain("  await runYielding(queue, jobs, one, { beside: () => Promise.all(buildsTesting) });");
   expect(runner).toContain("    await yieldBetween(at, () => judged);");
+  // And check:fast lends its turn to its jobs, so its job of the change's
+  // mutations, that runner's pool in the check's lease, pauses for a push
+  // between its batches (#2585).
+  expect(readFileSync(join(root, "scripts/checkFast.ts"), "utf8")).toContain('  const waited = (holdLease("check", { relays: true }) ?? 0) / 1000;');
   // And a sweep of mutation-reach.ts' between its cases: one of 36
   // survivors held the turn some 50 min, a push waiting behind it (#2585).
   // Loaded, as a mutant of it is judged by a test that runs it.

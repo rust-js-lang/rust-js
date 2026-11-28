@@ -254,3 +254,94 @@ the push's turn alone". Mutations `lock-released-whoever-holds-it`,
 `lock-released-twice`, `stale-lock-removed-by-each`,
 `stale-check-keeps-a-live-owner`, `ownerless-lock-never-taken`;
 `lock-held-past-its-owner` and `lock-absent-taken-for-stale` retargeted.
+
+## Amendment: a check's job yields between its batches, on its check's turn (#2585, 2026-11-29)
+
+A check yielded only between its jobs, and only while it had jobs still to
+start. Its job of the change's mutations is one job, the longest, so it
+starts first and ends last, alone at the check's tail: on #2403's branch,
+582 files and 4,365 mutations at `--jobs=4`, every other job had ended
+within about 9 min and that one ran on past the check's 3,600 s limit, with
+three pushes waiting about 1,600 s each behind it. Inside the check the
+mutation runner yields nothing: it runs in the check's lease
+(`RUST_JS_LEASED`), so `holdLease` keeps no turn of its own there, and
+`pushWaits` was false.
+
+Now **the check keeps the turn, and its job pauses on it**. Only the turn's
+holder ever takes the turn or lets it go, so two never hold it at once, the
+hazard of #2613:
+
+- **A check lends its turn to its jobs.** check:fast takes it with
+  `holdLease("check", { relays: true })`, and its lease says so (`relays`).
+  A push's own check takes no turn of its own (it runs in the push's lease),
+  and the push's lease lends none, so a push's check's job never pauses: it
+  would wait for a resume that nothing gives.
+- **How a job learns a push waits.** A run in its holder's lease keeps the
+  holder (`holdLease`'s `lent`). Its `pushWaits` is true where the holder's
+  lease lends its turn and a push other than the holder waits for the turn.
+  The holder's lease is written only while it holds the turn, so it lends
+  nothing while it has let the turn go. The mutation runner's pool
+  (`runYielding`) is unchanged: between its batches, with none running and
+  their tests ended, it calls `yieldToPush`.
+- **How it pauses.** In a run in another's lease, `yieldToPush` pauses
+  (`pause`): it writes a mark naming its holder in `pausedStore`, beside the
+  waiters' store, and waits until the mark is gone. It takes and lets go of
+  nothing.
+- **How the check hands the turn over and takes it back.** check:fast's pool
+  asks every 250 ms while it runs, its last jobs too, after the last has
+  started (`yieldWhenPaused`). Where a push waits and every running job has
+  paused, or none runs, it lets the turn and its lease go, waits for the
+  turn again as before (`yieldToPush`), and only then resumes its jobs by
+  removing their marks. Where a job still runs, the push waits for it, as
+  for any job's end. Where no push waits any more, killed or gone, the
+  paused jobs are resumed at once. The pool starts no job while a push
+  waits. A check that ends, killed too, ends its paused job with it
+  (test/child.ts' `guarded`).
+- **Limits.** The check's `--limit` already leaves out its waits for the
+  turn again (`watchLimit`). A job's own clocks now do too: its stop at its
+  timeout, its `ok` line and its time in the machine's job times are its run
+  less the check's yields while it ran (`ranFor`). Otherwise a job paused
+  1,600 s would be stopped for the push's time, and its next run given time
+  by it.
+
+So a push waits behind a check for at most the batches running in its job
+of the change's mutations, and the jobs beside it, not for the job whole.
+To measure on a real check: a push's line's `turn <s>` behind a check
+whose mutation job runs.
+
+Left to a follow-up:
+
+- **A retirement's waits.** `--retire` yields between its names, never
+  before its first, so its controls never yield, and a one-name retirement
+  never yields at all. A name's own work, its suite (a check:fast in the
+  retirement's lease, which lends it no turn), its port and its crate
+  corpus, is about 700–1,000 s, the 690–993 s that four pushes waited.
+- **A paused or yielding mutation run keeps its checkout's
+  `target/mutants.lock`.** A push from the same checkout would wait on it,
+  as it already does behind a standalone mutation run's yield.
+
+Held by test/leases.test.ts:
+
+- the yield test's fifth form, "... finishes its third after it (job)", a
+  check whose one job is a mutation run's pool in its lease;
+- "a check's paused job waits for a job beside it that doesn't pause, and
+  goes on when the push stops waiting";
+- "a push's own check's job never pauses for another push";
+- "a check's job paused for a push isn't stopped by its timeout, and its
+  recorded time leaves out the wait";
+- "a check's job lets each of two pushes have the turn once, between its
+  batches, and goes on after each, never two holding it": each mark, the
+  check's job's and the pushes', is said with the turn's holder at that
+  moment, and the whole order is asserted. Each push has the turn once,
+  between two batches, the job paused and the check's lease let go while
+  it does, and the check has it again before the next batch.
+- "... let the turn go through leases' own" now also pins check:fast's
+  `relays`.
+
+Mutations `leased-run-never-pauses`, `relays-never-written`,
+`pause-under-any-holder`, `job-resumed-before-the-turn-again`,
+`check-yields-beside-a-running-job`,
+`paused-job-never-resumed-without-a-push`, `check-starts-jobs-past-a-push`,
+`check-tail-never-yields`, `check-lends-no-turn` and
+`job-time-counts-its-yield`. `check-pool-never-yields`,
+`push-yield-never-made` and `limit-armed-before-the-wait` are retargeted.

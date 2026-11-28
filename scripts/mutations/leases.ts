@@ -1,6 +1,7 @@
 // Leases and locks (scripts/leases.ts): whether a lock is held, which
 // `acquire` waits on and the pruner leaves a mutation run's store alone
-// by (#2272), and who lets it go or removes it (#2613).
+// by (#2272), and who lets it go or removes it (#2613); and a check's job
+// paused on its check's turn for a push (#2585).
 import type { Mutation } from "../mutations";
 
 export const mutations: Mutation[] = [
@@ -32,8 +33,8 @@ export const mutations: Mutation[] = [
     name: "push-yield-never-made",
     breaks: "a long run never lets the turn go between its batches, so a push waits for its whole run (#2516: 34 minutes behind a retirement)",
     file: "scripts/leases.ts",
-    find: "  if (held === undefined || !pushWaits()) return false;",
-    replace: "  if (held === undefined || !pushWaits() || true) return false;",
+    find: "  if (!pushWaits()) return false;\n  const turn = held;\n",
+    replace: "  if (!pushWaits() || true) return false;\n  const turn = held;\n",
     tests: ["test/leases.test.ts", "-t", "lets a push have the turn between two"],
   },
   {
@@ -128,8 +129,8 @@ export const mutations: Mutation[] = [
     name: "limit-armed-before-the-wait",
     breaks: "a heavy run's `--limit` is armed as it begins to wait, not once it has the turn, so a run that waits past it is stopped before it starts: a one-mutant run killed at 900 s still waiting (#2517)",
     file: "scripts/leases.ts",
-    find: "  if (env.RUST_JS_LEASED) return undefined;\n  const asked = Date.now();\n",
-    replace: "  if (env.RUST_JS_LEASED) return undefined;\n  const asked = Date.now();\n  if (limit !== undefined) armLimit(kind, limit, store, 0);\n",
+    find: "    return undefined;\n  }\n  const asked = Date.now();\n",
+    replace: "    return undefined;\n  }\n  const asked = Date.now();\n  if (limit !== undefined) armLimit(kind, limit, store, 0);\n",
     tests: ["test/leases.test.ts", "-t", "a run's limit counts its run"],
   },
   {
@@ -179,5 +180,53 @@ export const mutations: Mutation[] = [
     find: "      if (clock.now() > until) return undefined;\n",
     replace: "      if (Date.now() > until) return undefined;\n",
     tests: ["test/leases.test.ts", "-t", "a lock is one holder's at a time"],
+  },
+  {
+    name: "leased-run-never-pauses",
+    breaks: "a mutation run in its check's lease never pauses between its batches for a push, so the push waits for the check's whole job of the change's mutations, past 3,600 s (#2585)",
+    file: "scripts/leases.ts",
+    find: "  const holder = held !== undefined ? process.pid : lent !== undefined && lends(lent) ? lent.holder : undefined;\n",
+    replace: "  const holder = held !== undefined ? process.pid : undefined;\n",
+    tests: ["test/leases.test.ts", "-t", "its third after it .job"],
+  },
+  {
+    name: "relays-never-written",
+    breaks: "a check's lease never says it lends its turn to its jobs, so its job of the change's mutations never pauses for a push (#2585)",
+    file: "scripts/leases.ts",
+    find: "...(relays && !lane ? { relays: true as const } : {})",
+    replace: "...({})",
+    tests: ["test/leases.test.ts", "-t", "its third after it .job"],
+  },
+  {
+    name: "pause-under-any-holder",
+    breaks: "a job pauses for a push on any holder's turn, a push's own check's job among them, whose holder never resumes it, so the push and every run behind it wait for ever (#2585)",
+    file: "scripts/leases.ts",
+    find: "    return (JSON.parse(readFileSync(join(store, `${holder}.json`), \"utf8\")) as Lease).relays === true;\n",
+    replace: "    return JSON.parse(readFileSync(join(store, `${holder}.json`), \"utf8\")) !== undefined;\n",
+    tests: ["test/leases.test.ts", "-t", "own check's job never pauses"],
+  },
+  {
+    name: "job-resumed-before-the-turn-again",
+    breaks: "a check's paused job goes on as the check lets the turn go to a push, not once it has it again, so the job's batches run beside the push, two runs on the turn at once (#2585, #2613's shape)",
+    file: "scripts/leases.ts",
+    find: "  turn.releaseTurn();\n  const asked = Date.now();\n",
+    replace: "  turn.releaseTurn();\n  resume(turn.store);\n  const asked = Date.now();\n",
+    tests: ["test/leases.test.ts", "-t", "each of two pushes have the turn once"],
+  },
+  {
+    name: "check-yields-beside-a-running-job",
+    breaks: "a check lets its turn go to a push once any of its jobs has paused, another still running, which runs beside the push (#2585)",
+    file: "scripts/leases.ts",
+    find: "  if (!running.every((pid) => paused.has(pid))) return false;\n",
+    replace: "  if (!running.some((pid) => paused.has(pid))) return false;\n",
+    tests: ["test/leases.test.ts", "-t", "waits for a job beside it"],
+  },
+  {
+    name: "paused-job-never-resumed-without-a-push",
+    breaks: "a check's job paused for a push that stopped waiting, killed or ended, is never resumed, so the check never ends (#2585)",
+    file: "scripts/leases.ts",
+    find: "  if (!pushWaits()) {\n    resume(held.store);\n    return false;\n  }\n",
+    replace: "  if (!pushWaits()) return false;\n",
+    tests: ["test/leases.test.ts", "-t", "waits for a job beside it"],
   },
 ];

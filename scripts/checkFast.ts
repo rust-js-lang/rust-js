@@ -33,7 +33,7 @@ import { ownCompiler, ownFolder } from "./own-compiler";
 import { said, strays } from "./strays";
 import { type CheckLogRun, checkLogRun } from "./checkLogs";
 import { expected, jobTimesStore, readJobTimes, recordJobTimes } from "./jobTimes";
-import { fairShare, holdLease, leaseStore, liveLeases, pushWaits, sharers, yieldToPush } from "./leases";
+import { fairShare, holdLease, leaseStore, liveLeases, pushWaits, sharers, yieldWhenPaused } from "./leases";
 import { elapsed, loadScale, median, shown, timed } from "./timing";
 import { devTimes, ownsTimes, slowest } from "./devTimes";
 
@@ -633,8 +633,13 @@ export type Clock = { began: number; samples: { at: number; busy: number }[] };
 /** A job's run: how it ended, its log, when it started and ended, in
  * seconds from the pool's start, and the CPU seconds it and the children
  * it waited on used, which `--profile` divides by its time for the cores
- * it kept busy. */
-type Ran = { job: Job; code: number; log: string; start: number; end: number; cpu: number; cut?: true };
+ * it kept busy; and of its seconds, `yielded`, those it was paused for a
+ * push, the check's turn let go, which its own time leaves out (`ranFor`,
+ * #2585). */
+type Ran = { job: Job; code: number; log: string; start: number; end: number; yielded: number; cpu: number; cut?: true };
+
+/** A job's own seconds: its run, less what it was paused for a push. */
+const ranFor = (r: Pick<Ran, "start" | "end" | "yielded">) => r.end - r.start - r.yielded;
 
 /** The share of the machine's cores busy since the last call, from
  * `os.cpus()`'s counters, which agree with `top`'s on macOS and Linux. */
@@ -656,6 +661,10 @@ function busySince(): () => number {
 /** How long a stopped job's group has to end, in ms, before it's killed
  * and its output let go (`stopJob`). */
 export const stopGrace = 5_000;
+
+/** How often, in ms, check:fast's pool asks whether a push waits for its
+ * turn, and whether its jobs have paused for it (#2585). */
+const yieldPoll = 250;
 
 /** A job's run, `pid`, the leader of a group of its own, stopped: its
  * group told to end, then killed `grace` ms on, and its pipes, `readers`,
@@ -770,19 +779,31 @@ export function run(
   // (`failFast`), and whether it has.
   const live = new Map<ReturnType<typeof Bun.spawn>, () => void>();
   let cutting = false;
+  // A push waits for the turn this run holds (`pushWaits`, of a check that
+  // took it itself, not a push's own): no job more is started (`next`);
+  // once each running has ended or paused between its batches, a mutation
+  // run's (scripts/leases.ts' `pause`), the turn goes to the push and is
+  // waited for again, and the run and its jobs go on, no work lost, as a
+  // mutation run's batches do (#2516). Asked each `yieldPoll` ms while the
+  // pool runs, its last jobs too, after the last has started. Behind a
+  // whole check, three pushes waited about 1,600 s each; at its jobs' ends,
+  // 55 s on average, 171 s at most, of this machine's jobs; and its job of
+  // the change's mutations, past 3,600 s, was waited for whole (#2585).
+  // The ms the turn went to pushes, which each job's own time leaves out.
+  let yielded = 0;
+  const yielder = setInterval(() => {
+    if (cutting || (pending.length === 0 && running === 0)) return;
+    const jobs = [...live.keys()].map((p) => p.pid);
+    // A job between its runs, Bun's crash's rerun, has none: not paused.
+    if (jobs.length !== running) return;
+    const from = Date.now();
+    if (yieldWhenPaused(jobs)) yielded += Date.now() - from;
+  }, yieldPoll);
   const next = async (): Promise<Job | undefined> => {
     for (;;) {
       if (pending.length === 0) return undefined;
-      // A push waits for the turn this run holds (`pushWaits`, of a check
-      // that took it itself, not a push's own): no job more is started;
-      // once those running end, the turn goes to the push and is waited for
-      // again, and the run goes on, no work lost, as a mutation run's
-      // batches do (#2516). Behind a whole check, three pushes waited about
-      // 1,600 s each; at its jobs' ends, 55 s on average, 171 s at most, of
-      // this machine's jobs (#2585).
       if (!cutting && pushWaits()) {
-        if (running > 0) await new Promise<void>((wake) => waiting.push(wake));
-        else yieldToPush();
+        await Bun.sleep(yieldPoll);
         continue;
       }
       const at = pending.findIndex((job) => running === 0 || (held + weight(job) <= share(cores) && heldMemory + job.memory <= share(budget)));
@@ -823,6 +844,10 @@ export function run(
       ran.push(
         (async () => {
           const start = Date.now();
+          const yieldedBefore = yielded;
+          // Its own ms so far: its run, less the turn's yields to pushes
+          // since it began, which it was paused for (#2585).
+          const ownMs = () => ranFor({ start, end: Date.now(), yielded: yielded - yieldedBefore });
           const expected = Math.max(2, scale);
           // Its seconds, as the load scales them, and twice its own usual at
           // least: under the pool the load stays near the cores, and the
@@ -851,7 +876,7 @@ export function run(
             });
             const stop = setInterval(() => {
               timeout = Math.round(Math.max(given * scale, Number.isFinite(own) ? 2 * own : 0));
-              if (Date.now() - start > timeout * 1000) live.get(p)?.();
+              if (ownMs() > timeout * 1000) live.get(p)?.();
             }, 1000);
             const [out, err] = await Promise.all(readers.map(textOf));
             const code = await p.exited;
@@ -873,11 +898,12 @@ export function run(
           const { p, code, out, err } = ended;
           freed(holds, job.memory);
           // One a fail-fast run stopped: nothing of the compiler.
-          if (cutting && code !== 0) return { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, cpu: 0, cut: true } as Ran;
-          const seconds = (Date.now() - start) / 1000;
+          const paused = (yielded - yieldedBefore) / 1000;
+          if (cutting && code !== 0) return { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu: 0, cut: true } as Ran;
+          const seconds = ownMs() / 1000;
           const stopped = code !== 0 && seconds >= timeout ? `, stopped at its ${timeout} s (×${scale.toFixed(1)} for the load)` : "";
           const cpu = Number(p.resourceUsage()?.cpuTime.total ?? 0) / 1e6;
-          const result: Ran = { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, cpu };
+          const result: Ran = { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu };
           for (const warning of childWarnings(result.log)) console.warn(name + ": " + warning);
           // Its whole output kept as it fails: a check an outer limit
           // stops keeps it (#1706).
@@ -889,7 +915,7 @@ export function run(
             for (const stop of live.values()) stop();
             for (const wake of waiting.splice(0)) wake();
           }
-          else if (group === undefined) console.log(`ok   ${timed(`check:fast ${name}`, seconds, { cores: kept(cpu, start, Date.now()), ran: job.ran })}`);
+          else if (group === undefined) console.log(`ok   ${timed(`check:fast ${name}`, seconds, { cores: kept(cpu, start, Date.now(), seconds), ran: job.ran })}`);
           if (group !== undefined) {
             const done = groups.get(group)!;
             done.push(result);
@@ -921,7 +947,7 @@ export function run(
       recordJobTimes(
         results
           .filter((r) => r.code === 0)
-          .map((r) => ({ name: r.job.name, seconds: r.end - r.start, cores: kept(r.cpu, began + r.start * 1000, began + r.end * 1000), size: r.job.size })),
+          .map((r) => ({ name: r.job.name, seconds: ranFor(r), cores: kept(r.cpu, began + r.start * 1000, began + r.end * 1000, ranFor(r)), size: r.job.size })),
         { store: times },
       );
       return results;
@@ -929,6 +955,7 @@ export function run(
     .finally(() => {
       clearInterval(watching);
       clearInterval(sampling);
+      clearInterval(yielder);
     });
 }
 
@@ -998,7 +1025,10 @@ if (import.meta.main) {
   // The machine shared with concurrent runs, each its share, one heavy run
   // at a time (scripts/leases.ts): its wait for the turn apart from its
   // run, which its time and `--limit=<s>` are of (#2517).
-  const waited = (holdLease("check") ?? 0) / 1000;
+  // Its turn lent to its jobs (`relays`): one that pauses between its
+  // batches for a push, the change's mutations, lets the check yield the
+  // turn to the push while it's paused (#2585).
+  const waited = (holdLease("check", { relays: true }) ?? 0) / 1000;
   const extra = args.filter((arg) => !arg.startsWith("--"));
   // What the loop left running, which takes the cores this run times
   // (scripts/strays.ts): said first, and again with its profile.
