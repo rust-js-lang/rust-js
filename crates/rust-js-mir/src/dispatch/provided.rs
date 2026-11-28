@@ -19,6 +19,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> R<Value<'tcx>> {
+        self.refuse_forwarded_override((def_id, generic_args), output, span)?;
         if self.tcx.trait_of_assoc(def_id).is_some()
             && let Some(self_ty) = generic_args.types().next()
             && self.provided_dispatches(def_id, self_ty)

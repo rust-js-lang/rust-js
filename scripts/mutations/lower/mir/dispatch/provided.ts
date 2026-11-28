@@ -26,4 +26,12 @@ export const mutations: Mutation[] = [
     replace: "            value if false && lent => Expr::call_helper(\"$referent\", vec![self.value_expr(value.clone(), span)?]),\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_overrides_std_lowers_itself.rs$"],
   },
+{
+    name: "forwarded-override-unasked",
+    breaks: "a call MIR lowers never asks whether it runs std's body where it reaches an impl's own, so `C(0).fuse().find(p)` runs std's default, `Some(2)` where native runs `C`'s own `find` (#2653)",
+    file: "crates/rust-js-mir/src/dispatch/provided.rs",
+    find: "        self.refuse_forwarded_override((def_id, generic_args), output, span)?;\n",
+    replace: "",
+    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own find"],
+  },
 ];

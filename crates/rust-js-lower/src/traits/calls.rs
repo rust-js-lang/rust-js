@@ -835,6 +835,34 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         crate::recognition::dispatched_call(self.tcx, id, self_ty)
     }
 
+    /// Refused where the call of `id`, given `args`, which makes a `made`,
+    /// runs std's body as it reaches an impl's own provided method that
+    /// std's JS runs the default of (`recognition::forwarded_override`,
+    /// #2653), of every call MIR lowers.
+    pub fn refuse_forwarded_override(
+        &self,
+        (id, args): (DefId, ty::GenericArgsRef<'tcx>),
+        made: Ty<'tcx>,
+        span: Span,
+    ) -> R<()> {
+        use crate::recognition::Forwarded;
+        let Some(forwarded) = crate::recognition::forwarded_override(self.tcx, self.typing_env, (id, args), made)
+        else {
+            return Ok(());
+        };
+        let what = match forwarded {
+            Forwarded::Called(body, of) => format!(
+                "a call of std's `{}` of `{of}`, which runs an iterator's own provided method, where rust-js runs std's default (#2653)",
+                self.tcx.def_path_str(body),
+            ),
+            Forwarded::Made(body, of) => format!(
+                "a `{of}`, whose `{}` runs what it holds' own, which rust-js's `{of}` doesn't carry (#2653)",
+                self.tcx.def_path_str(body),
+            ),
+        };
+        Err(self.unsupported(span, &what))
+    }
+
     /// The steps generic code holds of `receiver`, of type `self_ty` (a type
     /// parameter), that `$provided` asks for its own, read once there: a JS
     /// iterator already, given no dictionary (ADR 0061), else the one its

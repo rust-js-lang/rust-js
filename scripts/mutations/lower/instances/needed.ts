@@ -11,14 +11,6 @@ export const mutations: Mutation[] = [
     tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
   },
   {
-    name: "override-shortcut-of-std-types-alone",
-    breaks: "only a call given a type parameter is walked, so a library function given the consumer's own iterator, no type parameter, runs std's default (#2414)",
-    file: "crates/rust-js-lower/src/instances/needed.rs",
-    find: "if !crate::recognition::is_std_crate(tcx, adt.did()));\n",
-    replace: "if false);\n",
-    tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
-  },
-  {
     name: "instance-drop-ignored",
     breaks:
       "a consumer's call that gives a library's generic function a value with a destructor its JS takes no drop for calls the library's, so a panic in it drops nothing, where Rust drops `Loud(2)` (ADR 0914)",

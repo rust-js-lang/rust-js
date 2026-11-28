@@ -52,13 +52,169 @@ fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
         && name.as_str() != "size_hint"
 }
 
+/// Whether `provided` is a provided method of `Iterator` or of
+/// `DoubleEndedIterator` that an impl's own of may be reached where std's
+/// body calls it on what it holds: `dispatchable`'s, and
+/// `DoubleEndedIterator`'s `rfind`, which `Rev::find` and `Chain::rfind`
+/// call (#2653). Not the steps a JS iterator carries of its own
+/// (`OwnStep`), which reach an impl's own however they're called.
+fn forwardable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
+    let back = super::std_item(tcx, super::StdItem::DoubleEndedIterator);
+    dispatchable(tcx, provided)
+        || (tcx.trait_of_assoc(provided) == Some(back)
+            && tcx.defaultness(provided).has_value()
+            && super::OwnStep::of_method(tcx.item_name(provided).as_str()).is_none())
+}
+
+/// Whose impls' own provided methods an override walk counts
+/// (`reaches_an_override`): any not std's, a library's or the crate's, for
+/// a library's export compiled before the impl was in its reach (#2414);
+/// or the crate's alone, for std's bodies, which no form of rust-js's runs
+/// through to one (`forwarded_override`, #2653). A library's own, either's
+/// `Either` forwarding `rfind` to what it holds, is left as it was there:
+/// refusing it refused either and itertools, which the crate corpus runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Writers {
+    NotStd,
+    TheCrate,
+}
+
+impl Writers {
+    /// Whether `def`, an impl or its method, is one it counts.
+    fn count(self, tcx: TyCtxt<'_>, def: DefId) -> bool {
+        match self {
+            Writers::NotStd => !super::is_std_crate(tcx, def),
+            Writers::TheCrate => def.is_local(),
+        }
+    }
+}
+
+/// Whether an impl of the crate's writes its own of any provided method of
+/// `Iterator` or `DoubleEndedIterator` that's `forwardable`: where none
+/// does, no std body reaches one, so `forwarded_override` needn't walk any.
+fn any_written_by_the_crate(tcx: TyCtxt<'_>) -> bool {
+    *crate::session::caches(tcx).forwardable_written.get_or_init(|| {
+        [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator]
+            .into_iter()
+            .flat_map(|item| tcx.all_impls(super::std_item(tcx, item)))
+            .filter(|imp| Writers::TheCrate.count(tcx, *imp))
+            .any(|imp| (tcx.impl_item_implementor_ids(imp).keys()).any(|provided| forwardable(tcx, *provided)))
+    })
+}
+
+/// Whether what `args` gives may hold an impl not std's: a type that isn't
+/// std's, or one left generic, as an impl not std's is reached no other
+/// way. Where none does, `reaches_an_override` of a call given them is
+/// `None` without a walk.
+pub(crate) fn may_hold_an_override<'tcx>(tcx: TyCtxt<'tcx>, args: rustc_middle::ty::GenericArgsRef<'tcx>) -> bool {
+    use rustc_middle::ty;
+    let not_std = |part: ty::Ty<'tcx>| matches!(part.kind(), ty::Adt(adt, _) if !super::is_std_crate(tcx, adt.did()));
+    (args.iter().flat_map(|arg| arg.walk()).filter_map(|part| part.as_type()))
+        .any(|part| crate::generic_facts::is_type_parameter(part) || not_std(part))
+}
+
+/// Where the crate's call runs std's body as it reaches an impl's own not
+/// std's (`forwarded_override`): what that body is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Forwarded<'tcx> {
+    /// The call is std's body `.0`, given `.1`, `C(0).fuse().find(p)`'s
+    /// `Fuse::find`, or what it runs reaches one, as std's own impls
+    /// forward a provided method to what they hold.
+    Called(DefId, rustc_middle::ty::Ty<'tcx>),
+    /// What it makes, `.1`, std's type, writes its own `.0` that forwards
+    /// one to what it holds, `Fuse<C>`'s `find`, which generic code given
+    /// it dispatches to, and its JS value doesn't carry.
+    Made(DefId, rustc_middle::ty::Ty<'tcx>),
+}
+
+/// Whether the crate's call of `callee`, given `args`, which makes a
+/// `made`, runs std's body where it reaches an impl's own provided method
+/// not std's (`reaches_an_override`), which std's JS, compiled where no
+/// such impl is in reach, and std's iterators' JS forms, which carry none
+/// of them, run the default of (#2653): the call itself, std's own of a
+/// type `Fuse<C>`, `C(0).fuse().find(p)`'s `Fuse::find`, which forwards
+/// `find` to `C`'s own; or the value it makes, std's type whose impl
+/// writes a provided method that forwards to an override, which generic
+/// code given it dispatches to. Refused
+/// where it's called until each is run as Rust runs it (#2653). Generic
+/// code's dispatched call (`dispatched_call`) is none of them.
+pub(crate) fn forwarded_override<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    (callee, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+    made: rustc_middle::ty::Ty<'tcx>,
+) -> Option<Forwarded<'tcx>> {
+    use rustc_middle::ty;
+    if !any_written_by_the_crate(tcx) {
+        return None;
+    }
+    let reached = |call: (DefId, ty::GenericArgsRef<'tcx>)| {
+        may_hold_an_override(tcx, call.1)
+            && reaches_an_override(tcx, typing_env, call, Writers::TheCrate) != OverrideReach::None
+    };
+    let self_ty = args.types().next();
+    // Generic code's own call, on its type parameter: dispatched where it's
+    // `dispatchable` (`dispatched_call`). `DoubleEndedIterator`'s `rfind`
+    // isn't yet, which a library forwarding it to what it holds calls,
+    // either's `Either`: left to #2653's dispatch, not refused here.
+    if self_ty.is_some_and(crate::generic_facts::is_type_parameter) && forwardable(tcx, callee) {
+        return None;
+    }
+    if let Ok(Some(instance)) = crate::traits::resolve(tcx, typing_env, callee, args)
+        && let ty::InstanceKind::Item(def) = instance.def
+        && super::is_std_crate(tcx, def)
+        && reached((def, instance.args))
+    {
+        return Some(Forwarded::Called(def, self_ty.unwrap_or(made)));
+    }
+    let ty::Adt(adt, _) = made.kind() else {
+        return None;
+    };
+    if !super::is_std_crate(tcx, adt.did()) {
+        return None;
+    }
+    let traits = [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator];
+    for trait_id in traits.map(|item| super::std_item(tcx, item)) {
+        for item in tcx.associated_items(trait_id).in_definition_order() {
+            let provided = item.def_id;
+            // Not one with a `const` parameter of its own, `next_chunk::<N>`,
+            // which no typing environment here can say the type of.
+            let own_const = (tcx.generics_of(provided).own_params.iter())
+                .any(|param| matches!(param.kind, ty::GenericParamDefKind::Const { .. }));
+            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !forwardable(tcx, provided) || own_const {
+                continue;
+            }
+            let given = ty::GenericArgs::for_item(tcx, provided, |param, _| match param.kind {
+                ty::GenericParamDefKind::Lifetime => tcx.lifetimes.re_erased.into(),
+                _ if param.index == 0 => made.into(),
+                _ => tcx.mk_param_from_def(param),
+            });
+            if let Ok(Some(instance)) = crate::traits::resolve(tcx, typing_env, provided, given)
+                && let ty::InstanceKind::Item(def) = instance.def
+                && def != provided
+                && super::is_std_crate(tcx, def)
+                && reached((def, instance.args))
+            {
+                return Some(Forwarded::Made(def, made));
+            }
+        }
+    }
+    None
+}
+
 /// Whether an impl rustc loads, not std's, writes its own `provided`.
 fn written_not_by_std(tcx: TyCtxt<'_>, provided: DefId) -> bool {
+    written_by(tcx, provided, Writers::NotStd)
+}
+
+/// Whether an impl rustc loads that `writers` counts writes its own
+/// `provided`.
+fn written_by(tcx: TyCtxt<'_>, provided: DefId, writers: Writers) -> bool {
     let Some(trait_id) = tcx.trait_of_assoc(provided) else {
         return false;
     };
     (tcx.all_impls(trait_id))
-        .any(|imp| !super::is_std_crate(tcx, imp) && tcx.impl_item_implementor_ids(imp).contains_key(&provided))
+        .any(|imp| writers.count(tcx, imp) && tcx.impl_item_implementor_ids(imp).contains_key(&provided))
 }
 
 /// The most bodies `reaches_an_override` walks of one call: past it, the
@@ -93,6 +249,7 @@ pub(crate) fn reaches_an_override<'tcx>(
     tcx: TyCtxt<'tcx>,
     typing_env: rustc_middle::ty::TypingEnv<'tcx>,
     (callee, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+    writers: Writers,
 ) -> OverrideReach {
     use rustc_middle::{mir, ty};
     let mut todo = vec![(callee, args)];
@@ -129,7 +286,7 @@ pub(crate) fn reaches_an_override<'tcx>(
             };
             let resolved = crate::traits::resolve(tcx, typing_env, called, now).ok().flatten();
             // Generic code's own call, on its type parameter.
-            if dispatchable(tcx, called)
+            if forwardable(tcx, called)
                 && called_args
                     .types()
                     .next()
@@ -138,8 +295,8 @@ pub(crate) fn reaches_an_override<'tcx>(
                 let runs_own = match resolved {
                     // Still generic where the walk began: an impl in reach
                     // may be given.
-                    None => written_not_by_std(tcx, called),
-                    Some(instance) => instance.def_id() != called && !super::is_std_crate(tcx, instance.def_id()),
+                    None => written_by(tcx, called, writers),
+                    Some(instance) => instance.def_id() != called && writers.count(tcx, instance.def_id()),
                 };
                 if runs_own {
                     return OverrideReach::Override;

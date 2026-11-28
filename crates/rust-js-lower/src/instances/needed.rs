@@ -385,15 +385,12 @@ fn shortcuts_an_override<'tcx>(
     tcx: TyCtxt<'tcx>,
     (caller, callee, args): (DefId, DefId, ty::GenericArgsRef<'tcx>),
 ) -> bool {
-    let not_std =
-        |part: Ty<'tcx>| matches!(part.kind(), ty::Adt(adt, _) if !crate::recognition::is_std_crate(tcx, adt.did()));
-    let may_hold = (args.iter().flat_map(|arg| arg.walk()).filter_map(|part| part.as_type()))
-        .any(|part| crate::generic_facts::is_type_parameter(part) || not_std(part));
-    if !may_hold {
+    if !crate::recognition::may_hold_an_override(tcx, args) {
         return false;
     }
     let typing_env = ty::TypingEnv::post_analysis(tcx, caller);
-    match crate::recognition::reaches_an_override(tcx, typing_env, (callee, args)) {
+    match crate::recognition::reaches_an_override(tcx, typing_env, (callee, args), crate::recognition::Writers::NotStd)
+    {
         crate::recognition::OverrideReach::None => false,
         crate::recognition::OverrideReach::Override => true,
         crate::recognition::OverrideReach::TooFar => {

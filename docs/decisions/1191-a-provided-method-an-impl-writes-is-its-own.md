@@ -375,3 +375,77 @@ the export) against native; mutations `override-reach-never-found`,
 `override-reach-stops-at-the-callee`, `override-reach-generic-never-given`,
 `override-shortcut-never-compiled-here` and
 `override-shortcut-of-std-types-alone`.
+
+## Amended: what std's body forwards is refused until its form carries it (2026-11-29, #2653, a stopgap)
+
+`dispatched_override`'s premise, that std's own impls step as their JS
+forms do and give what the default does, is false of three: std's
+`Fuse`, `Rev` and `Chain` write their own `find` and `rfind`, which
+forward to what they hold (`Fuse::find` its `find`, `Rev::find` its
+`rfind`, `Chain`'s each side's). Where that's the crate's iterator's own,
+Rust runs it; rust-js's forms carry no `ownFind`, and std's compiled
+bodies, built where no impl but std's is in reach, never dispatch, so
+`C(0).fuse().find(p)` gave `Some(2)` where native runs `C`'s own and
+gives `Some(88)`. And `DoubleEndedIterator`'s `rfind` was never
+dispatched: generic code's `it.rfind(p)` of `C` ran std's default. A
+neighbour found by the same check: a call of std's provided method whose
+default calls another the iterator writes, `C(0).is_sorted()` of a `C`
+that writes `is_sorted_by`, ran std's default `is_sorted_by` (`true`
+where native gives the own `false`).
+
+ADR 0262: results change, so Rust's behavior; until it's run, a compile
+error, but for generic code's `rfind` (below). One owner answers it, `recognition/overrides.rs`
+`forwarded_override`, which every call MIR lowers asks
+(`refuse_forwarded_override`, in `mir_call_values_dispatched`):
+
+- **Called:** the call resolves to std's body, and `reaches_an_override`
+  of it, instantiated, finds an impl's own not std's, `is_sorted`'s
+  `is_sorted_by`, or `Fuse<C>::find`'s `C::find`.
+- **Made:** what the call makes is std's type whose impl writes its own of
+  a `forwardable` method that reaches one, `Fuse<C>`'s `find`, so generic
+  code given it, which dispatches, would find no `ownFind` on it. Refused
+  where it's made, as a value of it may reach any generic code.
+- **Not refused: generic code's `rfind`.** Its call on a type parameter
+  where an impl not std's writes `rfind` still runs std's default, a
+  wrong answer left open on #2653: refusing it refused either, whose
+  `Either` forwards `rfind` to what it holds, and itertools with it, which
+  the crate corpus runs. It's lifted by dispatching it, (d) of #2653's
+  design, not by a refusal.
+
+`forwardable` is `dispatchable` and `DoubleEndedIterator`'s provided
+methods that aren't a JS iterator's own steps, `rfind`; the walk asks it,
+so `Rev::find`'s `I::rfind` is seen. Where no impl of the crate's writes
+a `forwardable` method (`any_written_by_the_crate`, once a session),
+nothing is walked, so no other program's compile pays for it. What a call
+is given must hold a type not std's or one left generic
+(`may_hold_an_override`, the one rule `shortcuts_an_override` asks too).
+
+**Only the crate's own overrides are refused** (`Writers::TheCrate`; the
+library-export walk of #2414 counts any not std's, `Writers::NotStd`).
+Counting a library's too refused either's probe, a `rev()` of an
+`Either`, whose `rfind` forwards to what it holds, and itertools' generic
+`rev()` of its `I::IntoIter`, which may be an `Either`: both run as
+native, as a forwarding override gives what the default does. A
+library's override with effects of its own, inside one of these adapters,
+is left open on #2653 with generic `rfind`.
+
+Adapters that forward neither, `peekable()`, `skip()`, `take()`,
+`enumerate()`, `by_ref()` and a `Box`, compile and run as native, and so
+does generic code's dispatched `find` (corpus
+`find_an_iterator_writes_through_adapters_that_dont_forward_it`).
+
+Still to build, the approved design on #2653: the adapters' forms carry
+the inner's own `ownFind`/`ownRfind` as std's bodies forward them,
+std's build dispatches where its forwarding bodies call them, and
+`DoubleEndedIterator`'s `rfind` joins `$provided`; each refusal here
+lifts as its case runs.
+
+Proof: diagnostics rows (a `fuse()` of an own `find`, a `rev()` of an own
+`rfind`, `is_sorted()` of an own `is_sorted_by`), the
+guide's limitations line, the corpus case above against native in both
+builds; mutations `forwarded-override-never`, `forwarded-made-never`,
+`forwarded-called-never`,
+`forwarded-walk-front-only` and `forwarded-override-unasked`;
+`override-shortcut-of-std-types-alone` follows `may_hold_an_override` to
+overrides.rs.
+
