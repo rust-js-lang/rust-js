@@ -1326,3 +1326,20 @@ test("the runtime asks whether an iterator has its own method by `$ownMethod` al
   expect(asking).toEqual([]);
   expect(read("crates/rust-js-program/src/runtime/steps.js")).toContain("function $ownMethod(it, step) {\n  return Object.hasOwn(it, step);\n}");
 });
+
+// A guarded command is spawned one way, its options spread whole into the
+// spawn, `Bun.spawn({ ...guarded(cmd), cwd, env })`: its guard pipe's end
+// is the command's fd 3, and a watcher given none kills the command as it
+// starts. And only test/child.ts writes the watcher (#2637).
+test("a guarded command is spawned as `Bun.spawn({ ...guarded(cmd), cwd, env })`, its watcher test/child.ts' alone", () => {
+  const sources = ["scripts", "test", "tooling"]
+    .flatMap(files)
+    .filter((file) => /\.(ts|js|mjs)$/.test(file) && !file.startsWith("test/corpus/") && !file.startsWith("scripts/mutations/"));
+  // Each call, a spread's too, not a method's of another name, `lib.guarded(`.
+  const calls = (text: string) => text.match(/(?:^|[^\w$.]|\.\.\.)guarded\(/gm)?.length ?? 0;
+  const spread = (text: string) => text.match(/Bun\.spawn(?:Sync)?\(\{\s*\.\.\.guarded\(/g)?.length ?? 0;
+  const users = sources.filter((file) => file === "test/child.ts" || /import \{[^}]*\bguarded\b[^}]*\} from "(\.\/|\.\.\/test\/)child"/.test(read(file)));
+  expect(users.length).toBeGreaterThanOrEqual(3);
+  expect(users.filter((file) => calls(read(file)) !== spread(read(file)))).toEqual([]);
+  expect(sources.filter((file) => !["test/child.ts", "test/architecture.test.ts"].includes(file) && read(file).includes("kill -9 -$$"))).toEqual([]);
+});

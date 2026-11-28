@@ -437,7 +437,9 @@ retirement alike, and it lives in `holdLease`'s `relays`:
 - **A guarded command's watcher is no child of the command**
   (test/child.ts' `guarded` forks it twice). Each guarded command had one,
   so a retirement's check, spawned guarded, never had none, and never
-  paused.
+  paused. Since #2637 the watcher waits on its runner's pipe rather than
+  asking each second, still forked twice
+  ([1211](1211-a-guarded-command-waits-on-its-runners-pipe.md)).
 - **Clocks are the run's own.** `ownClock` is a run's time less what it
   spent yielded to a push. A paused run runs nothing across its pause, so
   it counts none. It sets a child's deadline (test/child.ts' `spawned`

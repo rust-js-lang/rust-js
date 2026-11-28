@@ -5,8 +5,9 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { askedOf, childWarnings, compileFailure, footprintLimit, footprints, longestArgument, ownPeak, processTree, run, runSync, treeBytes, type Exit } from "./child";
+import { askedOf, childWarnings, compileFailure, footprintLimit, footprints, longestArgument, ownPeak, processTree, run, runSync, stopGroup, treeBytes, type Exit } from "./child";
 import { nativeCommand, nativeShare, runProcess } from "./programs";
+import { childrenOf } from "../scripts/leases";
 import { underLoad } from "../scripts/timing";
 import { contentDirectory, fixture, nativeBinary, run as setUp } from "./support";
 
@@ -243,6 +244,66 @@ test("a run's command is stopped when the process that ran it is killed", async 
   await parent.exited;
   for (let i = 0; i < 60 && left() !== ""; i++) await Bun.sleep(100);
   expect(left()).toBe("");
+}, underLoad(30_000));
+
+// Every command a runner has running goes with it, not some: each watcher
+// waits on the one pipe its runner holds the write end of, and a named
+// pipe's readers, on macOS, mostly sleep on through its writer's end, 109
+// of 120 commands left running (#2637).
+test("each of a run's commands at once is stopped when the process that ran them is killed", async () => {
+  const marker = `28.${process.pid % 1000}${Date.now() % 1000}`;
+  const runner = `import { run } from ${JSON.stringify(import.meta.dir + "/child.ts")}; await Promise.all(Array.from({ length: 16 }, () => run(["sleep", "${marker}"], ".", 60_000)));`;
+  const left = () => Bun.spawnSync(["pgrep", "-f", `^sleep ${marker}$`]).stdout.toString().split("\n").filter(Boolean).length;
+  const parent = Bun.spawn([process.execPath, "-e", runner]);
+  for (let i = 0; i < 200 && left() < 16; i++) await Bun.sleep(50);
+  expect(left()).toBe(16);
+  parent.kill("SIGKILL");
+  await parent.exited;
+  for (let i = 0; i < 60 && left() > 0; i++) await Bun.sleep(100);
+  expect(left()).toBe(0);
+}, underLoad(30_000));
+
+// A command's watcher waits for its runner's end without starting anything:
+// one that asked each second forked a `sleep` each second, 120 a second of
+// a check's 121 watchers, a third of the CPU the system's (#2637). And it's
+// no child of the command, whose run, lending its turn, lets it go once its
+// children have paused or ended (#2651).
+test("a guarded command's watcher starts nothing as it waits, and is no child of the command", async () => {
+  const dir = fixture("child-guard-waits");
+  const mark = join(dir, "pid");
+  rmSync(mark, { force: true });
+  const ran = run(["/bin/sh", "-c", `echo $$ > ${mark}.writing && mv ${mark}.writing ${mark} && exec sleep 30`], dir, 60_000);
+  for (let i = 0; i < 200 && !existsSync(mark); i++) await Bun.sleep(25);
+  const command = Number(readFileSync(mark, "utf8"));
+  // Its group's processes, the command's and its watcher's, forked before
+  // the command was `exec`'d, which then wrote its mark.
+  const group = () =>
+    Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid="])
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .map((row) => row.trim().split(/\s+/).map(Number))
+      .filter(([, pgid]) => pgid === command)
+      .map(([pid]) => pid);
+  try {
+    for (let look = 0; look < 3; look++) {
+      if (look > 0) await Bun.sleep(600);
+      expect([group().length, childrenOf(command)]).toEqual([2, []]);
+    }
+  } finally {
+    stopGroup(command);
+  }
+  expect((await ran).signal).toBe("SIGKILL");
+}, underLoad(30_000));
+
+// A command has the files it's given and none of its guard's: the pipe's
+// ends are its runner's alone, each close-on-exec, the read end given to
+// its watcher and closed before the command is `exec`'d (#2637).
+test("a guarded command holds none of its guard's files", async () => {
+  const listed = 'f=3; while [ $f -lt 256 ]; do [ -e /dev/fd/$f ] && echo $f; f=$((f + 1)); done; :';
+  const sync = runSync(["/bin/sh", "-c", listed], ".", 30_000);
+  const async = await run(["/bin/sh", "-c", listed], ".", 30_000);
+  expect([sync.code, sync.stdout, async.code, async.stdout]).toEqual([0, "", 0, ""]);
 }, underLoad(30_000));
 
 

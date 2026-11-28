@@ -263,6 +263,46 @@ console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
   }
 }, underLoad(60_000));
 
+// A job's group goes as the job ends, its watcher with it, while the check
+// runs on: each job's watcher stayed until the check ended, and asked each
+// second whether it had, 121 of them at once (#2637). Ten quick jobs end
+// while a long one waits to be let go; then none of theirs is left.
+test("check:fast stops a job's group as the job ends, while the check runs on", async () => {
+  const dir = fixture("check-job-group-ends");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const started = join(dir, "started");
+  const released = join(dir, "released");
+  // Of this run alone, in each quick job's command and so in its watcher's.
+  const marker = `quick-job-${process.pid}-${Date.now()}`;
+  const child = join(dir, "pool.ts");
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const job = (name: string, cmd: string[]) => ({ name, cmd, env: {}, timeout: 120, weight: 1, memory: 0 });
+const quick = Array.from({ length: 10 }, (_, i) => job("quick " + i, ["sh", "-c", "touch " + ${JSON.stringify(dir)} + "/quick-$1", "${marker}", String(i)]));
+const ran = await run([job("long", ["sh", "-c", "touch ${started}; while [ ! -e ${released} ]; do sleep 0.05; done"]), ...quick], "unused", 4, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(join(dir, "times"))}, ${JSON.stringify(join(dir, "leases"))});
+console.log(ran.map((r) => r.code).join(" "));
+`,
+  );
+  const left = () => Bun.spawnSync(["pgrep", "-f", marker]).stdout.toString().split("\n").filter(Boolean).length;
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, RUST_JS_LEASED: "" } });
+  try {
+    const ended = () => existsSync(started) && Array.from({ length: 10 }, (_, i) => existsSync(join(dir, `quick-${i}`))).every(Boolean);
+    for (let i = 0; i < 400 && !ended(); i++) await Bun.sleep(25);
+    expect(ended()).toBe(true);
+    for (let i = 0; i < 100 && left() > 0; i++) await Bun.sleep(50);
+    // The long job still runs, held until it's let go.
+    expect([left(), p.exitCode]).toEqual([0, null]);
+  } finally {
+    writeFileSync(released, "");
+  }
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  expect(out.trim().split("\n").at(-1)).toBe(Array(11).fill(0).join(" "));
+}, underLoad(60_000));
+
 // A check an outer limit stops mid-pool keeps each failure it had: its
 // whole output written as its job fails, not as the pool ends (#1706).
 // The pool runs a job that fails at once beside one that would run on; the

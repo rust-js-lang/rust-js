@@ -129,14 +129,6 @@ export const mutations: Mutation[] = [
     tests: ["test/timing.test.ts", "-t", "fail-fast stop ends the run within seconds"],
   },
   {
-    name: "pool-job-in-the-checks-group",
-    breaks: "a pool's job runs in the check's own group, so a stop of its group stops the check too",
-    file: "scripts/checkFast.ts",
-    find: "              detached: true,\n            });\n            const readers",
-    replace: "            });\n            const readers",
-    tests: ["test/timing.test.ts", "-t", "fail-fast stop ends the run within seconds"],
-  },
-  {
     name: "check-starts-jobs-past-a-push",
     breaks: "a check:fast that holds the machine's turn starts its next job while a push waits for it, so the push waits for that job too, and for the next (#2585)",
     file: "scripts/checkFast.ts",
@@ -159,5 +151,13 @@ export const mutations: Mutation[] = [
     find: "const ranFor = (r: Pick<Ran, \"start\" | \"end\" | \"yielded\">) => r.end - r.start - r.yielded;\n",
     replace: "const ranFor = (r: Pick<Ran, \"start\" | \"end\" | \"yielded\">) => r.end - r.start;\n",
     tests: ["test/leases.test.ts", "-t", "isn't stopped by its timeout"],
+  },
+  {
+    name: "check-job-group-left-at-its-end",
+    breaks: "an ended check job's group is left, its watcher and what it left running staying until the check ends, 121 watchers at once (#2637)",
+    file: "scripts/checkFast.ts",
+    find: "              if (!stopping) stopGroup(p.pid);\n",
+    replace: "",
+    tests: ["test/timing.test.ts", "-t", "stops a job's group as the job ends"],
   },
 ];

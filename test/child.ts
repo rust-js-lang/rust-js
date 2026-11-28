@@ -5,6 +5,7 @@
 // kept by its inputs, and given again (`test/compiles.ts`, ADR 1099).
 
 import { writeFileSync } from "node:fs";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { dirname, resolve } from "node:path";
 import { keptBuildsAsync, keptCompile, keptCompileAsync } from "./compiles";
 import { compiler } from "./packages-of";
@@ -93,25 +94,76 @@ export function stopGroup(pid: number, signal: NodeJS.Signals = "SIGKILL") {
  * again are its set whole, not a `-t` of 600 names (#2617). */
 export const longestArgument = 32 * 4096;
 
-/** `cmd` run so it goes with this process (#1444). A command runs as the
- * leader of a group of its own, so a deadline stops what it started too
+/** `cmd` run so it goes with this process (#1444), as `Bun.spawn`'s or
+ * `Bun.spawnSync`'s options, given with the caller's `cwd` and `env`: its
+ * output piped, its input `stdin`, none unless a pipe is asked for, a
+ * worker's jobs' (test/workers.ts). A command runs as the leader of a group of
+ * its own (`detached`), so a deadline stops what it started too
  * (`stopGroup`), but then a SIGKILL of this process, or of its group, a
  * `timeout -s KILL` or an agent's stopped task, never reaches it: a
  * compile that never ended ran on for two hours, reparented to launchd.
  * A watcher in its group, its output elsewhere, so it holds no pipe of
- * ours open, asks each second whether this process is alive, and once it
- * isn't, kills the group; the command itself is `exec`'d, the group's
- * leader, its pid, exit code and signal its own. The watcher goes with the
- * group, as `stopGroup` stops it once the command ends. */
-export function guarded(cmd: string[]): string[] {
+ * ours open, waits on this process's guard pipe (`guardEnd`), its fd 3,
+ * which reads its end once this process has ended, however, and then kills
+ * the group. It starts nothing as it waits: one that asked each second
+ * whether this process lived forked a `sleep` each second, 120 a second
+ * of a check's 121 watchers (#2637). The command itself is `exec`'d, the
+ * group's leader, its pid, exit code and signal its own, the guard's fd
+ * closed first. The watcher goes with the group, as `stopGroup` stops it
+ * once the command ends. */
+export function guarded<In extends "ignore" | "pipe" = "ignore">(cmd: string[], stdin?: In): { cmd: string[]; stdio: [In, "pipe", "pipe", number]; detached: boolean } {
   // The watcher forked twice, so it's no child of the command's: one that
   // lends its turn to what it runs lets it go once its children have paused
   // or ended (scripts/leases.ts' \`relayed\`), and a child of its own each
   // command had, its watcher, kept a retirement's check from ever pausing
   // (#2651).
-  const watch = '( ( while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill -9 -$$ ) & ) </dev/null >/dev/null 2>&1; exec "$@"';
-  return ["/bin/sh", "-c", watch, String(process.pid), ...cmd];
+  const watch = '( ( read -r _ <&3; kill -9 -$$ ) & ) </dev/null >/dev/null 2>&1; exec 3<&-; exec "$@"';
+  return { cmd: ["/bin/sh", "-c", watch, String(process.pid), ...cmd], stdio: [stdin ?? ("ignore" as In), "pipe", "pipe", guardEnd()], detached: true };
 }
+
+/** Of each platform the guard pipe is made on, its C library and its
+ * `ioctl` that sets a file close-on-exec, `FIOCLEX`. One that isn't here
+ * is refused, never guessed at (`guardEnd`). */
+const libcs: Record<string, { library: string; closeOnExec: number }> = {
+  darwin: { library: "libSystem.B.dylib", closeOnExec: 0x20006601 },
+  linux: { library: "libc.so.6", closeOnExec: 0x5451 },
+};
+
+/** The read end of this process's guard pipe, made once (`guarded`): its
+ * write end is this process's alone and never written, so a read of it
+ * waits until this process has ended, killed too, and then reads its end,
+ * each watcher's at once. An unnamed pipe, `pipe(2)`, since a named one's
+ * readers, on macOS, mostly sleep on through its writer's end: 109 of 120
+ * commands ran on (#2637). Each end close-on-exec, so no command holds
+ * the write end, which would keep its watchers waiting while it lives:
+ * set by `ioctl`'s `FIOCLEX` and read back by `fcntl`'s `F_GETFD`, a
+ * pipe of neither refused. Not `fcntl`'s `F_SETFD`, whose flag comes after
+ * its `...`: macOS's arm64 reads that from the stack, where `bun:ffi`,
+ * which calls nothing variadic, never puts it, and the flag stayed unset
+ * (ADR 1211). Bun on macOS gives a command no file it isn't told to,
+ * close-on-exec or not; the flag is for every platform alike. */
+function guardEnd(): number {
+  if (guardPipe !== undefined) return guardPipe;
+  const libc = libcs[process.platform];
+  if (libc === undefined) throw new Error(`test/child.ts: no guard pipe is made on ${process.platform}: its C library and its \`FIOCLEX\` aren't known (\`libcs\`)`);
+  const { symbols } = dlopen(libc.library, {
+    pipe: { args: [FFIType.ptr], returns: FFIType.i32 },
+    ioctl: { args: [FFIType.i32, FFIType.u64], returns: FFIType.i32 },
+    fcntl: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
+  });
+  const ends = new Int32Array(2);
+  if (symbols.pipe(ptr(ends)) !== 0) throw new Error("test/child.ts: no guard pipe made: `pipe` failed");
+  for (const end of ends) {
+    symbols.ioctl(end, libc.closeOnExec);
+    // `F_GETFD`, 1, and its `FD_CLOEXEC`, 1, on every platform.
+    if ((symbols.fcntl(end, 1) & 1) === 0) throw new Error(`test/child.ts: the guard pipe's fd ${end} isn't close-on-exec, so a command would hold it`);
+  }
+  guardPipe = ends[0];
+  return guardPipe;
+}
+
+/** This process's guard pipe's read end, once made (`guardEnd`). */
+let guardPipe: number | undefined;
 
 /** The setting a test file's run is given by check:fast's pool, a path its
  * preload (test/setup.ts) makes as it starts, `sayStarted`: a run that
@@ -172,14 +224,12 @@ export function runBuilds(cmds: string[][], cwd: string, timeout: number, env: R
 
 /** `runSync`'s run of `cmd`, a compile kept or not (`test/compiles.ts`). */
 export function spawnedSync(cmd: string[], cwd: string, timeout: number, env: Record<string, string | undefined>): Exit {
-  const p = Bun.spawnSync(guarded(cmd), {
+  const p = Bun.spawnSync({
+    ...guarded(cmd),
     cwd,
-    stdout: "pipe",
-    stderr: "pipe",
     timeout,
     killSignal: "SIGKILL",
     maxBuffer,
-    detached: true,
     env: { ...process.env, ...env },
   });
   // What it started and left running goes with it.
@@ -317,7 +367,7 @@ async function spawned(cmd: string[], cwd: string, timeout: number, env: Record<
   // Its time, its deadline's, is its own: less what its run spent yielded
   // to a push meanwhile, as it paused (`ownClock`, #2651).
   const own = ownClock();
-  const p = Bun.spawn(guarded(cmd), { cwd, stdout: "pipe", stderr: "pipe", detached: true, env: { ...process.env, ...env } });
+  const p = Bun.spawn({ ...guarded(cmd), cwd, env: { ...process.env, ...env } });
   let timedOut = false;
   let exited = false;
   let observedMs = 0;

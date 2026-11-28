@@ -848,15 +848,19 @@ export function run(
           const attempt = async () => {
             // A group of its own, which goes with this process, so a stop
             // ends what it started too (`stopJob`).
-            const p = Bun.spawn(guarded(cmd), {
+            const p = Bun.spawn({
+              ...guarded(cmd),
               cwd: root,
               env: { ...process.env, RUST_JS_COMPILER: compiler, RUST_JS_LOAD_SCALE: String(expected), RUST_JS_LEASED: process.env.RUST_JS_LEASED || String(process.pid), ...env, ...(marker === undefined ? {} : { [startedEnv]: marker }) },
-              stdout: "pipe",
-              stderr: "pipe",
-              detached: true,
             });
             const readers = [p.stdout.getReader(), p.stderr.getReader()];
             let stopping = false;
+            // What it started and left running goes with it as it ends, its
+            // watcher too: each ended job's stayed until the check ended,
+            // 121 at once (#2637). One stopped is its stop's (`stopJob`).
+            void p.exited.then(() => {
+              if (!stopping) stopGroup(p.pid);
+            });
             live.set(p, () => {
               if (!stopping) stopJob(p.pid, readers);
               stopping = true;

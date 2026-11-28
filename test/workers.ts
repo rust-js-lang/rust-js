@@ -65,19 +65,13 @@ export function measureKept(): number | undefined {
 }
 
 function start(program: string, cwd: string, env: Record<string, string | undefined>, key: string): Kept {
-  const proc = Bun.spawn(guarded([program, "--worker"]), {
-    cwd,
-    env: { ...process.env, ...env },
-    stdin: "pipe",
-    stdout: "pipe",
-    // Its own output outside a build's, a crash's, is no build's: a job
-    // it ends gets each build compiled apart, which says it, and what it
-    // said as it died, as a panic's message is all that names what killed
-    // it: 4 builds of two cases ran apart in each of two nightly parts,
-    // "it ended (101)" and no more (#2448).
-    stderr: "pipe",
-    detached: true,
-  });
+  // Its jobs on its stdin, its answers on its stdout. Its own output
+  // outside a build's, a crash's, is no build's: a job it ends gets each
+  // build compiled apart, which says it, and what it said as it died, as a
+  // panic's message is all that names what killed it: 4 builds of two
+  // cases ran apart in each of two nightly parts, "it ended (101)" and no
+  // more (#2448).
+  const proc = Bun.spawn({ ...guarded([program, "--worker"], "pipe"), cwd, env: { ...process.env, ...env } });
   const said = { text: "", read: Promise.resolve() };
   said.read = (async () => {
     const decoder = new TextDecoder();
