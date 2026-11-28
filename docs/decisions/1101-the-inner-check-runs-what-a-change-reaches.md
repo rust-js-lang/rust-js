@@ -1332,3 +1332,41 @@ Tests: test/test-map.test.ts' "a doc comment or blank line beside a
 function's code selects that function's tests, without the item layer".
 Mutations `comment-skipped-only-with-the-layer` and
 `unread-line-taken-for-blank`.
+
+## Amendment (2026-11-29, #2608's class): an item met in the name search is its file's and its name
+
+403ea631c scoped where an item's namers are searched (`seenFrom`), but two
+parts of the search still knew an item by its bare name. Each could leave
+out the namers of a second item of the same name met in one chase. That
+under-selects, which is the costly way to be wrong:
+
+- `byOneName`'s `searched`, the items a chase has already searched, held
+  names. A chase that searched rust-js-lower's `Holder` (a field of which
+  names the changed `Role`) skipped rust-js-mir's `Holder` (whose field
+  names `Role` too) as already searched, so its namers were never
+  selected. `seenFrom`'s set of traits searched had the same key, and
+  there a repeat meant `anywhere`, which over-selects.
+- A site in an item of the searched name was taken for the item's own
+  declaration (`itemOf(site) === name`), even when another file declared
+  that item. A changed private `Role` in a.rs and a module under it,
+  a/inner.rs, with `pub struct Role { inner: super::Role }`: inner.rs's
+  `Role` was no item of its own, so what names it elsewhere in the crate,
+  which can't name a.rs's private one, went unselected.
+
+Now both sets and the own-site check (`itemKey`, `ownSite`) know an item
+by its declaring file and its name, the pair `seenFrom` already places
+an item by. A site is the item's own only where it lies in an item of
+that name and is in the item's own file, or in a file that declares no
+item of that name (an `impl` of it elsewhere). Two items of one name in one
+file, in inline modules, are still one. The edges (ADR 1210) end this
+search at their switch.
+
+Replayed over the 32 commits from b19c4f9ec to 8809ed58e, the selection is
+unchanged for every one, running and in shadow. The 16 commits after
+dcc92499c were replayed against dcc92499c's CI map as a push's own change;
+the 16 before it as their revert at that map. The fix holds a case the
+search hadn't met yet.
+
+Test: test/test-map.test.ts' "two items of one name, met in one chase,
+are each searched for their namers". Mutations
+`test-map-searched-by-bare-name` and `test-map-own-site-by-bare-name`.

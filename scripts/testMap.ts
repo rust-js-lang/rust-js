@@ -894,9 +894,24 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
     }
     return blocks;
   };
+  // An item, as the name search knows one: its declaring file's and its
+  // name, as `seenFrom` places it, not its bare name, so two crates' items
+  // of one name, met in one chase, are two (#2608's class): a chase that
+  // searched rust-js-lower's `Holder` took rust-js-mir's for it, its
+  // namers unselected.
+  const itemKey = (file: string, name: string) => `${file}\0${name}`;
+  // Whether a line naming `name`, at `line` of `at`, is of the item `name`
+  // of `file` itself, its declaration or an `impl` of it: in an item of
+  // that name, and not one another file declares, as rust-js-mir's
+  // `struct Role { inner: rust_js_lower::Role }` is another item, whose
+  // namers name what changed.
+  const ownSite = (file: string, name: string, at: string, line: number) => {
+    if (itemOf(at, line) !== name) return false;
+    return at === file || !linesOf(at).some((text) => !commentOnly(text) && declaring(name).test(text));
+  };
   const seenFrom = (file: string, name: string, searched = new Set<string>()): ((at: string) => boolean) => {
-    if (crateOf(file) === undefined || searched.has(name)) return anywhere;
-    searched.add(name);
+    if (crateOf(file) === undefined || searched.has(itemKey(file, name))) return anywhere;
+    searched.add(itemKey(file, name));
     const lines = linesOf(file);
     const declares = declaring(name);
     const scopes = lines.flatMap((text, i): ((at: string) => boolean)[] => {
@@ -1063,7 +1078,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
   };
   const byOneName = (file: string, name: string, searched = new Set<string>()): number[] | string => {
     if (name.length < 3) return `its item, \`${name}\`, is too short a name to search`;
-    searched.add(name);
+    searched.add(itemKey(file, name));
     const found = new Set<number>();
     const seen = seenFrom(file, name);
     for (const site of sources.naming(name)) {
@@ -1083,7 +1098,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       // A `const fn`'s line is a signature, not a constant's named `fn`,
       // which searched in turn was too short a name, everything (#2584).
       const initializer = constItem.exec(text)?.[2];
-      const other = initializer !== undefined ? initializer !== name : held.length === 0 && !commentOnly(text) && !useLine.test(text) && itemOf(site.file, site.line) !== name;
+      const other = initializer !== undefined ? initializer !== name : held.length === 0 && !commentOnly(text) && !useLine.test(text) && !ownSite(file, name, site.file, site.line);
       if (other) {
         const opened = initializer === undefined && inSignature(lines, site.line) ? following(site.file, site.line) : undefined;
         if (opened !== undefined) {
@@ -1092,7 +1107,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
         }
         const outer = initializer ?? itemOf(site.file, site.line);
         if (outer === undefined) return `\`${name}\` is named by another item, at ${site.file}:${site.line}`;
-        if (searched.has(outer)) continue;
+        if (searched.has(itemKey(site.file, outer))) continue;
         const through = byOneName(site.file, outer, searched);
         if (typeof through === "string") return through;
         for (const f of through) found.add(f);

@@ -1006,6 +1006,64 @@ test("an item's namers are those its crate and module path let name it, not anot
   text[4] = "impl Facts {";
 });
 
+// Two items of one name are two items, met in one chase too: an item is its
+// declaring file's and its name, as `seenFrom` places it, not its bare name
+// (#2608's class).
+// - A `Holder` of rust-js-lower's that names `Role` was searched, and so
+//   rust-js-mir's `Holder`, which names it too, was taken for one searched
+//   already, its namers unselected.
+// - A `pub struct Role { inner: super::Role }` of a module under the one
+//   whose private `Role` changed was taken for that `Role`'s own
+//   declaration, so what names it elsewhere in the crate, which can't name
+//   the private one, went unselected.
+test("two items of one name, met in one chase, are each searched for their namers", () => {
+  // rust-js-lower's a.rs: `Role` at 1-3, its `Holder` at 5-7, function 0
+  // at 10-20 naming that `Holder` at 15. rust-js-mir's b.rs: function 1 at
+  // 10-20, naming its own `Holder` at 15. rust-js-lower's a/inner.rs: a
+  // `Role` at 1-3; its other.rs: function 6 at 10-20, naming it at 15. Two
+  // more of each crate's, which name nothing, so that no function is most
+  // of its crate's.
+  const lower = "crates/rust-js-lower/src/a.rs";
+  const inner = "crates/rust-js-lower/src/a/inner.rs";
+  const other = "crates/rust-js-lower/src/other.rs";
+  const mir = "crates/rust-js-mir/src/b.rs";
+  const two: TestMap = {
+    ...map,
+    functions: [
+      { file: lower, spans: [[10, 20]] },
+      { file: mir, spans: [[10, 20]] },
+      { file: "crates/rust-js-lower/src/more.rs", spans: [[1, 3]] },
+      { file: "crates/rust-js-lower/src/more.rs", spans: [[5, 7]] },
+      { file: "crates/rust-js-mir/src/more.rs", spans: [[1, 3]] },
+      { file: "crates/rust-js-mir/src/more.rs", spans: [[5, 7]] },
+      { file: other, spans: [[10, 20]] },
+    ],
+    units: { "test/one.test.ts": bits(0), "test/two.test.ts": bits(1) },
+  };
+  const lines = (at: Record<number, string>) => Array.from({ length: 20 }, (_, i) => at[i + 1] ?? `// line ${i + 1}`).join("\n");
+  const variant: Change = { file: lower, hunks: [[2, 0, ["    Letter,"], []]] };
+  const sorted = (picked: ReturnType<typeof pick>) => (picked.kind === "picked" ? [...picked.functions].sort() : picked);
+  const of = (texts: Record<string, string>, sites: Record<string, [string, number][]>) =>
+    sorted(pick(two, [variant], files, cases, { text: (at) => texts[at], naming: (word) => (sites[word] ?? []).map(([file, line]) => ({ file, line })) }));
+  // rust-js-mir's `Holder`, met after rust-js-lower's in the chase.
+  const holders = {
+    [lower]: lines({ 1: "pub enum Role {", 2: "    Key,", 3: "}", 5: "pub(crate) struct Holder {", 6: "    role: Role,", 7: "}", 15: "    let held = Holder::default();" }),
+    [mir]: lines({ 1: "pub struct Holder {", 2: "    inner: rust_js_lower::Role,", 3: "}", 15: "    let held = Holder::default();" }),
+  };
+  const held: Record<string, [string, number][]> = {
+    Role: [[lower, 1], [lower, 6], [mir, 2]],
+    Holder: [[lower, 5], [lower, 15], [mir, 1], [mir, 15]],
+  };
+  expect(of(holders, held)).toEqual([0, 1]);
+  // a/inner.rs' `Role`, whose field names a.rs' private one.
+  const roles = {
+    [lower]: lines({ 1: "enum Role {", 2: "    Key,", 3: "}" }),
+    [inner]: lines({ 1: "pub struct Role {", 2: "    inner: super::Role,", 3: "}" }),
+    [other]: lines({ 15: "    let held = a::inner::Role::default();" }),
+  };
+  expect(of(roles, { Role: [[lower, 1], [inner, 1], [inner, 2], [other, 15]] })).toEqual([6]);
+});
+
 // Every line of an item written over several lines is that item's, its
 // last at column 0 too, where nothing is indented less: #2608's chase from
 // dedb8fc2fe's closures.rs line 246 reached rust-js-mir's `StdLowering`,

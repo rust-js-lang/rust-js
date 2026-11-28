@@ -117,8 +117,8 @@ export const mutations: Mutation[] = [
     name: "test-map-other-item-everything",
     breaks: "an item another item names selects everything, as before #2523: each of #890's naming relays, a `Role` variant a signature names, ran a whole check",
     file: "scripts/testMap.ts",
-    find: "        if (searched.has(outer)) continue;\n",
-    replace: "        if (searched.has(outer) || outer !== name) return `\\`${name}\\` is named by another item, at ${site.file}:${site.line}`;\n",
+    find: "        if (searched.has(itemKey(site.file, outer))) continue;\n",
+    replace: "        if (searched.has(itemKey(site.file, outer)) || outer !== name) return `\\`${name}\\` is named by another item, at ${site.file}:${site.line}`;\n",
     tests: ["test/test-map.test.ts", "-t", "a variant of an enum a field or a signature names"],
   },
   {
@@ -419,6 +419,24 @@ export const mutations: Mutation[] = [
     find: "      if (!seen(site.file)) continue;\n      const held = holding(site.file, site.line);\n",
     replace: "      const held = holding(site.file, site.line);\n",
     tests: ["test/test-map.test.ts", "-t", "an item's namers are those its crate and module path"],
+  },
+  {
+    name: "test-map-searched-by-bare-name",
+    breaks:
+      "an item met in a chase is known by its bare name, so a second item of that name, rust-js-mir's `Holder` after rust-js-lower's, is taken for one searched already and its namers go unselected (#2608's class)",
+    file: "scripts/testMap.ts",
+    find: "  const itemKey = (file: string, name: string) => `${file}\\0${name}`;",
+    replace: "  const itemKey = (_file: string, name: string) => name;",
+    tests: ["test/test-map.test.ts", "-t", "two items of one name, met in one chase"],
+  },
+  {
+    name: "test-map-own-site-by-bare-name",
+    breaks:
+      "a line naming an item, in another file's item of that name, rust-js-mir's `struct Role { inner: rust_js_lower::Role }`, is taken for the item's own declaration, so that other item's namers go unselected (#2608's class)",
+    file: "scripts/testMap.ts",
+    find: "    return at === file || !linesOf(at).some((text) => !commentOnly(text) && declaring(name).test(text));",
+    replace: "    return true;",
+    tests: ["test/test-map.test.ts", "-t", "two items of one name, met in one chase"],
   },
   {
     name: "test-map-namers-own-crate-only",
