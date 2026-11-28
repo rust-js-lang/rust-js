@@ -443,23 +443,24 @@ function $printBytes(bytes, error) {
 // `io::Write`'s dictionaries (ADR 0392): of a standard stream, and of a
 // `Vec<u8>`, given in a box as a generic `&mut` is, whose bytes are added to
 // it. A write never fails: `write` is `Ok` of all it's given, and the others
-// nothing (ADR 0132).
+// nothing (ADR 0132). Each `writeFmt` is std's over its `writeAll`
+// (`$ioWriteFmt`, #2652).
 const $stdoutWriter = {
   write: (_, bytes) => ({ TAG: "Ok", _0: $printBytes(bytes, 0) }),
   writeAll: (_, bytes) => void $printBytes(bytes, 0),
-  writeFmt: (_, text) => $print(text),
+  writeFmt: (w, args) => $ioWriteFmt($stdoutWriter.writeAll)(w, args),
   flush: () => $flushStdout(),
 };
 const $stderrWriter = {
   write: (_, bytes) => ({ TAG: "Ok", _0: $printBytes(bytes, 1) }),
   writeAll: (_, bytes) => void $printBytes(bytes, 1),
-  writeFmt: (_, text) => $eprint(text),
+  writeFmt: (w, args) => $ioWriteFmt($stderrWriter.writeAll)(w, args),
   flush: () => {},
 };
 const $vecWriter = {
   write: (w, bytes) => ($extend(w.value, bytes), { TAG: "Ok", _0: bytes.length }),
   writeAll: (w, bytes) => $extend(w.value, bytes),
-  writeFmt: (w, text) => $writeText(w.value, text),
+  writeFmt: (w, args) => $ioWriteFmt($vecWriter.writeAll)(w, args),
   flush: () => {},
 };
 // std's `Write for &mut [u8]`, given in a box, `w.value` the slice: its bytes
@@ -476,14 +477,15 @@ const $sliceWrite = (w, bytes) => {
 const $sliceWriter = {
   write: $sliceWrite,
   writeAll: (w, bytes) => $ioWriteAll($sliceWrite)(w, bytes),
-  writeFmt: (w, text) => $ioWriteFmt($sliceWrite)(w, text),
+  writeFmt: (w, args) => $ioWriteFmt($ioWriteAll($sliceWrite))(w, args),
   flush: () => {},
 };
-// A `Box<dyn Write>`'s, given in a box: the pair it holds, written through.
+// A `Box<dyn Write>`'s, given in a box: the pair it holds, written through,
+// its `write_fmt` too, given the function of a `write!`'s `Arguments`.
 const $dynWriter = {
   write: (w, bytes) => w.value.impl.write(w.value, bytes),
   writeAll: (w, bytes) => w.value.impl.writeAll(w.value, bytes),
-  writeFmt: (w, text) => w.value.impl.writeFmt(w.value, text),
+  writeFmt: (w, args) => w.value.impl.writeFmt(w.value, args),
   flush: (w) => w.value.impl.flush(w.value),
 };
 // `io::Write`'s `write_all` of a writer of the crate's, std's: its `write`
@@ -504,10 +506,23 @@ function $ioWriteAll(write) {
     }
   };
 }
-// Its `write_fmt`: the text's UTF-8 bytes, all written.
-function $ioWriteFmt(write) {
-  const all = $ioWriteAll(write);
-  return (w, text) => all(w, Array.from(new TextEncoder().encode(text)));
+// Its `write_fmt`, std's, over `writeAll`, the writer's `write_all`, its own
+// or std's (#2652): `fmt::write` of `args`, the function of a `write!`'s
+// `Arguments`, into a sink each of whose pieces, a `write_str`'s or a
+// `write_char`'s, is one `writeAll` of the piece's UTF-8 bytes, as std's
+// `Adapter` writes them (ADR 1135). A write's `io::Error` is thrown, its
+// `Err`, so nothing after it is written; a value whose `fmt` fails where
+// no write did is std's panic.
+function $ioWriteFmt(writeAll) {
+  const piece = (w, s) => writeAll(w, $utf8Bytes(s));
+  return (w, args) => {
+    try {
+      $writingInto($writerSink(w, piece, piece), args);
+    } catch (error) {
+      if (!(error instanceof $FmtError)) throw error;
+      throw $panic("a formatting trait implementation returned an error when the underlying stream did not", $stdSites.printFailed[0]);
+    }
+  };
 }
 // `write!(v, ..)` of a `Vec<u8>`: its text's UTF-8 bytes added.
 function $writeText(v, text) {

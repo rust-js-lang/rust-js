@@ -80,12 +80,13 @@ function doubled(s) {
 }
 
 const $limitedWrite_write = (limited, bytes) => limitedWrite_write(limited.value, bytes);
+const $limitedWrite_writeAll = $ioWriteAll($limitedWrite_write);
 
 export const limitedWrite = {
   write: $limitedWrite_write,
   flush: (limited) => limitedWrite_flush(limited.value),
-  writeAll: $ioWriteAll($limitedWrite_write),
-  writeFmt: $ioWriteFmt($limitedWrite_write),
+  writeAll: $limitedWrite_writeAll,
+  writeFmt: $ioWriteFmt($limitedWrite_writeAll),
 };
 function limitedWrite_write(limited, bytes) {
   if (limited.room === 0) {

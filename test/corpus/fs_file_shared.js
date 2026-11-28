@@ -21,6 +21,7 @@ import {
   $fileReader,
   $fileWriter,
   $find,
+  $fmtWritten,
   $fsRemoveFile,
   $ioErrorDebug,
   $ioErrorDisplay,
@@ -32,6 +33,7 @@ import {
   $openOptions,
   $pathJoin,
   $replace,
+  $sink,
   $strSlice,
   $trimStart,
   $unwindsOn,
@@ -67,7 +69,18 @@ function logTo(out, words, WWrite) {
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     const self = { value: out };
-    const value = $writeTry(() => WWrite.writeFmt(self, `${word};`));
+    const value = $writeTry(() =>
+      WWrite.writeFmt(self, () => {
+        const f = $sink();
+        try {
+          f.write(word);
+          f.write(";");
+        } catch (error) {
+          throw $fmtWritten(error, f.done());
+        }
+        return f.done();
+      }),
+    );
     out = self.value;
     $writeCheck(value);
   }
@@ -126,7 +139,15 @@ function run() {
     const file = result$1._0;
     $fileWriter.writeAll({ value: file }, [111, 110, 101, 10, 116, 119, 111, 10]);
     const writer = file;
-    $fileWriter.writeFmt({ value: writer }, "three\n");
+    $fileWriter.writeFmt({ value: writer }, () => {
+      const f = $sink();
+      try {
+        f.write("three\n");
+      } catch (error) {
+        throw $fmtWritten(error, f.done());
+      }
+      return f.done();
+    });
     logTo(file, ["four", "five"], $fileWriter);
     const result = $fileReader.streamPosition({ value: file });
     if (result.TAG === "Err") {

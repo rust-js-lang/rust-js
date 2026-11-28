@@ -574,18 +574,21 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 continue;
             }
             // std's own `write_all` and `write_fmt` of a writer of bytes of the
-            // crate's: its `write`'s till all's written, as std's (ADR 0392).
+            // crate's: its `write`'s till all's written, as std's (ADR 0392);
+            // and `fmt::write` of the function of a `write!`'s `Arguments`,
+            // each piece its `write_all`'s, its own where it writes one, as
+            // std's `Adapter` writes it (#2652, ADR 1135).
             if let Some(all) = io_write_default(self.tcx, item.def_id)
                 && !self.krate.fns.contains_key(&method)
             {
-                let write = self.shared_entry(&mut props, &mut shared, "write", span)?;
-                let helper = match all {
-                    true => "$ioWriteAll",
-                    false => "$ioWriteFmt",
+                let (helper, over) = match all {
+                    true => ("$ioWriteAll", "write"),
+                    false => ("$ioWriteFmt", "writeAll"),
                 };
+                let over = self.shared_entry(&mut props, &mut shared, over, span)?;
                 props.push(Prop::Field(
                     bindings::fn_name(self.tcx, item.def_id),
-                    Expr::call(Expr::helper(helper), vec![write]),
+                    Expr::call(Expr::helper(helper), vec![over]),
                 ));
                 continue;
             }

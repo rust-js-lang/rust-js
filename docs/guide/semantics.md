@@ -466,6 +466,18 @@ the held text joined to the line (#2320).
   runs, and std's writes each piece into its `write_str`
   ([1135](../decisions/1135-a-write-into-a-writer-a-piece-at-a-time.md)).
   A `String` keeps what it was written before a value that fails (#1696).
+- **A `write!` into an `io::Write` writes each piece by the writer's
+  `write_all`,** as std's `write_fmt` does: its own `write_all` where it
+  writes one, else std's over its `write`, given each piece's UTF-8 bytes.
+  Every io writer's dictionary's `writeFmt` is std's,
+  `$ioWriteFmt(writeAll)`, or the writer's own `write_fmt`, and is given
+  the function of the `Arguments`: a writer's of the crate's or a
+  library's, its type known or not, a `dyn Write`'s, a `File`'s, a `&mut
+  [u8]`'s, and a `Vec<u8>`'s or a standard stream's given to generic code.
+  So a `write` that logs, writes part of what it's given, or fails at a
+  piece sees what native Rust's sees. A write's error ends the `write!`
+  with it; a value whose `fmt` fails is std's panic (#2652,
+  [1135](../decisions/1135-a-write-into-a-writer-a-piece-at-a-time.md)).
 - **`fmt::write(w, args)` is std's own `write_fmt`:** what it writes is
   given to the writer's `write_str`, never to a `write_fmt` of the
   writer's own, so a writer whose `write_fmt` is `fmt::write(self, args)`
@@ -1543,7 +1555,16 @@ pub fn size(path: &str) -> io::Result<usize> {
 ```
 
 ```js
-import { $checkStr, $checks, $fileWriter, $fsRead, $ioThrow, $openOptions } from "@rust-js/std";
+import {
+  $checkStr,
+  $checks,
+  $fileWriter,
+  $fmtWritten,
+  $fsRead,
+  $ioThrow,
+  $openOptions,
+  $sink,
+} from "@rust-js/std";
 
 export function log(path, line) {
   $checks("log(path, line)", path, $checkStr, line, $checkStr);
@@ -1552,7 +1573,16 @@ export function log(path, line) {
     return $ioThrow(result._0);
   }
   const file = result._0;
-  $fileWriter.writeFmt({ value: file }, `${line}\n`);
+  $fileWriter.writeFmt({ value: file }, () => {
+    const f = $sink();
+    try {
+      f.write(line);
+      f.write("\n");
+    } catch (error) {
+      throw $fmtWritten(error, f.done());
+    }
+    return f.done();
+  });
 }
 
 export function size(path) {

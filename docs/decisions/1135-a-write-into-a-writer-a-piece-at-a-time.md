@@ -1007,3 +1007,60 @@ options, `#`'s zeros to wasm32's `usize` width.
 Crate pair `library_derived_debug_of_a_pointer_field`; corpus
 `pointer_shown_by_options`, whose rows count each piece against native
 Rust.
+
+## Amendment: a `write!` into an `io::Write`, a piece at a time (2026-11-29, #2652)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so Rust's
+behavior is kept. std's `io::Write::write_fmt` is `fmt::write` into an
+`Adapter` whose `write_str` is `self.inner.write_all(s.as_bytes())`: one
+`write_all` per piece, the writer's own where it writes one. rust-js gave
+every io dictionary's `writeFmt` the text whole, `$ioWriteFmt(write)`, so a
+writer's own `write_all` never ran, and a `write` that logs, takes part of
+what it's given, or fails at a call saw `"a5b"` where native Rust's saw
+`"a"`, `"5"`, `"b"`.
+
+**io's `write_fmt` joins this ADR's one rule, through the dictionary.**
+`writes_through_a_dictionary` (recognition/fmt.rs), which step 6 made the
+one answer of "this `write_fmt` is its dictionary's, given the function of
+its `Arguments`", now also answers it for `io::Write`'s `write_fmt` into
+any writer whose call is its dictionary's: one generic or `dyn` code
+names, a writer of bytes of the crate's or a library's
+(`Std::UserIoWrite`), and a `File` or a `&mut [u8]` (`IoOp::Dictionary`).
+`writes_arguments_piecewise`, `arguments_use`, `written_params` and
+framing read that answer as they read it for `fmt::Write`, so a value's
+own `Display` is framed and writes its pieces too, with no second rule.
+
+- A writer's dictionary's `writeFmt` is `$ioWriteFmt(writeAll)`, over its
+  `writeAll` entry: its own `write_all`, or std's, `$ioWriteAll(write)`.
+  `$ioWriteFmt` writes the function into `$writerSink(w, piece, piece)`,
+  each piece, a `write_str`'s or a `write_char`'s, one `writeAll` of
+  `$utf8Bytes(piece)`, as the `Adapter` writes a `char` by `write_str`.
+- A write's `io::Error` is thrown, as `$ioWriteAll` throws it, so nothing
+  after it is written and the `write!`'s `Err` is that error. A value whose
+  `fmt` fails where no write did is std's panic, "a formatting trait
+  implementation returned an error when the underlying stream did not",
+  raised at std's own line (`$stdSites.printFailed`).
+- The runtime's io dictionaries take the function too: `$stdoutWriter`,
+  `$stderrWriter`, `$vecWriter`, `$sliceWriter` and `$fileWriter` are
+  `$ioWriteFmt` over their `write_all`, and `$dynWriter` and `$mutWriter`
+  pass it on. A concrete `write!` into a `Vec<u8>` or a standard stream
+  keeps its text form (`$writeText`, `$print`) for now, which a failing or
+  printing `Display` can tell apart: #2657.
+- A writer's own `write_fmt` is called with the function, as before.
+- Library ABI 51: an older library's io dictionaries took the text.
+
+Concrete io writes are its dictionary's call, `logWrite.writeFmt({ value:
+log }, () => { const f = $sink(); .. })`, not `$writerSink` inline as a
+`fmt::Write` of the crate's is: the dictionary already holds the writer's
+`write_all`, and one form serves the concrete, generic and `dyn` calls.
+
+Not covered: a `Box<dyn Write>`'s own method calls stay refused, as its
+`write_all` already was. Found beside it, #2656: a `&mut [u8]` given to
+generic code as `B = &mut [u8]` and a `&mut [u8]` written past its room;
+#2657, the concrete `Vec<u8>` and standard stream above.
+
+Corpus `write_into_an_io_writer_a_piece_at_a_time` (a logging writer, an
+own `write_all`, a failing `write`, an own `write_fmt`, a framed
+`Display`, a relayed `Arguments`, a failing `Display`, and std's writers
+given to generic code); crate pair
+`library_io_writer_written_a_piece_at_a_time`; seven mutations.

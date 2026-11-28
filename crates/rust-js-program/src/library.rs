@@ -143,7 +143,11 @@ pub use dependencies::Dependencies;
 /// (#2403, ADR 1196 amended): an older library's keys were of
 /// `crate_id`, which Cargo's `-C metadata` makes of where a path
 /// dependency is.
-pub const VERSION: u32 = 50;
+/// 51: an `io::Write` dictionary's `writeFmt` takes the function of a
+/// `write!`'s `Arguments` and writes each piece by its `writeAll`, as
+/// std's `write_fmt` does (#2652, ADR 1135 amended): an older library's
+/// took the text whole.
+pub const VERSION: u32 = 51;
 
 /// What begins the name a library's JS exports its private state by, for
 /// its consumers' compiles of its functions, `$$LIMIT` of `LIMIT` (#2017,

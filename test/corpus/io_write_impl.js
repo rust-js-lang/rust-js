@@ -13,6 +13,7 @@ import {
   $ioWriteAll,
   $ioWriteFmt,
   $main,
+  $sink,
   $traitImpl,
   $unwrapOk,
 } from "@rust-js/std";
@@ -22,13 +23,14 @@ const $bufWrite = new Map();
 export function bufWrite(CAP) {
   return $traitImpl($bufWrite, [CAP], () => {
     const write = (buf, data) => bufWrite_write(buf.value, data, CAP);
+    const writeAll = $ioWriteAll(write);
     return {
       write,
       flush(buf) {
         return bufWrite_flush(buf.value, CAP);
       },
-      writeAll: $ioWriteAll(write),
-      writeFmt: $ioWriteFmt(write),
+      writeAll,
+      writeFmt: $ioWriteFmt(writeAll),
       $drop(buf) {
         console.log(`dropped ${buf.bytes.length}`);
       },
@@ -48,7 +50,13 @@ function bufWrite_write(buf, data, CAP) {
 function bufWrite_flush(buf, CAP) {}
 
 function render(out, n, WWrite) {
-  WWrite.writeFmt(out, `n=${n};`);
+  WWrite.writeFmt(out, () => {
+    const f = $sink();
+    f.write("n=");
+    f.write(String(n));
+    f.write(";");
+    return f.done();
+  });
   return WWrite.writeAll(out, [111, 107]);
 }
 
@@ -77,7 +85,11 @@ function main() {
     throw error;
   }
   try {
-    BufWrite.writeFmt({ value: b }, "1");
+    BufWrite.writeFmt({ value: b }, () => {
+      const f = $sink();
+      f.write("1");
+      return f.done();
+    });
   } catch (error) {
     $cleanup(() => {
       console.log(`dropped ${b.bytes.length}`);

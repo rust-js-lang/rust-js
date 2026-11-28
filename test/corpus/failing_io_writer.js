@@ -16,12 +16,13 @@ import {
 } from "@rust-js/std";
 
 const $fullWrite_write = (full, bytes) => fullWrite_write(full.value, bytes);
+const $fullWrite_writeAll = $ioWriteAll($fullWrite_write);
 
 export const fullWrite = {
   write: $fullWrite_write,
   flush: (full) => fullWrite_flush(full.value),
-  writeAll: $ioWriteAll($fullWrite_write),
-  writeFmt: $ioWriteFmt($fullWrite_write),
+  writeAll: $fullWrite_writeAll,
+  writeFmt: $ioWriteFmt($fullWrite_writeAll),
 };
 function fullWrite_write(full, bytes) {
   if (bytes.length > full[0]) {

@@ -326,7 +326,7 @@ function $fileWrite(w, bytes) {
 const $fileWriter = {
   write: $fileWrite,
   writeAll: (w, bytes) => $ioWriteAll($fileWrite)(w, bytes),
-  writeFmt: (w, text) => $ioWriteFmt($fileWrite)(w, text),
+  writeFmt: (w, args) => $ioWriteFmt($ioWriteAll($fileWrite))(w, args),
   flush: () => {},
 };
 

@@ -16,6 +16,7 @@ import {
   $fileOpen,
   $fileReader,
   $fileWriter,
+  $fmtWritten,
   $fsRead,
   $fsReadToString,
   $fsRemoveFile,
@@ -28,6 +29,7 @@ import {
   $openOptions,
   $pathJoin,
   $pathParent,
+  $sink,
   $slice,
   $splitWhitespace,
   $unwrap,
@@ -43,7 +45,16 @@ import {
 function save(out, lines, WWrite) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    WWrite.writeFmt(out, `${line}\n`);
+    WWrite.writeFmt(out, () => {
+      const f = $sink();
+      try {
+        f.write(line);
+        f.write("\n");
+      } catch (error) {
+        throw $fmtWritten(error, f.done());
+      }
+      return f.done();
+    });
   }
   WWrite.flush(out);
 }
@@ -103,7 +114,15 @@ function run() {
     const file = result$1._0;
     $fileWriter.writeAll({ value: file }, [97, 108, 112, 104, 97, 32, 98, 101, 116, 97, 10]);
     save($cellOf(file), ["gamma", "delta"], $fileWriter);
-    $fileWriter.writeFmt({ value: file }, "1-2");
+    $fileWriter.writeFmt({ value: file }, () => {
+      const f = $sink();
+      try {
+        f.write("1-2");
+      } catch (error) {
+        throw $fmtWritten(error, f.done());
+      }
+      return f.done();
+    });
     const result = $fileReader.streamPosition({ value: file });
     if (result.TAG !== "Err") {
       console.log(`${result._0}`);

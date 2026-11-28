@@ -174,9 +174,25 @@ impl<'a, 'tcx> Recognition<'a, 'tcx> {
     /// dictionary's `writeFmt` takes, recognised or not (#1891). Not
     /// `fmt::write`, std's own `write_fmt`, which writes through the
     /// writer's `write_str` whatever its own `write_fmt` (#1697).
+    ///
+    /// And `io::Write`'s `write_fmt` into any writer whose call is its
+    /// dictionary's (#2652): generic or `dyn` code's, a writer of bytes of
+    /// the crate's or a library's (`Std::UserIoWrite`), and a `File`'s or a
+    /// `&mut [u8]`'s (`IoOp::Dictionary`). std's writes each piece by the
+    /// writer's `write_all`, its own where it has one, which every io
+    /// dictionary's `writeFmt` does given the function (`$ioWriteFmt`).
     pub fn writes_through_a_dictionary(&self, def_id: DefId, generic_args: ty::GenericArgsRef<'tcx>) -> bool {
-        super::is_write_fmt(self.tcx, def_id)
-            && (generic_args.types().next()).is_some_and(|writer| super::known_by_a_dictionary(writer.peel_refs()))
+        let by_dictionary =
+            || (generic_args.types().next()).is_some_and(|writer| super::known_by_a_dictionary(writer.peel_refs()));
+        if super::is_write_fmt(self.tcx, def_id) {
+            return by_dictionary();
+        }
+        io_write_default(self.tcx, def_id) == Some(false)
+            && (by_dictionary()
+                || matches!(
+                    self.classify(def_id, generic_args),
+                    Some(Std::UserIoWrite | Std::Io(IoOp::Dictionary))
+                ))
     }
 
     /// `&mut Formatter<'_>`.

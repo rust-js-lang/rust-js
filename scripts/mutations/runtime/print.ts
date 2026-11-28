@@ -116,6 +116,22 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^io_unit_result.rs$"],
   },
   {
+    name: "io-write-fmt-text-whole",
+    breaks: "std's `write_fmt` of an `io::Write` writes the text whole, one `write_all`, where std writes it a piece at a time (#2652)",
+    file: "crates/rust-js-program/src/runtime/print.js",
+    find: "      $writingInto($writerSink(w, piece, piece), args);\n",
+    replace: "      writeAll(w, $utf8Bytes(args()));\n",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_an_io_writer_a_piece_at_a_time.rs$"],
+  },
+  {
+    name: "io-write-fmt-value-error-given",
+    breaks: "a value whose `fmt` fails in a `write!` into an `io::Write` gives the `fmt::Error` as the write's error, where std's `write_fmt` panics (#2652)",
+    file: "crates/rust-js-program/src/runtime/print.js",
+    find: "      if (!(error instanceof $FmtError)) throw error;\n      throw $panic(",
+    replace: "      throw error;\n      throw $panic(",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_an_io_writer_a_piece_at_a_time.rs$"],
+  },
+  {
     name: "vec-writer-spread-arguments",
     breaks: "a `Vec<u8>`'s `write_all` as a `dyn Write` spreads its bytes into one `push`, more than a JS call takes: `RangeError` (ADR 0919)",
     file: "crates/rust-js-program/src/runtime/print.js",

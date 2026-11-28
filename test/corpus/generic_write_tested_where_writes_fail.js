@@ -62,11 +62,13 @@ function rendered(out, n, WWrite) {
 const $refusingWriteWrite_write = (refusing, bytes) =>
   refusingWriteWrite_write(refusing.value, bytes);
 
+const $refusingWriteWrite_writeAll = $ioWriteAll($refusingWriteWrite_write);
+
 export const refusingWriteWrite = {
   write: $refusingWriteWrite_write,
   flush: (refusing) => refusingWriteWrite_flush(refusing.value),
-  writeAll: $ioWriteAll($refusingWriteWrite_write),
-  writeFmt: $ioWriteFmt($refusingWriteWrite_write),
+  writeAll: $refusingWriteWrite_writeAll,
+  writeFmt: $ioWriteFmt($refusingWriteWrite_writeAll),
 };
 function refusingWriteWrite_write(refusing, bytes) {
   if (refusing[0] === 0) {

@@ -15,6 +15,7 @@ import {
   $main,
   $print,
   $printBytes,
+  $sink,
   $some,
   $someValue,
   $stderrWriter,
@@ -28,13 +29,25 @@ import {
 } from "@rust-js/std";
 
 function render(out, n, WWrite) {
-  WWrite.writeFmt(out, `n = ${n}\n`);
+  WWrite.writeFmt(out, () => {
+    const f = $sink();
+    f.write("n = ");
+    f.write(String(n));
+    f.write("\n");
+    return f.done();
+  });
   WWrite.writeAll(out, [98, 121, 116, 101, 115, 10]);
   return WWrite.flush(out);
 }
 
 function shout(out, text) {
-  out.impl.writeFmt(out, `${$toUppercase(text)}!`);
+  const value = $toUppercase(text);
+  out.impl.writeFmt(out, () => {
+    const f = $sink();
+    f.write(value);
+    f.write("!");
+    return f.done();
+  });
   out.impl.writeAll(out, [10]);
   $someValue($unwrap($some(undefined), "test/corpus/io_writers.rs:16:31", "a write never fails"));
 }

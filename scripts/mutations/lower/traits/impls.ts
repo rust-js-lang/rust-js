@@ -335,11 +335,19 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^io_write_impl.rs$"],
   },
   {
+    name: "io-write-fmt-past-its-own-write-all",
+    breaks: "std's `write_fmt` of a writer of the crate's writes each piece by its `write`, never its own `write_all`, which std's calls (#2652)",
+    file: "crates/rust-js-lower/src/traits/impls.rs",
+    find: '                    false => ("$ioWriteFmt", "writeAll"),\n',
+    replace: '                    false => ("$ioWriteFmt", "write"),\n',
+    tests: ["test/corpus.test.ts", "-t", "^write_into_an_io_writer_a_piece_at_a_time.rs$"],
+  },
+  {
     name: "io-write-all-as-fmt",
     breaks: "a writer of the crate's `write_all` takes its bytes as text",
     file: "crates/rust-js-lower/src/traits/impls.rs",
-    find: '                    true => "$ioWriteAll",\n',
-    replace: '                    true => "$ioWriteFmt",\n',
+    find: '                    true => ("$ioWriteAll", "write"),\n',
+    replace: '                    true => ("$ioWriteFmt", "write"),\n',
     tests: ["test/corpus.test.ts", "-t", "^io_write_impl.rs$"],
   },
   {

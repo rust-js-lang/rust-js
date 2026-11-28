@@ -12,6 +12,7 @@ import {
   $ioErrorDebug,
   $main,
   $mutWriter,
+  $sink,
   $unwrapOk,
   $vecWriter,
 } from "@rust-js/std";
@@ -21,7 +22,11 @@ function greet(out, WWrite) {
   WWrite.writeAll(self, [104, 105, 32]);
   out = self.value;
   const self$1 = { value: out };
-  WWrite.writeFmt(self$1, "7");
+  WWrite.writeFmt(self$1, () => {
+    const f = $sink();
+    f.write("7");
+    return f.done();
+  });
   out = self$1.value;
   const self$2 = { value: out };
   const result = WWrite.flush(self$2);

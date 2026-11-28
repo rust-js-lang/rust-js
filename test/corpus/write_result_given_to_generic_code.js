@@ -40,11 +40,13 @@ import {
   $writingInto,
 } from "@rust-js/std";
 
+const $failsWrite_writeAll = $ioWriteAll(failsWrite_write);
+
 export const failsWrite = {
   write: failsWrite_write,
   flush: failsWrite_flush,
-  writeAll: $ioWriteAll(failsWrite_write),
-  writeFmt: $ioWriteFmt(failsWrite_write),
+  writeAll: $failsWrite_writeAll,
+  writeFmt: $ioWriteFmt($failsWrite_writeAll),
 };
 function failsWrite_write(fails, _) {
   return { TAG: "Err", _0: new $IoError("Other", { value: "refused", impl: $stringError() }) };
@@ -142,7 +144,15 @@ function tail(fail) {
             fails = value;
           },
         },
-        "x\n",
+        () => {
+          const f = $sink();
+          try {
+            f.write("x\n");
+          } catch (error) {
+            throw $fmtWritten(error, f.done());
+          }
+          return f.done();
+        },
       ),
     );
   } else {
@@ -166,7 +176,15 @@ function tried(fail) {
               fails = value;
             },
           },
-          "x\n",
+          () => {
+            const f = $sink();
+            try {
+              f.write("x\n");
+            } catch (error) {
+              throw $fmtWritten(error, f.done());
+            }
+            return f.done();
+          },
         ),
       );
     } else {
@@ -220,7 +238,15 @@ function heldBack(fail) {
             fails = value;
           },
         },
-        "x\n",
+        () => {
+          const f = $sink();
+          try {
+            f.write("x\n");
+          } catch (error) {
+            throw $fmtWritten(error, f.done());
+          }
+          return f.done();
+        },
       ),
     );
   } else {
@@ -263,7 +289,15 @@ function main() {
               fails = value;
             },
           },
-          "x\n",
+          () => {
+            const f = $sink();
+            try {
+              f.write("x\n");
+            } catch (error) {
+              throw $fmtWritten(error, f.done());
+            }
+            return f.done();
+          },
         ),
       ),
     ),
@@ -333,7 +367,15 @@ function main() {
                   tmp$1 = value;
                 },
               },
-              "y\n",
+              () => {
+                const f = $sink();
+                try {
+                  f.write("y\n");
+                } catch (error) {
+                  throw $fmtWritten(error, f.done());
+                }
+                return f.done();
+              },
             );
             return;
           }
@@ -358,7 +400,15 @@ function main() {
                 tmp = value;
               },
             },
-            "z\n",
+            () => {
+              const f = $sink();
+              try {
+                f.write("z\n");
+              } catch (error) {
+                throw $fmtWritten(error, f.done());
+              }
+              return f.done();
+            },
           );
         }),
       2,
@@ -383,7 +433,15 @@ function main() {
               tmp$1 = value;
             },
           },
-          "b\n",
+          () => {
+            const f = $sink();
+            try {
+              f.write("b\n");
+            } catch (error) {
+              throw $fmtWritten(error, f.done());
+            }
+            return f.done();
+          },
         ),
       ),
       checkerCheck,
@@ -416,7 +474,15 @@ function main() {
                 tmp$2 = value;
               },
             },
-            "y\n",
+            () => {
+              const f = $sink();
+              try {
+                f.write("y\n");
+              } catch (error) {
+                throw $fmtWritten(error, f.done());
+              }
+              return f.done();
+            },
           ),
         ),
       ),
@@ -437,7 +503,15 @@ function main() {
               tmp$3 = value;
             },
           },
-          "z\n",
+          () => {
+            const f = $sink();
+            try {
+              f.write("z\n");
+            } catch (error) {
+              throw $fmtWritten(error, f.done());
+            }
+            return f.done();
+          },
         ),
       ),
     ),

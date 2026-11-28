@@ -6,7 +6,7 @@
     "abi": 1
   },
   "library": {
-    "version": 50,
+    "version": 51,
     "name": "rust_js_std",
     "crate_id": "ca591bd2b3d92476",
     "crate_identity": "rust_js_std#2d3346d9a004b1be",

@@ -11,10 +11,12 @@ import {
   $IoError,
   $cellOf,
   $collectResults,
+  $fmtWritten,
   $ioResultDebug,
   $ioWriteAll,
   $ioWriteFmt,
   $main,
+  $sink,
   $stringError,
   $vecWriter,
   $writeCheck,
@@ -24,11 +26,13 @@ import {
   $writeTry,
 } from "@rust-js/std";
 
+const $failsWrite_writeAll = $ioWriteAll(failsWrite_write);
+
 export const failsWrite = {
   write: failsWrite_write,
   flush: failsWrite_flush,
-  writeAll: $ioWriteAll(failsWrite_write),
-  writeFmt: $ioWriteFmt(failsWrite_write),
+  writeAll: $failsWrite_writeAll,
+  writeFmt: $ioWriteFmt($failsWrite_writeAll),
 };
 function failsWrite_write(fails, _) {
   return { TAG: "Err", _0: new $IoError("Other", { value: "refused", impl: $stringError() }) };
@@ -44,7 +48,16 @@ function lines(out, words, Write) {
           .values()
           .map((w) =>
             $writeTry(() => {
-              Write.writeFmt(out, `${w}\n`);
+              Write.writeFmt(out, () => {
+                const f = $sink();
+                try {
+                  f.write(w);
+                  f.write("\n");
+                } catch (error) {
+                  throw $fmtWritten(error, f.done());
+                }
+                return f.done();
+              });
             }),
           )
           .map((r) => $writeTagged(r)),
@@ -56,7 +69,16 @@ function lines(out, words, Write) {
 
 function each(out, words, Write) {
   return words.forEach((w) => {
-    Write.writeFmt(out, `${w}\n`);
+    Write.writeFmt(out, () => {
+      const f = $sink();
+      try {
+        f.write(w);
+        f.write("\n");
+      } catch (error) {
+        throw $fmtWritten(error, f.done());
+      }
+      return f.done();
+    });
   });
 }
 
@@ -92,7 +114,15 @@ function main() {
               tmp$2 = value;
             },
           },
-          "f\n",
+          () => {
+            const f = $sink();
+            try {
+              f.write("f\n");
+            } catch (error) {
+              throw $fmtWritten(error, f.done());
+            }
+            return f.done();
+          },
         ),
       ),
     ]
@@ -129,7 +159,15 @@ function main() {
             tmp$3 = value;
           },
         },
-        "h\n",
+        () => {
+          const f = $sink();
+          try {
+            f.write("h\n");
+          } catch (error) {
+            throw $fmtWritten(error, f.done());
+          }
+          return f.done();
+        },
       ),
     ),
   ];
@@ -150,7 +188,16 @@ function main() {
             tmp = value;
           },
         },
-        `${w}\n`,
+        () => {
+          const f = $sink();
+          try {
+            f.write(w);
+            f.write("\n");
+          } catch (error) {
+            throw $fmtWritten(error, f.done());
+          }
+          return f.done();
+        },
       );
     }),
   );
@@ -169,7 +216,16 @@ function main() {
             tmp = value;
           },
         },
-        `${w}\n`,
+        () => {
+          const f = $sink();
+          try {
+            f.write(w);
+            f.write("\n");
+          } catch (error) {
+            throw $fmtWritten(error, f.done());
+          }
+          return f.done();
+        },
       );
     }),
   )) {
@@ -193,7 +249,16 @@ function main() {
           tmp = value;
         },
       },
-      `${w}\n`,
+      () => {
+        const f = $sink();
+        try {
+          f.write(w);
+          f.write("\n");
+        } catch (error) {
+          throw $fmtWritten(error, f.done());
+        }
+        return f.done();
+      },
     );
   };
   console.log(

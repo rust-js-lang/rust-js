@@ -32,7 +32,7 @@ function $mutWriter(writer) {
   return {
     writeStr: (w, s) => writer.writeStr(w.value, s),
     writeChar: (w, c) => writer.writeChar(w.value, c),
-    writeFmt: (w, text) => writer.writeFmt(w.value, text),
+    writeFmt: (w, args) => writer.writeFmt(w.value, args),
     write: (w, bytes) => writer.write(w.value, bytes),
     writeAll: (w, bytes) => writer.writeAll(w.value, bytes),
     flush: (w) => writer.flush(w.value),

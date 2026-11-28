@@ -11,12 +11,14 @@ import {
   $at,
   $debugStr,
   $debugUtf8Error,
+  $fmtWritten,
   $fromUtf8,
   $ioErrorDebug,
   $lines,
   $live,
   $main,
   $parseInt,
+  $sink,
   $slice,
   $sliceReader,
   $sliceSplitOffMut,
@@ -150,7 +152,15 @@ export function main() {
         cursor = value;
       },
     },
-    "-42-",
+    () => {
+      const f = $sink();
+      try {
+        f.write("-42-");
+      } catch (error) {
+        throw $fmtWritten(error, f.done());
+      }
+      return f.done();
+    },
   );
   const left = cursor.length;
   const written = $unwrapOk(
