@@ -693,6 +693,23 @@ The ledger of every speed-up tried, with its numbers, its status (active, droppe
   it chooses, each name and file, in a second, and runs none; a flag the
   runner doesn't know is refused (#923). A run's last line names the
   mutations not caught, so a `tail` of it is enough.
+- **A change's mutations in shards, in other checkouts** (#2638, ADR 1093,
+  amended): give each checkout the change on the same base (`git
+  format-patch <base>..HEAD`, then `git am` onto `<base>`: the tree is the
+  same, though the commits aren't), and run a shard in each, `bun
+  scripts/mutations.ts --changed=<base> --base=<base> --shard=<i>/<n>
+  --limit=<s>`, each saying the tree it judges as it starts. Move each
+  shard's `target/mutants/judged.json` to the pushing checkout by any
+  means, and `bun scripts/judged.ts merge <file>..` adds what each judged
+  on this checkout's tree to its record. It refuses, merging none, a record
+  of another tree, naming both, one that isn't a record of this version,
+  and one naming a mutation no list of the tree has. A shard's survivors,
+  and any it didn't judge, stay off the record, so the push judges them
+  itself. `bun run push` then judges only what no shard judged, and its
+  first round carries the merged record past a rebase onto a `main` that
+  moved meanwhile, as a later round's is carried (`carryJudged`). CI's
+  shards can't add to it: a run there of a change not yet pushed needs a
+  ref of its own (#2655).
 - **A gate or script that takes a lock releases it on any exit**, a
   signal included (`trap`). A stopped gate once left its mutations lock
   behind, and the next run waited on it overnight.
@@ -975,9 +992,11 @@ checked:
   the tree, scripts/judged.ts; any not on record are judged there, as of a
   skipped check, #2485; past a rebase of the same patches, those judged on
   the round's tree whose file, list and tests the incoming commits leave
-  alone carried onto the rebased one, `carryJudged`, CI judging them all
-  again; asked of scripts/judged.ts in a process of its own, so push loads
-  no mutation list), and pushes. It first
+  alone carried onto the rebased one, `carryJudged`, and so in the first
+  round what was judged of the commit the push started at, a record judged
+  in other checkouts merged in first, `bun scripts/judged.ts merge`, #2638;
+  CI judging them all again; asked of scripts/judged.ts in a process of
+  its own, so push loads no mutation list), and pushes. It first
   fetches CI's test map of the nearest commit of `main` where it's nearer
   than the machine's. Where `main` moved while it checked, it rebases again
   and runs a sanity pass (`check:fast --sanity=<the commit checked>`): the

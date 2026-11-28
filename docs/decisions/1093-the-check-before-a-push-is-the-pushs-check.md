@@ -288,3 +288,84 @@ judged mutation's file, list and tests alone carries it onto the rebased
 tree" and "push loads no mutation list itself". Mutations
 `judged-carried-past-its-test`, `-its-list`, `-its-file`, `-a-case`,
 `-rust` and `push-lists-loaded-itself`.
+
+## Amendment: a record judged in other checkouts is merged by its tree (2026-11-29, #2638)
+
+A change's mutations could be judged only in the checkout that pushes
+it. `scripts/mutations.ts --shard=<i>/<n>` already splits a run, but no
+command added a shard's record to another checkout's. #2403's
+`--changed=origin/main` run took 103 min in one checkout: 4,465 mutants,
+4,458 caught. In six shards at once it would have been about 20.
+
+- **The command** is judged.ts's, the record's owner: `bun
+  scripts/judged.ts merge <file>..`. mutations.ts has no flag for it, so
+  there's one way. It adds what each record judged on this checkout's tree
+  as it is (`treeOf`) to this checkout's record, through `recordJudged`, the
+  one writer, under the same 16-tree cap.
+- **What it trusts.** The tree is a digest of every tracked file:
+  the mutation lists, the runner, the tests, the compiler's source, its
+  toolchain and the lockfile. A record of the same tree is therefore of
+  the same catalog and runner, and nothing beyond the tree hash is needed. A
+  merge takes only the record's entry of this tree, and refuses, merging
+  none of the files it was given:
+  - a record with no entry of this tree, naming this tree and its trees;
+  - a file that isn't a record of this version (`judgedVersion`), read
+    strictly, never as empty;
+  - one naming a mutation no list of this tree has, which a record of the
+    same tree can't.
+  There's no signature and no new key. Whoever can write the file can
+  already write this checkout's record. CI's check judges the pushed
+  commit's whole set again, the backstop this ADR's carry accepted.
+- **The record, version 2.** Each tree's entry holds:
+  - `caught`;
+  - `latent`, grouped by the base each survived at too;
+  - `by`, the runs that judged them: `<machine>` or `<machine> <i>/<n>`,
+    the machine its sessions name (`whoRuns`).
+  A latent verdict counts only at its own base
+  (`judgedOn(tree, file, base)`). Before, the record kept the latent with
+  the caught, with no base, so a shard given a wrong `--base` would have
+  made a survivor at the change's base pass. A carry past a rebase takes
+  only the caught, since the rebase moved the base. A file of the old form
+  is read as none, so each of its trees' mutations is judged once more.
+  What a run records is `verdictsOf` its rows: each caught, and of a run
+  given `--base`, each latent apart, never a survivor.
+- **Survivors.** A shard's survivors, and its inconclusive and unrun
+  mutations, are kept off the record as they always were. A merge copies
+  only the tree's entry, so they stay unjudged, and the push judges them
+  itself, refusing any that still survives. Shards dealt otherwise in
+  different checkouts are safe too: a mutation no shard judged is judged
+  by the push, and one two judged is a union.
+- **The first round carries too.** Push carried a round's judging past a
+  rebase, but its first round had no round. A record of the commit it
+  started at, merged or judged here, was of the tree before its first
+  rebase. Past a `main` that moved meanwhile, every mutation was judged
+  again. Now that commit, over where it left `main`, is the first round's
+  carry (`judgingFrom`), held to the same `roundRefused` and `touchedBy`
+  as any round's.
+
+CI's mutation shards don't add to a record. Judging a change there before
+it's pushed needs a ref holding it, a branch or a tag, which working on
+`main` rules out. A run there of `main` judges a tree no pending push has.
+Whether a pre-push ref is allowed is Tu's decision, in #2655.
+
+What holds it: test/judged.test.ts:
+- "two shards' records merged give the push one unsharded run's verdict, each run that judged named";
+- "a record of another tree, a malformed or another version's, or one naming an unknown mutation is refused";
+- "a shard's survivors stay unjudged past a merge, which adds only what its record judged on this tree";
+- "a run records its caught and, of its base, its latent apart, never a survivor";
+- "a merge is idempotent and order-free";
+- "a latent verdict is had at the base it was judged at alone, merged or carried";
+- "a merge of several records is all or nothing";
+- "`bun scripts/judged.ts merge` refuses a record of another tree than the checkout's".
+
+And test/push.test.ts's "a push carries the judging of the commit it
+started at past its first rebase".
+
+Mutations:
+- `judged-merge-of-any-tree`, `-takes-every-tree`, `-unknown-names-kept`,
+  `-malformed-read-empty`, `-replaces` and `-partial`;
+- `judged-version-unchecked` and `judged-by-dropped`;
+- `judged-latent-joined-as-caught`, `-of-any-base`, `-carried` and
+  `-recorded-caught`;
+- `judged-survivor-recorded`;
+- `push-start-judging-uncarried`.

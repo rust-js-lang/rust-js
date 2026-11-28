@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, stdGenerated } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, stdGenerated } from "../scripts/push";
 import { mergedChanges } from "../scripts/merge-changes";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
 import { underLoad } from "../scripts/timing";
@@ -878,4 +878,21 @@ test("a rebase that brought commits is compiled before its tests, where both sid
   expect(gateRebase(mainWas, mainIs, git, typecheck, dir)).toEqual({ ran: ["typecheck"] });
   // Nothing brought, nothing run.
   expect(gateRebase(mainIs, mainIs, git, typecheck, dir)).toEqual({ ran: [] });
+});
+
+// A push's first round carries what was judged of the commit it started
+// at, over where that left `main`, past its rebase as a later round's is
+// carried (`carryJudged`, #2638): a record judged before the push, merged
+// from another checkout's shards or a run here, was of the tree before the
+// rebase, and every mutation was judged again past a `main` that moved
+// meanwhile. A later round carries its own round's.
+test("a push carries the judging of the commit it started at past its first rebase", () => {
+  const began = { checked: "start", base: "left-main-at" };
+  expect(judgingFrom("", "", began)).toEqual(began);
+  expect(judgingFrom("checked", "its-base", began)).toEqual({ checked: "checked", base: "its-base" });
+  const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
+  const from = source.indexOf("const judgedFrom = judgingFrom(checked, checkedBase, began);");
+  expect(source.indexOf("const began = { checked: loadedAt, base: git(\"merge-base\", \"HEAD\", \"origin/main\").out.trim() };")).toBeGreaterThan(0);
+  expect(from).toBeGreaterThan(0);
+  expect(source.indexOf('askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs])')).toBeGreaterThan(from);
 });

@@ -40,7 +40,7 @@ import { latentSurvivors, type Results } from "./latent-survivors";
 import { binaryHash, builtBinary, freshShare, unapplied, verdictKind } from "./mutant-builds";
 import { resultsFile, verdictOf, type Result as CrateResult, type Verdict } from "./crate-corpus";
 import { devTimes, ownsTimes } from "./devTimes";
-import { recordJudged, treeOf } from "./judged";
+import { judgedBy, recordJudged, treeOf, verdictsOf } from "./judged";
 import { floorBytes } from "../test/bounded";
 import { freeBytes } from "../tooling/bounded.js";
 import { refuseUnmatched } from "../test/case-lists";
@@ -2439,6 +2439,9 @@ async function main() {
   // The tree it judges, as the run begins: what it judged is recorded as of
   // it where it's the same as the run ends (scripts/judged.ts, #2485).
   const judging = treeOf(root);
+  // Said first, so a shard run in another checkout is seen to judge the
+  // tree its record is to merge onto (`mergeJudged`, #2638).
+  console.error(`mutations: judging tree ${judging}`);
   const sourceWorkspaces = join(work, "sources");
   rmSync(sourceWorkspaces, {recursive: true, force: true});
   process.on("exit", () => {
@@ -2976,9 +2979,12 @@ async function main() {
   // Each caught, or latent, recorded as judged on the tree it judged, which
   // `bun run push` asks of the tree it pushes; not where the tree changed
   // while it ran, as of neither (scripts/judged.ts, #2485).
-  const judged = rows.filter(([mutation]) => !missed.some(([m]) => m === mutation)).map(([mutation]) => mutation.name);
-  if (judged.length > 0 && treeOf(root) === judging) recordJudged(judging, judged, judgedFile);
-  else if (judged.length > 0) console.log("the tree changed while the run judged it: what it judged isn't recorded as judged on it (scripts/judged.ts)");
+  // Each latent by the base it survived at too, a verdict of that base
+  // alone, and the run named, its shard's (`verdictsOf`, `judgedBy`, #2638).
+  const verdicts = verdictsOf(rows.map(([mutation, result]) => [mutation.name, result]), latent, base);
+  const judged = verdicts.caught.length + verdicts.latent.length > 0;
+  if (judged && treeOf(root) === judging) recordJudged(judging, { ...verdicts, by: [judgedBy(process.env, sharded)] }, judgedFile);
+  else if (judged) console.log("the tree changed while the run judged it: what it judged isn't recorded as judged on it (scripts/judged.ts)");
   // Said last, where a `tail` of the run sees it: the rows above may be
   // more than it shows (#923).
   console.log(`${rows.filter(([, r]) => r === "caught").length} of ${rows.length} mutations caught${latent.length > 0 ? `, ${latent.length} latent` : ""}${inconclusiveSaid(rows.map(([, r]) => r))}${missed.length > 0 ? `; not: ${missed.map(([m]) => m.name).join(", ")}` : ""}`);

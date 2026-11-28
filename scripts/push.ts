@@ -499,6 +499,10 @@ async function main() {
     let reactBase: string | undefined;
     // The commit this script and what it imports were loaded from.
     const loadedAt = git("rev-parse", "HEAD").out.trim();
+    // And where it left `main`: what was judged of it before the push, a
+    // run here or shards' records merged (`mergeJudged`), is carried past
+    // the first rebase as a round's is (`judgingFrom`, #2638).
+    const began = { checked: loadedAt, base: git("merge-base", "HEAD", "origin/main").out.trim() };
     // The round push before it passed, where it ran again from the rebased
     // tree, carried on from once it's this branch's own (#2286).
     let given = givenRound(process.env);
@@ -559,16 +563,18 @@ async function main() {
         lines(git("log", "--format=", "--name-only", `${mainIs}..HEAD`).out),
       );
       if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes:\n${stray.join("\n")}`);
-      // A rebase past a round that checked the same patches: the round's
-      // judged mutations whose own file, list and tests the commits it
-      // brought leave alone carried onto the rebased tree, as the round is
-      // (`carryJudged`), so the round past it judges again only what they
-      // could change, not the change's whole set. CI judges the pushed
-      // commit's whole set again: a carry wrong turns it red, never lands
-      // a change unjudged (ADR 1093, amended).
-      if (checked !== "" && checkedBase !== "" && checkedBase !== mainIs && roundRefused({ checked, base: checkedBase }, mainIs, git) === undefined) {
-        const { carried, of } = askJudged(["carry", checked, checkedBase, mainIs]) as { carried: string[]; of: number };
-        if (of > 0) console.log(`push: the round's judged mutations carried past the rebase: ${carried.length} of ${of}, the rest touched by what it brought`);
+      // A rebase past a round that checked the same patches, or of the
+      // commit the push started at: the round's judged mutations, or
+      // those judged of it before the push, whose own file, list and tests
+      // the commits it brought leave alone carried onto the rebased tree,
+      // as the round is (`carryJudged`), so the round past it judges again
+      // only what they could change, not the change's whole set. CI judges
+      // the pushed commit's whole set again: a carry wrong turns it red,
+      // never lands a change unjudged (ADR 1093, amended).
+      const judgedFrom = judgingFrom(checked, checkedBase, began);
+      if (judgedFrom.checked !== "" && judgedFrom.base !== "" && judgedFrom.base !== mainIs && roundRefused(judgedFrom, mainIs, git) === undefined) {
+        const { carried, of } = askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs]) as { carried: string[]; of: number };
+        if (of > 0) console.log(`push: the ${judgedFrom === began ? "judged mutations of the commit it started at" : "round's judged mutations"} carried past the rebase: ${carried.length} of ${of}, the rest touched by what it brought`);
       }
       // CI's map of the nearest commit of `main` it recorded, where it's
       // nearer than the machine's (scripts/testMap.ts's `fetchMap`), fetched
@@ -681,6 +687,7 @@ async function main() {
       // pushed, and none of a push's ran (#2485).
       const unjudged = askJudged(["unjudged", base]) as Unjudged;
       if (unjudged.wasm.length > 0) console.log(`push: CI's wasm job judges the change's mutations that read rust-js.wasm: ${unjudged.wasm.join(", ")}`);
+      if (unjudged.by.length > 0) console.log(`push: the change's mutations on record for the tree it pushes were judged by ${unjudged.by.join(", ")}`);
       if (unjudged.names.length > 0) {
         console.log(`push: the change's mutations not judged on the tree it pushes, judged: ${unjudged.names.join(", ")}`);
         run("judged", ["bun", "scripts/mutations.ts", `--base=${base}`, ...unjudged.names]);
@@ -880,8 +887,16 @@ export function gateRebase(
 }
 
 /** The change's mutations not judged on its tree, as scripts/judged.ts's
- * `unjudgedSince` says them. */
-type Unjudged = { tree: string; names: string[]; wasm: string[] };
+ * `unjudgedSince` says them, and the runs that judged the rest. */
+type Unjudged = { tree: string; by: string[]; names: string[]; wasm: string[] };
+
+/** Whose judging a round past a rebase carries (`carryJudged`): the round
+ * before's, the commit it checked over its base, where there's one; else
+ * the commit the push `began` at over where it left `main`, judged
+ * before the push, by a run here or shards' records merged (#2638). */
+export function judgingFrom(checked: string, checkedBase: string, began: { checked: string; base: string }): { checked: string; base: string } {
+  return checked !== "" && checkedBase !== "" ? { checked, base: checkedBase } : began;
+}
 
 /** What scripts/judged.ts says of the mutations, `args` its command, asked
  * in a process of its own: push loads no mutation list itself, so a

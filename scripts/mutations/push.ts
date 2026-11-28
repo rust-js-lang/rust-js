@@ -387,6 +387,14 @@ export const mutations: Mutation[] = [
     tests: ["test/judged.test.ts", "-t", "push loads no mutation list itself"],
   },
   {
+    name: "push-start-judging-uncarried",
+    breaks: "a push's first round carries nothing past its rebase, so what was judged of the commit it started at, shards' records merged or a run here, is judged again whole past a `main` that moved meanwhile (#2638)",
+    file: "scripts/push.ts",
+    find: "  return checked !== \"\" && checkedBase !== \"\" ? { checked, base: checkedBase } : began;\n",
+    replace: "  return checked !== \"\" && checkedBase !== \"\" ? { checked, base: checkedBase } : { checked: \"\", base: \"\" };\n",
+    tests: ["test/push.test.ts", "-t", "a push carries the judging of the commit it started at"],
+  },
+  {
     name: "push-check-passing-skips-the-regen",
     breaks: "a check that passes before the React regen ends passes the push, though the port differs at its pin (#2615's race made a mismatch a pass)",
     file: "scripts/push.ts",
