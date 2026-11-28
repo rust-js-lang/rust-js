@@ -6,7 +6,10 @@
 //             one each side's change merges mechanically: a blessed baseline,
 //             a ratchet, an ADR's two amendments, a line set (`remakeable`),
 //             and std/'s generated files, taken as main's and written again
-//             by `bun run std` once the round has built (`remadeStd`, #2259)
+//             by `bun run std` once the round has built (`remadeStd`, #2259);
+//             then, before any build or test, a push of nothing of its own,
+//             or whose diff against main holds a file no pushed commit
+//             changes, refused (#2615)
 //   fast      in seconds, what would otherwise refuse it minutes later:
 //             push-guard's `undone`, which git's hook runs as it pushes, at
 //             the end; and the mutation catalog's test file whole
@@ -15,7 +18,8 @@
 //             (`fastAgain`, #2258)
 //   build     the compiler
 //   std       std/ made again (`bun run std`), refused where it differs from
-//             what's committed
+//             what's committed; then the React regen started beside the
+//             rest of the round (`react`, below)
 //   mutants   each mutation of a file the change touches, or of a list it
 //             touches, type-checked (`mutations.ts --typecheck`): a
 //             `replace` written against what the change changed, which
@@ -41,21 +45,22 @@
 //   react     the React port at its pin (`react-in-rust.ts regen`), of a
 //             change to what compiles it (`touchesPort`), refused on any
 //             difference: a change the port takes moves the pin in this push.
-//             It runs beside the round's check, started before it, its
-//             output in target/push-react.log: the phase is what's left of
-//             it once the check ends. It runs the round's own link of the
-//             compiler built (`portRegen`), which no build in the check
-//             takes from under it (#2317)
+//             It runs beside the round's mutants, selector and check,
+//             started once std/ is checked, its output in
+//             target/push-react.log: the phase is what's left of it once
+//             the check ends. Its refusal comes as it ends: a check not
+//             yet started isn't, and one running is stopped (`checkBeside`,
+//             #2615); a check that passes first waits for it. It runs the
+//             round's own link of the compiler built (`portRegen`), which
+//             no build in the check takes from under it (#2317)
 //   judged    each mutation CI's check judges of the change (`changedSince`)
 //             judged on the tree it pushes, caught or latent at its base:
 //             check:fast's job judges them and records them by the tree
 //             (scripts/judged.ts); any not on record are judged here, and
 //             one still not refuses the push, naming it (#2485)
-//   files     `git diff origin/main` holds only the pushed commits' files
-//   files     the diff against origin/main its commits' alone; and the
-//             tree as the round checked it: a file written since the round
-//             settled, though put back, or one made since, is what the
-//             check saw and the push wouldn't carry, refused (#2415)
+//   files     the tree as the round checked it: a file written since the
+//             round settled, though put back, or one made since, is what
+//             the check saw and the push wouldn't carry, refused (#2415)
 //   push      `git push origin HEAD:main`, once `origin/main` is where the
 //             check saw it: where it moved meanwhile, the branch is rebased and
 //             its sanity pass run again, so no commit lands that no pass saw
@@ -518,6 +523,18 @@ async function main() {
         const again = spawnSync(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], { stdio: "inherit", env: againEnv(process.env, round, took, remade) });
         process.exit(again.status ?? 1);
       }
+      // What refuses the push at its end, whatever its check says, refused
+      // here, before minutes of building and checking (#2615): something of
+      // its own to push, where none, its commits lost, said it had landed
+      // as `origin/main` was; and of the commit it's rebased onto, `mainIs`,
+      // not `origin/main` as a fetch while it's checked moves it, the diff
+      // its pushed commits' files alone (#1976's, 2026-11-16).
+      if (lines(git("rev-list", `${mainIs}..HEAD`).out).length === 0) throw new Refused("nothing to push: HEAD is origin/main, the branch's commits aren't on it");
+      const stray = onlyPushedFiles(
+        lines(git("diff", "--name-only", mainIs).out),
+        lines(git("log", "--format=", "--name-only", `${mainIs}..HEAD`).out),
+      );
+      if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes:\n${stray.join("\n")}`);
       // A rebase past a round that checked the same patches: the round's
       // judged mutations whose own file, list and tests the commits it
       // brought leave alone carried onto the rebased tree, as the round is
@@ -561,20 +578,12 @@ async function main() {
         // (scripts/std-fresh.ts), which names the fix where it differs.
         run("std", ["bun", "scripts/std-fresh.ts"]);
         phase("std");
-        if (mutantsAgain(since)) run("mutants", ["bun", "scripts/mutations.ts", `--typecheck=${base}`]);
-        else console.log("push: the mutants as the round before: the rebase's commits touch no Rust source, mutation list or toolchain");
-        phase("mutants");
-        // The selection of what the change can affect, by the test map's
-        // diff to this tree: first, and again, of the new tree, past a
-        // rebase that brought commits (`sanity`), conflicted or not. None
-        // of a change that isn't code goes straight on.
+        // The React gate, beside the rest of the round, started once std/
+        // is as it's pushed, as all it needs is the round's build: neither
+        // reads what the other writes. Beside `check:fast --all` the regen
+        // took 56 s and the check 262 s for 260 alone: 297 s one after the
+        // other, 262 s at once. Its refusal stops the check (`checkBeside`).
         const changed = lines(git("diff", "--name-only", "origin/main").out);
-        const name = checked === "" ? "check" : "sanity";
-        // The React gate, beside the check: neither reads what the other
-        // writes, and the regen, 35 s a round on the Mac mini after a rebase
-        // that moved the compiler, ran after it. Beside `check:fast --all`
-        // it took 56 s and the check 262 s for 260 alone: 297 s one after
-        // the other, 262 s at once.
         const incoming = reactBase === undefined ? undefined : lines(git("diff", "--name-only", reactBase, base).out);
         const gate = reactGate(changed, incoming);
         if (gate === "reused") console.log("push: the React port as the round before: the rebase's commits touch none of what compiles it");
@@ -582,6 +591,14 @@ async function main() {
           const { cmd, env } = portRegen(process.cwd());
           regen = beside(cmd, reactLog, env);
         }
+        if (mutantsAgain(since)) run("mutants", ["bun", "scripts/mutations.ts", `--typecheck=${base}`]);
+        else console.log("push: the mutants as the round before: the rebase's commits touch no Rust source, mutation list or toolchain");
+        phase("mutants");
+        // The selection of what the change can affect, by the test map's
+        // diff to this tree: first, and again, of the new tree, past a
+        // rebase that brought commits (`sanity`), conflicted or not. None
+        // of a change that isn't code goes straight on.
+        const name = checked === "" ? "check" : "sanity";
         const code = changed.some((file) => /\.(rs|ts|tsx|js|jsx|mjs|cjs)$/.test(file));
         // The map fetched beside the round, above.
         await fetching!.done;
@@ -604,7 +621,14 @@ async function main() {
           console.log(`push: the check skipped, as asked: ${skipCheck}; CI's check of the push runs every test`);
         } else {
           rmSync(selectionFile, { force: true });
-          run(name, ["bun", "run", "check:fast", ...asked]);
+          const cmd = ["bun", "run", "check:fast", ...asked];
+          const ended = await checkBeside(() => beside(cmd, undefined), regen);
+          if (ended.regen !== undefined) regen = undefined;
+          if (ended.check === "unstarted") console.log("push: the React port refused the push before its check started");
+          if (ended.check === "stopped") console.log("push: the React port refused the push: its check stopped");
+          const refused = checkedRefusal(ended, `${name} failed: ${cmd.join(" ")}`);
+          if (refused !== undefined) throw new Refused(refused);
+          if (ended.regen === 0) reactBase = base;
           selection = existsSync(selectionFile) ? shadowSaid(JSON.parse(readFileSync(selectionFile, "utf8"))) : said;
         }
         // A map not fetched says why on the push's line (b355dc824's said
@@ -640,16 +664,6 @@ async function main() {
         if (left.length > 0) throw new Refused(judgedRefusal(left));
       }
       phase("judged");
-      // Of the commit it was rebased onto and checked over, `base`, not
-      // `origin/main` as it is now: a fetch while it was checked, a test's or
-      // another worktree's, moved it, and its new commits' files were said
-      // to be the branch's, refusing a push the next step would have
-      // rebased (#1976's, 2026-11-16).
-      const stray = onlyPushedFiles(
-        lines(git("diff", "--name-only", base).out),
-        lines(git("log", "--format=", "--name-only", `${base}..HEAD`).out),
-      );
-      if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes:\n${stray.join("\n")}`);
       // The tree as the round checked it: a change meanwhile, put back or not,
       // was built and tested, and isn't pushed (#2415).
       const touched =
@@ -658,9 +672,6 @@ async function main() {
         throw new Refused(`the tree changed while it was checked; nothing pushed. Leave the checkout alone during a push, then push again:\n${touched.join("\n")}`);
       }
       phase("files");
-      // Something of its own to push: none, its commits lost, is refused,
-      // where a push of `origin/main` as it was said it had landed.
-      if (lines(git("rev-list", `${base}..HEAD`).out).length === 0) throw new Refused("nothing to push: HEAD is origin/main, the branch's commits aren't on it");
       git("fetch", "-q", "origin");
       if (git("rev-parse", "origin/main").out.trim() !== base) {
         console.log("push: main moved while this was checked; rebasing and checking again");
@@ -703,7 +714,8 @@ export function portRegen(root: string): { cmd: string[]; env: Record<string, st
   return { cmd: ["bun", "scripts/react-in-rust.ts", "regen"], env: { RUST_JS_COMPILER: ownCompiler(root, "push") } };
 }
 
-/** A command run beside another, what it prints written to `log`: its
+/** A command run beside another, what it prints written to `log`, or
+ * shown as it comes where none's given, the round's check's: its
  * exit code once it ends, a way to stop it, and its process group's id;
  * `env`, what its environment adds to this one's. It runs in a group of its
  * own, which `stop` ends whole: killing only the direct child left what
@@ -714,11 +726,11 @@ export type Beside = { done: Promise<number>; stop: () => void; group: number };
 /** Where the round's map fetch, beside it, writes what it did (#2385). */
 const mapFetchLog = "target/push-map-fetch.log";
 
-export function beside(cmd: string[], log: string, env: Record<string, string> = {}): Beside {
+export function beside(cmd: string[], log: string | undefined, env: Record<string, string> = {}): Beside {
   mkdirSync("target", { recursive: true });
-  const out = openSync(log, "w");
+  const out = log === undefined ? "inherit" : openSync(log, "w");
   const child = spawn(cmd[0]!, cmd.slice(1), { stdio: ["ignore", out, out], detached: true, env: { ...process.env, ...env } });
-  closeSync(out);
+  if (typeof out === "number") closeSync(out);
   const group = child.pid!;
   let ended = false;
   const stop = () => {
@@ -746,6 +758,54 @@ export function beside(cmd: string[], log: string, env: Record<string, string> =
     child.on("close", (code) => resolve(code ?? 1));
   });
   return { done, stop, group };
+}
+
+/** How a round's check ended beside its React regen (`checkBeside`): the
+ * check's exit code, or that the regen's failure stopped it or kept it
+ * from starting; and the regen's exit code, where it was waited for. */
+export type Checked = { check: number | "stopped" | "unstarted"; regen?: number };
+
+/** The round's check, started by `start`, beside its React regen, `regen`,
+ * where one runs (#2615): a regen that has failed already, the port
+ * differing at its pin or not compiling, keeps the check from starting;
+ * one that fails as the check runs stops it at once, as nothing the check
+ * finds lets the push land, where it was said only once the check had
+ * ended, an hour on for `check:fast --all` (#2403's push). A check that
+ * passes first waits for the regen, whatever it says: a passing check
+ * never passes a port that differs. One that fails first ends the round,
+ * the regen stopped. */
+export async function checkBeside(start: () => Beside, regen: Beside | undefined, settles = 250): Promise<Checked> {
+  if (regen !== undefined) {
+    // What it said already: its exit, where it came while push waited on
+    // a command of its own, handled first, in `settles` ms at most (one turn
+    // of the event loop isn't enough for a child's close to be heard).
+    const already = await Promise.race([regen.done, Bun.sleep(settles).then(() => undefined)]);
+    if (already !== undefined && already !== 0) return { check: "unstarted", regen: already };
+  }
+  const check = start();
+  if (regen === undefined) return { check: await check.done };
+  const first = await Promise.race([check.done.then((code) => ({ of: "check" as const, code })), regen.done.then((code) => ({ of: "regen" as const, code }))]);
+  if (first.of === "regen" && first.code !== 0) {
+    check.stop();
+    await check.done;
+    return { check: "stopped", regen: first.code };
+  }
+  if (first.of === "regen") return { check: await check.done, regen: 0 };
+  if (first.code !== 0) {
+    regen.stop();
+    return { check: first.code };
+  }
+  return { check: 0, regen: await regen.done };
+}
+
+/** Why a round is refused, of how its check and its React regen ended
+ * (`checkBeside`): the port's refusal first, whatever the check said, as a
+ * passing check passes no port that differs; then the check's own,
+ * `failed`; or nothing. */
+export function checkedRefusal(ended: Checked, failed: string): string | undefined {
+  if (ended.regen !== undefined && ended.regen !== 0) return portRefusal(ended.regen, reactLog);
+  if (ended.check !== 0) return failed;
+  return undefined;
 }
 
 /** A command of a phase, its output shown; refused where it fails. */

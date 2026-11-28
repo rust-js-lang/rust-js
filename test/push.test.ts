@@ -6,8 +6,10 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, stdGenerated } from "../scripts/push";
+import { changedWhileChecked, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, stdGenerated } from "../scripts/push";
 import { mergedChanges } from "../scripts/merge-changes";
+import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
+import { underLoad } from "../scripts/timing";
 import { fixture, root } from "./support";
 
 // A rebase's conflict in a blessed baseline alone is resolved by making it
@@ -213,6 +215,129 @@ test("what runs beside a round's check, stopped, leaves nothing it started runni
   await it.done;
   for (let i = 0; i < 250 && running().length > 0; i++) await Bun.sleep(20);
   expect(running()).toEqual([]);
+});
+
+// A round's check, stopped as push stops what runs beside it, its group
+// sent SIGTERM where the React regen refuses the push first (#2615), leaves
+// none of its jobs running: each job is a group of its own, `detached`,
+// which the group's signal doesn't reach, and each is `guarded`
+// (test/child.ts), ended once check:fast is gone. Killing only a direct
+// child left the regen's node, cargo and rust-js running for hours (#2317).
+test("a check stopped as push stops it leaves none of its jobs running", async () => {
+  const dir = fixture("push-check-stopped");
+  const pool = join(dir, "pool.ts");
+  // Of this run alone, by its pid: a mutation run tests its control and its
+  // mutants at once.
+  const sleeper = `sleep ${219 + (process.pid % 100_000) / 1e6}`;
+  writeFileSync(
+    pool,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const job = (name: string, cmd: string[]) => ({ name, cmd, env: {}, timeout: 600, weight: 1, memory: 0 });
+await run([job("a job and what it starts", ["sh", "-c", "${sleeper} & ${sleeper}"]), job("another", ["sh", "-c", "${sleeper}"])], "unused", 4, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(join(dir, "times"))}, ${JSON.stringify(join(dir, "leases"))});
+`,
+  );
+  // Each sleep, not the shells whose line names it.
+  const running = () => spawnSync("pgrep", ["-f", `^${sleeper}$`]).stdout.toString().split("\n").filter(Boolean);
+  try {
+    const check = beside(["bun", pool], join(dir, "check.log"), { RUST_JS_LEASED: "" });
+    for (let i = 0; i < 500 && running().length < 3; i++) await Bun.sleep(20);
+    expect(running().length).toBe(3);
+    check.stop();
+    await check.done;
+    for (let i = 0; i < 250 && running().length > 0; i++) await Bun.sleep(20);
+    expect(running()).toEqual([]);
+  } finally {
+    spawnSync("pkill", ["-f", sleeper]);
+  }
+}, underLoad(60_000));
+
+// The React gate's refusal comes as its regen ends, not once the round's
+// check has (#2615): #2403's regen differed from the pin in under a minute,
+// and its push would have said so after `check:fast --all`, over an hour.
+// A regen failed already keeps the check from starting; one failing as
+// the check runs stops it, its group and all it started.
+test("a round's React regen that fails stops its check, or keeps it from starting", async () => {
+  const dir = fixture("push-check-beside");
+  const log = (name: string) => join(dir, `${name}.log`);
+  const sleeper = `sleep ${20 + (process.pid % 100_000) / 1e6}`;
+  const check = () => beside(["sh", "-c", `${sleeper} & ${sleeper}`], log("check"));
+  const running = () => spawnSync("pgrep", ["-f", `^${sleeper}$`]).stdout.toString().split("\n").filter(Boolean);
+  try {
+    const began = Date.now();
+    const stopped = await checkBeside(check, beside(["sh", "-c", "sleep 0.3; exit 1"], log("regen")));
+    expect(stopped).toEqual({ check: "stopped", regen: 1 });
+    expect(Date.now() - began).toBeLessThan(10_000);
+    for (let i = 0; i < 250 && running().length > 0; i++) await Bun.sleep(20);
+    expect(running()).toEqual([]);
+    // Ended before the check would start, heard or not yet, as where it
+    // ended while push waited on a command of its own: the check isn't
+    // started.
+    let started = false;
+    const heard = beside(["sh", "-c", "exit 1"], log("heard"));
+    await heard.done;
+    expect(await checkBeside(() => ((started = true), check()), heard)).toEqual({ check: "unstarted", regen: 1 });
+    const failed = beside(["sh", "-c", `exit ${PORT_DOES_NOT_COMPILE}`], log("failed"));
+    spawnSync("sleep", ["0.5"]);
+    expect(await checkBeside(() => ((started = true), check()), failed)).toEqual({ check: "unstarted", regen: PORT_DOES_NOT_COMPILE });
+    expect(started).toBe(false);
+    expect(checkedRefusal({ check: "unstarted", regen: PORT_DOES_NOT_COMPILE }, "check failed")).toContain("the React port doesn't compile at its pin");
+    expect(checkedRefusal({ check: "stopped", regen: 1 }, "check failed")).toContain("the React port differs at its pin");
+  } finally {
+    spawnSync("pkill", ["-f", `^${sleeper}$`]);
+  }
+}, underLoad(60_000));
+
+// And never the other way: a check that passes first waits for the regen,
+// whose difference refuses the push as it did after the check; a check
+// that fails first refuses it, the regen stopped; a regen that passes
+// leaves the check its own verdict.
+test("a round's check that passes first waits for its React regen, whose difference refuses the push", async () => {
+  const dir = fixture("push-check-waits");
+  const log = (name: string) => join(dir, `${name}.log`);
+  const passed = await checkBeside(() => beside(["true"], log("check")), beside(["sh", "-c", "sleep 1; exit 1"], log("regen")));
+  expect(passed).toEqual({ check: 0, regen: 1 });
+  expect(checkedRefusal(passed, "check failed: bun run check:fast")).toBe(
+    "the React port differs at its pin (target/react-in-rust.diff; its run's output in target/push-react.log): regenerate the port and move ports/react-in-rust.pin in this push",
+  );
+  const regen = beside(["sleep", "30"], log("regen-stopped"));
+  const failing = await checkBeside(() => beside(["false"], log("failing")), regen);
+  expect(failing).toEqual({ check: 1 });
+  expect(await regen.done).not.toBe(0);
+  expect(checkedRefusal(failing, "check failed: bun run check:fast")).toBe("check failed: bun run check:fast");
+  const both = await checkBeside(() => beside(["sh", "-c", "sleep 0.5"], log("slow")), beside(["true"], log("quick")));
+  expect(both).toEqual({ check: 0, regen: 0 });
+  expect(checkedRefusal(both, "check failed")).toBeUndefined();
+  expect(await checkBeside(() => beside(["false"], log("alone")), undefined)).toEqual({ check: 1 });
+}, underLoad(60_000));
+
+// A round's order: what refuses a push whatever its check says, and is
+// cheap, first. Nothing of its own to push, and a diff against main of a
+// file no pushed commit changes, before the build; the React regen started
+// once std/ is checked, before the mutants, the selector and the check
+// (#2615). What needs the check stays after it: the mutations it judges,
+// and the tree as it saw it.
+test("a round refuses what it can cheaply first, and starts its React regen before its mutants and check", () => {
+  const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
+  const main = source.slice(source.indexOf("async function main"));
+  const at = (text: string) => {
+    expect(main.split(text).length, text).toBe(2);
+    return main.indexOf(text);
+  };
+  const build = at('run("build", ["cargo", "build", "--quiet"]);');
+  expect(at('throw new Refused("nothing to push: HEAD is origin/main')).toBeLessThan(build);
+  expect(at("const stray = onlyPushedFiles(")).toBeLessThan(build);
+  expect(at("if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes")).toBeLessThan(build);
+  expect(at("staleModules(")).toBeLessThan(at("const stray = onlyPushedFiles("));
+  const regen = at("regen = beside(cmd, reactLog, env);");
+  expect(regen).toBeGreaterThan(at('run("std", ["bun", "scripts/std-fresh.ts"]);'));
+  expect(regen).toBeLessThan(at('run("mutants", '));
+  expect(regen).toBeLessThan(at('sh(["bun", "scripts/select.ts", "--push", ...asked], true)'));
+  expect(regen).toBeLessThan(at("await checkBeside(() => beside(cmd, undefined), regen);"));
+  const pushed = at('git("push", "-q", "origin", "HEAD:main")');
+  expect(at("const unjudged = askJudged([\"unjudged\", base]) as Unjudged;")).toBeGreaterThan(at("await checkBeside("));
+  expect(at("changedWhileChecked(settled,")).toBeGreaterThan(at("await checkBeside("));
+  expect(at("changedWhileChecked(settled,")).toBeLessThan(pushed);
 });
 
 // The React regen beside a round's check runs the round's own link of the

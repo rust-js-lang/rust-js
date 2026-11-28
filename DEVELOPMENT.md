@@ -977,8 +977,7 @@ checked:
   the round's tree whose file, list and tests the incoming commits leave
   alone carried onto the rebased one, `carryJudged`, CI judging them all
   again; asked of scripts/judged.ts in a process of its own, so push loads
-  no mutation list), refuses where `git diff
-  origin/main` holds a file no pushed commit changes, and pushes. It first
+  no mutation list), and pushes. It first
   fetches CI's test map of the nearest commit of `main` where it's nearer
   than the machine's. Where `main` moved while it checked, it rebases again
   and runs a sanity pass (`check:fast --sanity=<the commit checked>`): the
@@ -1044,6 +1043,17 @@ checked:
   machine's cores as it began and as it ended, `load 2.00/1.90/2.09, other
   runs 1/0`: one that shared them took twice its time, a corpus overlapped
   1,190 s where quiet it took 658 s.
+- **A push's round refuses what's cheap and decisive first** (#2615): past
+  the rebase and its gate, a push of nothing of its own, and one whose diff
+  against `main` holds a file no pushed commit changes, before any build;
+  the React port's regen (of a change to what compiles it) starts once
+  `std/` is checked, beside the mutants' type-check, the selector and the
+  check, and its refusal comes as it ends: a check not started isn't, one
+  running is stopped, its jobs with it, and a check that passes first
+  waits for it (`checkBeside`). What needs the check stays after it: the
+  mutations it judges, and the tree as it saw it. A pin that differs was
+  refused only after the whole check, 443 to 1,832 s into the push; now
+  80 s, the check stopped a minute in.
 - **`--skip-check=<why>` is allowed only (a) where the selector is known to
   over-select: a change to `scripts/select.ts`, the test map or CI config it
   can't judge; or (b) with Tu's or the lead's say-so for that push.** The

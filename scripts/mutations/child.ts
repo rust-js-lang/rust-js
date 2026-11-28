@@ -58,4 +58,12 @@ export const mutations: Mutation[] = [
     replace: "(signal === null || crashSignals.has(signal)) && !stopped && !started",
     tests: ["test/timing.test.ts", "-t", "Bun crashed before its first test"],
   },
+  {
+    name: "check-jobs-unguarded",
+    breaks: "a check:fast job runs unwatched, so a check push stops, its React regen refusing first, leaves its jobs running, as the regen's node, cargo and rust-js ran for hours past a push (#2317, #2615)",
+    file: "test/child.ts",
+    find: '  return ["/bin/sh", "-c", watch, String(process.pid), ...cmd];\n',
+    replace: "  return cmd;\n",
+    tests: ["test/push.test.ts", "-t", "a check stopped as push stops it leaves none of its jobs running"],
+  },
 ];

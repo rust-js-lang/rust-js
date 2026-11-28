@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-11-28 (#2615): test/push.test.ts gains "a check stopped as push stops it leaves none of its jobs running", "a round's React regen that fails stops its check, or keeps it from starting", "a round's check that passes first waits for its React regen, whose difference refuses the push" and "a round refuses what it can cheaply first, and starts its React regen before its mutants and check"; test/select.test.ts' push test holds the stray-files check to the commit the round is rebased onto; nine mutations, one retargeted.
+
 Changed on 2026-11-28 (#2618): test/parts.test.ts gains "parts.ts runs a list's cases in parts, each once, and nothing else" and "parts.ts refuses a part of the environment's own, and runs a list at most a part a case"; test/metamorphic.test.ts gains "a list of more than one case in one process is refused, naming parts.ts; a part of one, or of several, runs"; five mutations.
 
 Changed on 2026-11-28 (#2618's split): test/ci.test.ts' four tests of scripts/parts.ts, near the file cap, are test/parts.test.ts, unchanged; their two mutations retargeted.
