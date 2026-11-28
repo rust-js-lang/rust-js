@@ -14,6 +14,11 @@ for (const [name, source, message, crate] of [
   // one, for a consumer that may ask its address, is refused where it's
   // made, never an address made up (#1474).
   ["a raw pointer to a &mut lent from std's storage, asking no address", "pub fn once_ptr<T>(c: &mut std::cell::OnceCell<T>) -> *mut T { match c.get_mut() { Some(x) => x as *mut T, None => std::ptr::null_mut() } }", "a raw pointer to what a `&mut` refers to, which JS holds in a box of a copy"],
+  // What a guard `Ref::map` or `RefMut::map` gave lends of a number, JS
+  // holds apart from its cell, no place: a pointer to it made in the body
+  // that maps it, in a crate that asks an address, is refused (#2650).
+  ["a raw pointer to what a Ref::map guard lends", "use std::cell::{Ref, RefCell};\n#[repr(C)] pub struct P { a: u8, b: u32 }\npub fn f(c: &RefCell<P>) -> usize { let m = Ref::map(c.borrow(), |p| &p.b); &*m as *const u32 as usize }", "a raw pointer to what a guard `Ref::map` or `RefMut::map` gave lends, in a crate that asks an address, which JS holds apart from its cell, a place on no record (#2650)"],
+  ["a raw pointer to what a RefMut::map guard lends", "use std::cell::{RefCell, RefMut};\n#[repr(C)] pub struct P { a: u8, b: u32 }\npub fn f(c: &RefCell<P>) -> usize { let mut m = RefMut::map(c.borrow_mut(), |p| &mut p.b); &mut *m as *mut u32 as usize }", "a raw pointer to what a guard `Ref::map` or `RefMut::map` gave lends, in a crate that asks an address, which JS holds apart from its cell, a place on no record (#2650)"],
   // A pointer made of what `Option::as_mut()` lends, a cell made at each
   // call: two pointers to one place would differ, so it's refused (#1497,
   // #1502).

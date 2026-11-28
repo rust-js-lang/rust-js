@@ -395,4 +395,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_quiet_cell_field_lends.rs$"],
   },
+  {
+    name: "mapped-guard-unmarked",
+    breaks: "a guard `Ref::map` gave of a number isn't marked as one, so the address of what it lends, reached through a parameter, is the guard's own allocation, `68` where wasm32 gives `8` (#2650)",
+    file: "crates/rust-js-program/src/runtime/borrow.js",
+    find: "  if (form !== \"object\") $mappedGuards.add(guard);\n",
+    replace: "",
+    tests: ["test/runtime-pointers.test.ts", "-t", "the address of what a mapped guard lends is refused"],
+  },
 ];

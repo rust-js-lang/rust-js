@@ -433,6 +433,7 @@ pub const MODELS: &[Entry] = &[
     entry("mapExtractIf", Model(Unproven(Why::Collections), &[]), ""),
     entry("mapFrom", Model(Unproven(Why::Collections), &[]), ""),
     entry("mapGetDisjointMut", Model(Unproven(Why::Collections), &[Row(StdRow::MapGetDisjointMut)]), "its row read by the lowering's std_types/map.rs"),
+    entry("mappedGuards", Glue, ""),
     entry("max", Model(Unproven(Why::Consumers), &[]), ""),
     entry("maxBy", Model(Unproven(Why::Consumers), &[]), ""),
     entry("maxByKey", Model(Unproven(Why::Consumers), &[]), ""),

@@ -960,6 +960,22 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                         ));
                     }
                 }
+                // Of what a guard `Ref::map` or `RefMut::map` gave lends,
+                // a number's, in a crate that asks an address: JS holds it
+                // apart from its cell, no place's (#2650).
+                if let [PlaceElem::Deref] = place.projection.as_slice()
+                    && self.krate.stored_places.asks()
+                    && (!self.is_object(pointee) || self.mut_ref_form(pointee).is_cell())
+                    && self.lent_by_a_mapped_guard(state.body, place.local)
+                {
+                    return Err(refuse(
+                        tcx,
+                        span,
+                        Refused::Memory(
+                            "a raw pointer to what a guard `Ref::map` or `RefMut::map` gave lends, in a crate that asks an address, which JS holds apart from its cell, a place on no record (#2650)",
+                        ),
+                    ));
+                }
                 // Of an object a reference or a box read from a slot or a
                 // field refers to, `&*refs[0]`, `&*boxes[0]`: the object's,
                 // not a handle on that slot, which its JS, the object, reads

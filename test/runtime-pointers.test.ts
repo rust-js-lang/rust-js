@@ -284,3 +284,26 @@ console.log(said(() => $addr($ptrTo({ a: 1 }), 4)));
     "rust-js does not support the address of a `&mut` std lends from inside its storage, a handle on no place it records (#1513)\nnumber\nnumber\n",
   );
 });
+
+// What a guard `Ref::map` gave lends of a number, a copy JS holds apart
+// from its cell, or `RefMut::map`'s box on its place: a pointer that reaches
+// it where the compiler doesn't see it was mapped, through a parameter, has
+// its address refused as it runs, never the guard's own allocation's
+// (#2650).
+test("the address of what a mapped guard lends is refused", () => {
+  const module = join(fixture("runtime-mapped-guard"), "runtime.js");
+  writeFileSync(module, run([compiler, "--runtime-module"]));
+  const script = `
+const { $addr, $borrow, $borrowMut, $guardMap, $ptr } = await import(${JSON.stringify(module)});
+const p = { a: 1, b: 2 };
+const said = (made) => { try { return String($addr(made(), 4)); } catch (e) { return e.message.includes("#2650") ? "refused" : e.message; } };
+const shared = $guardMap($borrow(p, undefined, true), () => p.b, "value");
+const written = { get value() { return p.b; }, set value(v) { p.b = v; } };
+console.log(said(() => $ptr(shared, "value", 0)), shared.value);
+const q = { a: 3, b: 4 };
+const mapped = $guardMap($borrowMut(q, undefined, true), () => ({ get value() { return q.b; }, set value(v) { q.b = v; } }), "box");
+mapped.value = 5;
+console.log(said(() => $ptr(mapped, "value", 0)), q.b, written.value);
+`;
+  expect(run([node ?? "node", "--input-type=module", "--eval", script])).toBe("refused 2\nrefused 5 2\n");
+});

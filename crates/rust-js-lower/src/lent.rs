@@ -23,6 +23,9 @@ use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use rustc_span::Span;
 use rustc_span::def_id::DefId;
 
+/// A call's arguments, as MIR gives them.
+type CallArgs<'tcx> = [rustc_span::Spanned<rustc_middle::mir::Operand<'tcx>>];
+
 /// Each `{ value }` container std lends what it holds from, and the path of
 /// its fields, by std's names, to it: `RefCell<T>`'s `value.value`, past
 /// its borrow flag; a `Mutex`'s and an `RwLock`'s `data.value`, past their
@@ -371,28 +374,83 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// the object it holds; or elsewhere, an `Rc`'s or an `Arc`'s `deref`'s.
     /// Its JS reads the receiver's place, where a pointer to what it refers
     /// to isn't (#1114, #2630).
-    pub fn lent_from_a_holder(
+    pub fn lent_from_a_holder(&self, body: &rustc_middle::mir::Body<'tcx>, local: rustc_middle::mir::Local) -> bool {
+        self.lent_by_a_call(body, local, &|callee, _| {
+            self.lent_from_receiver(callee).is_some_and(|(receiver, _)| {
+                // A guard is held as its cell.
+                let holder = self.guarded_cell(receiver).unwrap_or(receiver);
+                matches!(self.object_within(holder), Within::At(1..))
+                    || self.is_rc(receiver) && self.counted_rc(receiver).is_none()
+            })
+        })
+    }
+
+    /// Whether `local` of `body` is a reference a guard `Ref::map` or
+    /// `RefMut::map` gave in `body` lends, `&*m` of `let m = Ref::map(..)`,
+    /// or a reborrow or copy of one: what JS holds apart from its cell, a
+    /// number's copy or a box on its place, so a pointer to it is no place's
+    /// (#2650).
+    pub fn lent_by_a_mapped_guard(
+        &self,
+        body: &rustc_middle::mir::Body<'tcx>,
+        local: rustc_middle::mir::Local,
+    ) -> bool {
+        use crate::body_queries::{Borrowed, Write, the_write};
+        use rustc_middle::mir::{Operand, Rvalue};
+        // The guard a map's call made, borrowed since for its `deref`.
+        let mapped = |guard: rustc_middle::mir::Local| {
+            body.basic_blocks.iter().any(|block| {
+                let rustc_middle::mir::TerminatorKind::Call { func, destination, .. } = &block.terminator().kind else {
+                    return false;
+                };
+                *destination == guard.into()
+                    && crate::fn_def(func.ty(&body.local_decls, self.tcx)).is_some_and(|(def_id, args)| {
+                        matches!(
+                            self.recognition().classify(def_id, args),
+                            Some(crate::recognition::Std::GuardMap { .. })
+                        )
+                    })
+            })
+        };
+        self.lent_by_a_call(body, local, &|callee, args| {
+            if !(self.lent_from_receiver(callee)).is_some_and(|(receiver, _)| self.guarded_cell(receiver).is_some()) {
+                return false;
+            }
+            if let Some(Operand::Copy(given) | Operand::Move(given)) = args.first().map(|arg| &arg.node)
+                && let Some(given) = given.as_local()
+                && let Some(Write::Statement(Rvalue::Ref(_, _, guard))) = the_write(body, given, Borrowed::Mutably)
+                && let Some(guard) = guard.as_local()
+            {
+                return mapped(guard);
+            }
+            false
+        })
+    }
+
+    /// Whether `local` of `body` is what a call `lent` says of made, or a
+    /// reborrow, `&*r`, or a copy, `r`, written once, of what it made.
+    fn lent_by_a_call(
         &self,
         body: &rustc_middle::mir::Body<'tcx>,
         mut local: rustc_middle::mir::Local,
+        lent: &dyn Fn((DefId, ty::GenericArgsRef<'tcx>), &CallArgs<'tcx>) -> bool,
     ) -> bool {
         use crate::body_queries::{Borrowed, Write, the_write};
         use rustc_middle::mir::{Operand, PlaceElem, Rvalue};
         let lent_here = |local| {
             body.basic_blocks.iter().any(|block| {
-                let rustc_middle::mir::TerminatorKind::Call { func, destination, .. } = &block.terminator().kind else {
+                let rustc_middle::mir::TerminatorKind::Call {
+                    func,
+                    args,
+                    destination,
+                    ..
+                } = &block.terminator().kind
+                else {
                     return false;
                 };
                 destination.local == local
                     && destination.projection.is_empty()
-                    && crate::fn_def(func.ty(&body.local_decls, self.tcx))
-                        .and_then(|callee| self.lent_from_receiver(callee))
-                        .is_some_and(|(receiver, _)| {
-                            // A guard is held as its cell.
-                            let holder = self.guarded_cell(receiver).unwrap_or(receiver);
-                            matches!(self.object_within(holder), Within::At(1..))
-                                || self.is_rc(receiver) && self.counted_rc(receiver).is_none()
-                        })
+                    && crate::fn_def(func.ty(&body.local_decls, self.tcx)).is_some_and(|callee| lent(callee, args))
             })
         };
         // Each step back a reborrow, `&*r`, or a copy, `r`, written once.

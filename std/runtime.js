@@ -9948,6 +9948,11 @@ export function $offsetIn(pointer, range) {
   if (pointer.of === undefined && Object.getOwnPropertyDescriptor(pointer, "value")?.get !== undefined) {
     throw $unsupported("rust-js does not support the address of a `&mut` std lends from inside its storage, a handle on no place it records (#1513)");
   }
+  // A handle on a mapped guard's own `value`, `Ref::map`'s of a number,
+  // which isn't where what it lends is (#2650).
+  if (pointer.at === "value" && $mappedGuards.has(pointer.of)) {
+    throw $unsupported("rust-js does not support the address of what a guard `Ref::map` or `RefMut::map` gave lends, which JS holds apart from its cell (#2650)");
+  }
   // And a handle on such a handle's own `value`, or on a `&mut dyn`'s pair's,
   // `{ impl, get value() { return s.n; } }`: no place either (#1519).
   if (
@@ -12362,6 +12367,11 @@ export function $unborrow(cell) {
 // apart, refused as they're made.
 export const $guardTickets = new WeakMap();
 
+// Each guard `$guardMap` gave that JS holds apart from what it guards, a
+// `{ value }` of a number's copy or a box on its place, which carries no
+// place of it: its address is refused, never its own allocation (#2650).
+export const $mappedGuards = new WeakSet();
+
 // The ticket `guard` held, it taken: a mapped one's, or of its cell, one
 // guard's.
 export function $guardTicket(guard) {
@@ -12393,6 +12403,7 @@ export function $guardOf(made, form, ticket) {
             },
           }
         : { value: made };
+  if (form !== "object") $mappedGuards.add(guard);
   // Of a borrow nothing counted, a field's no borrow of which can meet
   // another, nothing owed (ADR 0863).
   if (typeof ticket.cell !== "object" || ticket.cell === null) return guard;

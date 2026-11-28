@@ -1757,3 +1757,34 @@ held by the metamorphic net's `field` rewrite of
 `uncounted-handle-unplaced` are new; `field-content-handle-the-slots` and
 `pair-place-unread` were retargeted. A mapped guard's place, `Ref::map`'s,
 is #2650's.
+
+## Amendment: what a mapped guard lends of a number has no place yet, refused (2026-11-29, #2650)
+
+Case: D ([0262](0262-when-rust-and-js-disagree.md)): Rust's behavior
+can't be preserved yet, so it's refused.
+
+`Ref::map(cell.borrow(), |p| &p.b)` gives a guard that JS holds apart from
+its cell: a `{ value }` of a copy of the number, or, for `RefMut::map`, a
+box on its place. Neither carries the place. A pointer to what it lends,
+`&*m as *const u32`, was a handle on the guard's own `value`, an
+allocation of its own: `68` (or `64` of a `{ value }` cell) where wasm32
+gives `8`. That was a wrong answer.
+
+It's refused at compile time where the compiler sees it. That is a raw
+pointer, in a crate that asks an address, to a non-object that a
+reference lends from a guard the same body made with a map, followed
+through reborrows and copies (`lent_by_a_mapped_guard`, lent.rs, sharing
+`lent_from_a_holder`'s walk). A guard that reaches the pointer through a
+parameter is out of the compiler's view, so its address is refused as the
+program runs: `$guardOf` marks each non-object mapped guard, and
+`$offsetIn` refuses a handle on its `value`, in #1527's form. The guide's
+limitations page lists it.
+
+The real fix follows: a `$place` for the mapped guard, taken from the
+closure's result, which would lift both refusals for the shapes it covers.
+Held by diagnostics.test's two rows (`Ref::map`, `RefMut::map`),
+runtime-pointers.test's "the address of what a mapped guard lends is
+refused", and limitations.test's example. Mutations:
+`mapped-guard-unmarked`, `mapped-guard-address-made-up`,
+`mapped-guard-lend-unseen`, `mapped-guard-borrowed-mutably-unseen` and
+`mapped-guard-pointer-unrefused`.

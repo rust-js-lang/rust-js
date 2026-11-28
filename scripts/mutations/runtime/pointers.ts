@@ -835,4 +835,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^option_payload_address_after_a_generic_walk\\.rs$"],
   },
+  {
+    name: "mapped-guard-address-made-up",
+    breaks: "the address of a handle on a mapped guard's own `value` is the guard's allocation's, made up, `68` where wasm32 gives `8` (#2650)",
+    file: "crates/rust-js-program/src/runtime/pointers.js",
+    find: "  if (pointer.at === \"value\" && $mappedGuards.has(pointer.of)) {\n",
+    replace: "  if (false) {\n",
+    tests: ["test/runtime-pointers.test.ts", "-t", "the address of what a mapped guard lends is refused"],
+  },
 ];

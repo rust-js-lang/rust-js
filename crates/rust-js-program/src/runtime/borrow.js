@@ -58,6 +58,11 @@ function $unborrow(cell) {
 // apart, refused as they're made.
 const $guardTickets = new WeakMap();
 
+// Each guard `$guardMap` gave that JS holds apart from what it guards, a
+// `{ value }` of a number's copy or a box on its place, which carries no
+// place of it: its address is refused, never its own allocation (#2650).
+const $mappedGuards = new WeakSet();
+
 // The ticket `guard` held, it taken: a mapped one's, or of its cell, one
 // guard's.
 function $guardTicket(guard) {
@@ -89,6 +94,7 @@ function $guardOf(made, form, ticket) {
             },
           }
         : { value: made };
+  if (form !== "object") $mappedGuards.add(guard);
   // Of a borrow nothing counted, a field's no borrow of which can meet
   // another, nothing owed (ADR 0863).
   if (typeof ticket.cell !== "object" || ticket.cell === null) return guard;

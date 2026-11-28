@@ -879,4 +879,12 @@ export const mutations: Mutation[] = [
     replace: "rust_js_lower::recognition::StdPath::SliceIter))\n",
     tests: ["test/corpus.test.ts", "-t", "^pointer_to_a_lent_slot.rs$"],
   },
+  {
+    name: "mapped-guard-pointer-unrefused",
+    breaks: "a raw pointer to what a guard `Ref::map` gave lends, in a crate that asks an address, compiles, its address refused only as it runs (#2650)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                    && self.lent_by_a_mapped_guard(state.body, place.local)\n",
+    replace: "                    && false\n",
+    tests: ["test/diagnostics.test.ts", "-t", "a raw pointer to what a Ref::map guard lends"],
+  },
 ];
