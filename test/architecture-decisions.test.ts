@@ -1,8 +1,9 @@
 // The decisions, docs/decisions: each in the index once, a superseded
 // one marked; no two of one number; each with a status, one amended
-// naming what amended it. Moved from test/architecture.test.ts unchanged
+// naming what amended it; none unnumbered on the tree (#2641). Moved from test/architecture.test.ts unchanged
 // as it neared the file cap (ADR 0572, #2641).
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./support";
@@ -55,4 +56,28 @@ test("each decision has a status, and one amended names what amended it", () => 
     }
   }
   expect(unlinked).toEqual([]);
+});
+
+// No decision on the tree is unnumbered: `bun run push` gives each new
+// one, written as docs/decisions/0000-<slug>.md, its number as it lands,
+// every name of it with it, so one here, a file or a name, was pushed by
+// `git push`, and main turns red at once, each named with what to do
+// (#2641). scripts/adr.ts' rule, which push's numbering asks too.
+test("no decision on the tree is unnumbered", () => {
+  const { unnumberedIn, unnumberedRefusals } = require("../scripts/adr.ts") as typeof import("../scripts/adr.ts");
+  const named = spawnSync("git", ["grep", "-l", "-I", "-E", "0000-[a-z]"], { cwd: root, encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  const files = named.map((path) => ({ path, text: read(path) })).filter(({ text }) => unnumberedIn(text).length > 0);
+  expect(unnumberedRefusals(files, readdirSync(join(root, "docs/decisions")))).toEqual([]);
+});
+
+// What that refuses, planted: a file of one and a name of one, each. On a
+// branch, the test above fails on its own new decisions until push numbers
+// them; this holds the rule apart from the tree.
+test("an unnumbered decision's file and name are each refused", () => {
+  const { unnumberedRefusals } = require("../scripts/adr.ts") as typeof import("../scripts/adr.ts");
+  const name = ["0000", "planted"].join("-");
+  expect(unnumberedRefusals([{ path: "planted.rs", text: `// (ADR ${name})\n` }], [`${name}.md`, "1211-x.md"])).toEqual([
+    `docs/decisions/${name}.md: an unnumbered decision's: \`bun run push\` gives it its number as it lands, where a \`git push\` of it doesn't`,
+    `planted.rs:1: \`${name}\` is an unnumbered decision's: \`bun run push\` gives it its number as it lands, where a \`git push\` of it doesn't`,
+  ]);
 });

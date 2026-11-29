@@ -16,6 +16,14 @@ const missing = ["test/judged.test.ts", "-t", "a record that isn't there is refu
 
 export const mutations: Mutation[] = [
   {
+    name: "judged-numbering-touched-dropped",
+    breaks: "a carry across a push's numbering counts none of the files it changed more of than names, so a verdict that reads one is carried (#2641)",
+    file: "scripts/judged.ts",
+    find: "  return [...new Set([...diff.split(\"\\n\").filter(Boolean), ...besides])];",
+    replace: "  return [...new Set([...diff.split(\"\\n\").filter(Boolean)])];",
+    tests: ["test/judged.test.ts", "-t", "a carry across a push's numbering"],
+  },
+  {
     name: "judged-tree-untracked-left-out",
     breaks: "a tree is git's tracked files alone, so a run that judged a test the change hasn't committed is said to have judged the tree without it, and the tree the push commits it to is taken as judged",
     file,

@@ -6,11 +6,12 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, numberRefusal, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, givenOriginal, judgedCarry, numberingRefs, numberRefusal, putBack, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
 import { finishStd, stdGenerated, stdWritten } from "../scripts/std";
 import { mergedChanges } from "../scripts/merge-changes";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
 import { underLoad } from "../scripts/timing";
+import { numberBranch } from "../scripts/adr";
 import { fixture, root } from "./support";
 
 // A rebase's conflict in a blessed baseline alone is resolved by making it
@@ -332,9 +333,22 @@ test("a round refuses what it can cheaply first, and starts its React regen befo
   expect(at("staleModules(")).toBeLessThan(at("const stray = onlyPushedFiles("));
   // A decision's number another takes, past the rebase, before the build (#2641).
   expect(at("const shared = numberRefusal(mainIs, git);")).toBeGreaterThan(at("staleModules("));
+  // Numbered past the rebase and a run again, before anything reads the
+  // tree; the round it was given held to the branch numbered; a round
+  // past one that numbered starts from the branch as it was (#2641).
+  const numbering = at("const numberedNow = numberBranch(process.cwd(), mainIs);");
+  expect(numbering).toBeGreaterThan(at("staleModules("));
+  expect(numbering).toBeLessThan(at("const stray = onlyPushedFiles("));
+  expect(numbering).toBeLessThan(at("const shared = numberRefusal(mainIs, git);"));
+  expect(numbering).toBeLessThan(at("const refused = roundRefused(given, mainIs, git);"));
+  expect(at('if (numbering && git("rev-parse", "HEAD").out.trim() !== original && git("reset", "-q", "--keep", original).code !== 0) {')).toBeLessThan(at("const remade = [...new Set([...rebase(), ...carried])];"));
+  expect(at("    if (!ok) unnumber();")).toBeGreaterThan(pushedAt());
   expect(at("if (shared !== undefined) throw new Refused(shared);")).toBeLessThan(build);
   const regen = at("regen = beside(cmd, reactLog, env);");
   expect(regen).toBeGreaterThan(at('run("std", ["bun", "scripts/std-fresh.ts"]);'));
+  function pushedAt() {
+    return at('git("push", "-q", "origin", "HEAD:main")');
+  }
   expect(regen).toBeLessThan(at('run("mutants", '));
   expect(regen).toBeLessThan(at('sh(["bun", "scripts/select.ts", "--push", ...asked], true)'));
   expect(regen).toBeLessThan(at("await checkBeside(() => beside(cmd, undefined), regen);"));
@@ -399,7 +413,7 @@ test("a run's own compiler is own-compiler.ts's, and a dead run's folder goes", 
 // `find` its code moved past or a test renamed, which check:fast reaches
 // minutes in.
 test("a push's fast phase runs first, push-guard's rule and the catalog's quick tests", () => {
-  expect(phases.slice(0, 5)).toEqual(["turn", "rebase", "gate", "fast", "build"]);
+  expect(phases.slice(0, 6)).toEqual(["turn", "rebase", "gate", "number", "fast", "build"]);
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
   // Its wait for the machine's turn the line's first phase (#2516), the
   // line's writer's (`turnPhase`, test/leases.test.ts), and carried to push
@@ -704,7 +718,7 @@ test("a rebase that changes what push has loaded runs it again, its line its own
   expect(againEnv({ RUST_JS_TIMED_BY: "push", RUST_JS_TIMED_OTHERS: "1", RUST_JS_AGENT: "a" })).toEqual({ RUST_JS_AGENT: "a" });
   // Asked right after each rebase, before anything it runs reads a module.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
-  const at = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      phase("rebase");\n');
+  const at = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
   expect(at).toBeGreaterThan(0);
   expect(source.indexOf("staleModules(", at)).toBeLessThan(source.indexOf("fastAgain(since, named)", at));
 });
@@ -761,13 +775,14 @@ test("push run again carries on from its round only where the round is its own",
   const round = { checked: h1, base: b1, react: b1 };
   expect(givenRound(againEnv({ RUST_JS_TIMED_BY: "push" }, round))).toEqual(round);
   expect(givenRound(againEnv({ RUST_JS_PUSH_ROUND: "x:y:" }))).toBeUndefined();
-  // Taken up right after the rebase, before the selection asks the rebase's
-  // commits since its base, so its round is a sanity pass.
+  // Taken up past the rebase and its numbering, which it's held to (#2641),
+  // before the selection asks the rebase's commits since its base, so its
+  // round is a sanity pass.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
   const taken = source.indexOf("({ checked, base: checkedBase, react: reactBase, said: carry } = carryOn(given, refused));");
-  const rebased = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      phase("rebase");\n');
+  const rebased = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
   expect(rebased).toBeGreaterThan(0);
-  expect(taken).toBeGreaterThan(rebased);
+  expect(taken).toBeGreaterThan(source.indexOf('phase("number");'));
   expect(taken).toBeLessThan(source.indexOf("const since = checkedBase"));
 });
 
@@ -860,7 +875,7 @@ test("push run again makes again what its rebase resolved as main's", () => {
   // rebase's, and the run again is given them.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
   expect(source).toContain("const remade = [...new Set([...rebase(), ...carried])];");
-  expect(source).toContain("againEnv(process.env, round, took, remade)");
+  expect(source).toContain("againEnv(process.env, round, took, remade, original)");
 });
 
 // Push run again writes the one line of the push, its parent's time and
@@ -1025,7 +1040,7 @@ test("a push carries the judging of the commit it started at past its first reba
   const from = source.indexOf("const judgedFrom = judgingFrom(checked, checkedBase, began);");
   expect(source.indexOf("const began = { checked: loadedAt, base: git(\"merge-base\", \"HEAD\", \"origin/main\").out.trim() };")).toBeGreaterThan(0);
   expect(from).toBeGreaterThan(0);
-  expect(source.indexOf('askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs])')).toBeGreaterThan(from);
+  expect(source.indexOf('askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs, ...carrying.touched])')).toBeGreaterThan(from);
 });
 
 // Two pushes each took the next decision's number, 1209, and both landed:
@@ -1068,7 +1083,7 @@ test("a change that adds a decision's number main took meanwhile is refused past
   ok("rebase", "-q", "main");
   expect(readFileSync(join(dir, "docs/decisions/README.md"), "utf8")).toBe("- [1208 X](1208-x.md)\n- [1209 A](1209-a.md)\n- [1209 B](1209-b.md)\n");
   expect(numberRefusal("main", git)).toBe(
-    "the change's decisions take numbers another takes, of the main it's rebased onto: 1209: 1209-a.md, 1209-b.md. `bun run adr:renumber <from> <to>` moves the change's own to the number `bun run adr:next` gives; then push again",
+    "the change's decisions take numbers another takes, of the main it's rebased onto: 1209: 1209-a.md, 1209-b.md. A new decision is written as docs/decisions/0000-<slug>.md, and `0000-<slug>` wherever its number goes: `bun run push` gives it the next number of the main it lands on",
   );
   // The next free one is the change's.
   ok("mv", "docs/decisions/1209-b.md", "docs/decisions/1210-b.md");
@@ -1084,3 +1099,163 @@ test("a change that adds a decision's number main took meanwhile is refused past
   ok("commit", "-q", "-m", "renamed");
   expect(numberRefusal("main", git)).toBeUndefined();
 });
+
+// A push that numbered the branch's decisions and doesn't land puts the
+// branch back as it was before the push, exactly; one that ended unawares,
+// killed, is put back at the next push's start, by the refs it kept
+// (`numberingRefs`); one with a commit made on it since, or a change in
+// its tree, isn't touched, and says how to put it back (#2641).
+test("a push that numbered and doesn't land puts the branch back as it was", () => {
+  const dir = fixture("push-put-back");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const env = { ...process.env, GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: dir, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => {
+    const p = spawnSync("git", args, { cwd: dir, env, encoding: "utf8" });
+    return { code: p.status ?? 1, out: `${p.stdout}${p.stderr}` };
+  };
+  const ok = (...args: string[]) => {
+    const done = git(...args);
+    expect(done.code, done.out).toBe(0);
+    return done.out.trim();
+  };
+  const commit = (file: string, text: string) => {
+    writeFileSync(join(dir, file), text);
+    ok("add", file);
+    ok("commit", "-q", "-m", file);
+    return ok("rev-parse", "HEAD");
+  };
+  ok("init", "-q", "-b", "main");
+  const original = commit("a.txt", "as written\n");
+  expect(putBack(git)).toBe("none");
+  const numbered = commit("a.txt", "numbered\n");
+  ok("update-ref", numberingRefs.original, original);
+  ok("update-ref", numberingRefs.numbered, numbered);
+  expect(putBack(git)).toBe("put back");
+  expect(ok("rev-parse", "HEAD")).toBe(original);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("as written\n");
+  expect(git("rev-parse", "-q", "--verify", numberingRefs.original).code).not.toBe(0);
+  expect(git("rev-parse", "-q", "--verify", numberingRefs.numbered).code).not.toBe(0);
+  expect(putBack(git)).toBe("none");
+  // At the branch as it was, the refs alone go.
+  ok("update-ref", numberingRefs.original, original);
+  ok("update-ref", numberingRefs.numbered, numbered);
+  expect(putBack(git)).toBe("put back");
+  expect(ok("rev-parse", "HEAD")).toBe(original);
+  // A commit made since isn't touched.
+  ok("reset", "-q", "--hard", numbered);
+  ok("update-ref", numberingRefs.original, original);
+  ok("update-ref", numberingRefs.numbered, numbered);
+  const since = commit("b.txt", "since\n");
+  const refused = putBack(git);
+  expect(refused).toEqual({ refused: expect.stringContaining(`it has a commit since: \`git rebase --onto ${numberingRefs.original} ${numberingRefs.numbered}\``) });
+  expect(ok("rev-parse", "HEAD")).toBe(since);
+  // Nor a change in its tree that the reset would lose.
+  ok("reset", "-q", "--hard", numbered);
+  writeFileSync(join(dir, "a.txt"), "edited\n");
+  expect(putBack(git)).toEqual({ refused: expect.stringContaining("its tree has a change since") });
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("edited\n");
+  // The branch as it was is given to a run again.
+  expect(givenOriginal(againEnv({}, undefined, undefined, [], original))).toBe(original);
+  expect(givenOriginal(againEnv({ RUST_JS_PUSH_ORIGINAL: "x" }))).toBeUndefined();
+});
+
+// A round past a rebase numbers again from the branch as it was: main took
+// the number it gave meanwhile, so the next round's is the next free one;
+// each round's patches as it checked them, so a round given to a run again
+// is carried on from where its numbers are the same (#2641).
+test("a round past one that numbered numbers again from the branch as it was, past the number main took", () => {
+  const dir = fixture("push-numbered-rounds");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const run = (cwd: string, ...args: string[]) => {
+    const p = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    if (p.status !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr}`);
+    return p.stdout.trim();
+  };
+  const write = (cwd: string, files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      writeFileSync(join(cwd, file), text);
+    }
+  };
+  const land = (cwd: string, files: Record<string, string>, message: string) => {
+    write(cwd, files);
+    run(cwd, "add", "-A");
+    run(cwd, "commit", "-q", "-m", message);
+    run(cwd, "push", "-q", "origin", "HEAD:main");
+  };
+  const origin = join(dir, "origin.git");
+  const [main, work] = [join(dir, "main"), join(dir, "work")];
+  run(dir, "init", "-q", "--bare", "-b", "main", origin);
+  run(dir, "clone", "-q", origin, main);
+  land(main, { ".gitattributes": "docs/decisions/README.md merge=union\n", "docs/decisions/1212-y.md": "# 1212. Y\n", "docs/decisions/README.md": "- [1212 Y](1212-y.md)\n" }, "base");
+  run(dir, "clone", "-q", origin, work);
+  const slug = "alpha";
+  const name = ["0000", slug].join("-");
+  write(work, { [`docs/decisions/${name}.md`]: `# ${name}. Alpha\n`, "docs/decisions/README.md": `- [1212 Y](1212-y.md)\n- [${name} Alpha](${name}.md)\n`, "src/a.ts": `// ADR ${name}.\n` });
+  run(work, "add", "-A");
+  run(work, "commit", "-q", "-m", `feat: alpha (ADR ${name})`);
+  const original = run(work, "rev-parse", "HEAD");
+  land(main, { "docs/decisions/1213-z.md": "# 1213. Z\n", "docs/decisions/README.md": "- [1212 Y](1212-y.md)\n- [1213 Z](1213-z.md)\n" }, "another's 1213");
+  const git = (...args: string[]) => {
+    const p = spawnSync("git", args, { cwd: work, env, encoding: "utf8" });
+    return { code: p.status ?? 1, out: `${p.stdout}${p.stderr}` };
+  };
+  const was = process.cwd();
+  const identity = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+  const before = identity.map((key) => process.env[key]);
+  for (const key of identity) process.env[key] = env[key];
+  try {
+    process.chdir(work);
+    const round = () => {
+      if (run(work, "rev-parse", "HEAD") !== original) run(work, "reset", "-q", "--keep", original);
+      rebase();
+      const base = run(work, "rev-parse", "origin/main");
+      const drafted = run(work, "rev-parse", "HEAD");
+      const done = numberBranch(work, base);
+      if (done === undefined || "refused" in done) throw new Error(`not numbered: ${JSON.stringify(done)}`);
+      run(work, "reset", "-q", "--keep", done.tip);
+      return { base, drafted, numbers: [...done.numbers] };
+    };
+    const first = round();
+    expect(first.numbers).toEqual([["alpha", "1214"]]);
+    expect(readFileSync(join(work, "src/a.ts"), "utf8")).toBe("// ADR 1214.\n");
+    const checked = run(work, "rev-parse", "HEAD");
+    // Main moves, taking none of its numbers: the same patches, carried.
+    land(main, { "src/other.ts": "// other\n" }, "another's change");
+    const second = round();
+    expect(second.numbers).toEqual([["alpha", "1214"]]);
+    expect(roundRefused({ checked, base: first.base }, second.base, git)).toBeUndefined();
+    // A round of the branch before its numbering is held to it so, not to
+    // HEAD, whose numbers it hasn't (`judgedCarry`'s `head`).
+    expect(roundRefused({ checked: first.drafted, base: first.base }, second.base, git, second.drafted)).toBeUndefined();
+    expect(roundRefused({ checked: first.drafted, base: first.base }, second.base, git)).toEqual({ why: "its commits aren't patch for patch those its round checked", full: false });
+    // Main moves, taking its 1214: the next round numbers it 1215, every
+    // name with it, and isn't the round it checked.
+    const rechecked = run(work, "rev-parse", "HEAD");
+    land(main, { "docs/decisions/1214-w.md": "# 1214. W\n", "docs/decisions/README.md": "- [1212 Y](1212-y.md)\n- [1213 Z](1213-z.md)\n- [1214 W](1214-w.md)\n" }, "another's 1214");
+    const third = round();
+    expect(third.numbers).toEqual([["alpha", "1215"]]);
+    expect(run(work, "ls-tree", "--name-only", "HEAD", "docs/decisions/").split("\n")).toEqual(["docs/decisions/1212-y.md", "docs/decisions/1213-z.md", "docs/decisions/1214-w.md", "docs/decisions/1215-alpha.md", "docs/decisions/README.md"]);
+    expect(readFileSync(join(work, "docs/decisions/README.md"), "utf8")).toBe("- [1212 Y](1212-y.md)\n- [1213 Z](1213-z.md)\n- [1214 W](1214-w.md)\n- [1215 Alpha](1215-alpha.md)\n");
+    expect(run(work, "log", "-1", "--format=%s")).toBe("feat: alpha (ADR 1215)");
+    expect(roundRefused({ checked: rechecked, base: second.base }, third.base, git)).toEqual({ why: "its commits aren't patch for patch those its round checked", full: false });
+    // The judged verdicts of where it began are carried across its
+    // numbering, held to the branch before it, the files numbering changed
+    // more than names of counted as changed; past a round, as before.
+    const began = { checked: original, base: run(work, "merge-base", original, first.base) };
+    expect(judgedCarry(began, began, third.base, { drafted: "d", touched: ["src/a.ts"] })).toEqual({ head: "d", touched: ["src/a.ts"] });
+    expect(judgedCarry(began, began, began.base, { drafted: "d", touched: [] })).toEqual({ head: "d", touched: [] });
+    expect(judgedCarry(began, began, began.base)).toBeUndefined();
+    expect(judgedCarry(began, began, third.base)).toEqual({ head: "HEAD", touched: [] });
+    const roundOf = { checked: rechecked, base: second.base };
+    expect(judgedCarry(roundOf, began, third.base, { drafted: "d", touched: ["src/a.ts"] })).toEqual({ head: "HEAD", touched: [] });
+    expect(judgedCarry({ checked: "", base: "" }, began, third.base)).toBeUndefined();
+  } finally {
+    process.chdir(was);
+    identity.forEach((key, at) => (before[at] === undefined ? delete process.env[key] : (process.env[key] = before[at])));
+  }
+});
+

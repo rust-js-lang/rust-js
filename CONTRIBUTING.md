@@ -192,9 +192,10 @@ library behavior from local source.
    its case forces that form, and is checked against the mutant.
 5. **Record the decision.** A new semantic choice or important architectural
    tradeoff gets a design decision in `docs/decisions/`, indexed in
-   [docs/decisions/README.md](docs/decisions/README.md), its number
-   `bun run adr:next`'s, the next one neither `main` nor this branch has
-   (`bun run adr:renumber <from> <to>` if `main` takes it first). Explain
+   [docs/decisions/README.md](docs/decisions/README.md), written without
+   its number as `docs/decisions/0000-<slug>.md`, with `0000-<slug>`
+   wherever its number goes, the commit's message too: `bun run push`
+   gives it the next number of the `main` it lands on. Explain
    the choice, its reasons, and the alternatives and costs considered. A change to an existing decision amends
    it, saying what changed and why. A difference from native Rust also goes in
    [the semantics](docs/guide/semantics.md), with its section's other differences

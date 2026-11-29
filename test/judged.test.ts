@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixture, root } from "./support";
-import { carryJudged, judgedOn, judgedTrees, judgedVersion, mergeJudged, recordJudged, touchedBy, treeOf, unjudged, verdictsOf } from "../scripts/judged";
+import { carriedPast, carryJudged, judgedOn, judgedTrees, judgedVersion, mergeJudged, recordJudged, touchedBy, treeOf, unjudged, verdictsOf } from "../scripts/judged";
 import { askJudged } from "../scripts/push";
 
 // A tree is the working tree's files as a mutant's workspace is made of
@@ -90,6 +90,24 @@ test("a rebase over commits that leave a judged mutation's file, list and tests 
   expect(carryJudged("checked", "past-theirs", brought, among, file)).toEqual({ carried: ["own"], of: 6 });
   expect([...judgedOn("past-theirs", file)]).toEqual(["own"]);
   expect(touchedBy(among[0]!, new Set(["test/a.test.ts"]))).toBe(true);
+});
+
+// Across a push's numbering of a new decision (#2641), the files numbering
+// changed more of than its names count as changed besides the rebase's
+// commits, each once: a mutation that reads one is judged again, the rest
+// carried, as numbering's names alone change no verdict.
+test("a carry across a push's numbering counts the files it changed more of than names as changed", () => {
+  expect(carriedPast("docs/x.md\ncrates/d.rs\n", ["crates/a.rs", "crates/d.rs"])).toEqual(["docs/x.md", "crates/d.rs", "crates/a.rs"]);
+  expect(carriedPast("", [])).toEqual([]);
+  expect(carriedPast("", ["crates/a.rs"])).toEqual(["crates/a.rs"]);
+  const file = join(fixture("judged-carry-numbered"), "judged.json");
+  rmSync(file, { force: true });
+  const among = [
+    { name: "of-a-numbered-file", file: "crates/a.rs", list: "scripts/mutations/a.ts", tests: ["test/a.test.ts"] },
+    { name: "of-a-renamed-only", file: "crates/b.rs", list: "scripts/mutations/b.ts", tests: ["test/b.test.ts"] },
+  ];
+  recordJudged("drafted", { caught: ["of-a-numbered-file", "of-a-renamed-only"] }, file);
+  expect(carryJudged("drafted", "numbered", carriedPast("", ["crates/a.rs"]), among, file)).toEqual({ carried: ["of-a-renamed-only"], of: 2 });
 });
 
 // push asks scripts/judged.ts of the mutations in a process of its own,

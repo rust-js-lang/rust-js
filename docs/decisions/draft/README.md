@@ -9,8 +9,10 @@ acceptance criteria are not evidence of implemented support.
 A draft has no number, so [the architecture test](../../../test/architecture-decisions.test.ts)
 doesn't read it as a decision, and the index in [docs/decisions/README.md](../README.md)
 doesn't list it. To accept one: resolve its open gates, implement it with
-a failing test first, give it the next number, move it up a folder, set
-its status, and add it to the index. Amend the decisions it changes and
+a failing test first, move it up a folder as `0000-<slug>.md`, its
+references `0000-<slug>`, which `bun run push` numbers as it lands
+([1213](../1213-decision-numbers-are-given-as-they-land.md)), set its status, and add it to the
+index. Amend the decisions it changes and
 update the semantics and limitations only when the behavior changes.
 Keep one account of a decision: remove a draft when an accepted ADR
 replaces it.

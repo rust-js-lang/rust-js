@@ -1095,10 +1095,13 @@ reordered, and git merges this file by keeping both sides' lines
 ## Adding a decision
 
 Copy the shape of an existing record: **Context → Decision → Why →
-Alternatives → Consequences**. Number it with `bun run adr:next`, the next
-number neither `main` nor this branch has; if `main` takes it before you
-push, `bun run adr:renumber <from> <to>` moves yours, and each line this
-branch added that names it. If a new decision replaces an old one, don't
+Alternatives → Consequences**. Write it without its number, as
+`0000-<slug>.md`, its slug lowercase words joined by `-`, and write
+`0000-<slug>` wherever its number goes: its heading, its line here, each
+link and reference, and the commit's message. `bun run push` gives it the
+next number of the `main` it lands on, every name of it with it, so two
+changes can't take one number; it refuses one numbered by hand (ADR
+1213). If a new decision replaces an old one, don't
 delete the old one. Set its status to `Superseded by NNNN`, so the history
 of *why* survives. Link it from its group above, and mark the old one's
 link *(superseded by NNNN)*: `test/architecture-decisions.test.ts` checks that each
@@ -1173,3 +1176,4 @@ a number.
 - [1211 A guarded command's watcher waits on its runner's pipe](1211-a-guarded-command-waits-on-its-runners-pipe.md) *(#2637: `guarded`'s watcher reads its runner's pipe, `guardEnd`, whose write end only the runner holds, both ends close-on-exec by `FIOCLEX`, checked by `F_GETFD`, of `libcs`' platforms alone; `guarded` gives the spawn's options whole, `Bun.spawn({ ...guarded(cmd), cwd, env })`; check:fast stops a job's group as it ends)*
 - [1210 A change's dependants are what the map recorded reaching it](1210-a-changes-dependants-are-what-the-map-recorded-reaching-it.md) *(#2482: the map records each test's loads, its children's too, `paths` and `loads`, v5; scripts/dependants.ts, `dependantsOf`, `readers` moved there; the folder rule's dependants in shadow, `Selection.shadows`; #2608's edges reserved, `defs`, `edges`; supersedes 1101's name search and folder row at each source's switch)*
 - [1212 std/'s generated files are scripts/std.ts's, and a rebase makes them as a clean build does](1212-std-generated-files-are-std-scripts.md) *(#2640: `stdGenerated` moved to scripts/std.ts, `stdWritten`, `finishStd` removes a generated file it no longer writes; .gitattributes' std/ rule, `std/compiled-std.json` among them; a rebase takes main's side whole, a deletion too; `STD_REMADE_BY`, `bun run std`; `conflictRefusal`)*
+- [1213 A decision's number is given by the push that lands it](1213-decision-numbers-are-given-as-they-land.md) *(#2641: `scripts/adr.ts`' `numberBranch`, push's `number` phase, each commit's tree and message numbered past the main it lands on; a round past a rebase numbers again from the branch as it was, a push that doesn't land puts it back; verdicts carried across where numbering changed names alone; `adr:next` and `adr:renumber` removed)*

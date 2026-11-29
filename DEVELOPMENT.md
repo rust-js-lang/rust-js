@@ -919,9 +919,13 @@ checked:
   code, the runner judges the corpus by what the JS does alone
   (`RUST_JS_SNAPSHOTS=ignore`), so a form-only mutation there still needs a
   lowering test or `snapshots: true` on the cases it names.
-- **ADR numbers**: `bun run adr:next`, and `bun run adr:renumber` when
-  `main` took yours, which `bun run push` refuses past its rebase, naming
-  both files (#2641).
+- **ADR numbers**: none by hand. A new decision is
+  `docs/decisions/0000-<slug>.md`, named `0000-<slug>` wherever its
+  number goes, and `bun run push` numbers it past each rebase, against
+  the `main` it lands on, in each commit's tree and message (its `number`
+  phase, ADR 1213, #2641). A round past a rebase numbers again from
+  the branch as it was; a push that doesn't land puts the branch back so,
+  and one that ended unawares is put back at the next push's start.
 
 ### Slow spots, still to fix
 
@@ -979,7 +983,8 @@ checked:
 - **Each change is a commit on `main`, pushed directly**: no branches, no
   pull requests. Its message is titled `feat(rust-js): …`.
 - **`bun run push` is the one way to push** (`scripts/push.ts`). It
-  rebases onto `origin/main` (a conflict stops it, aborted); refuses, in
+  rebases onto `origin/main` (a conflict stops it, aborted); gives each
+  new decision its number, the next of that `main` (ADR 1213); refuses, in
   seconds, what would refuse it later (`fast`: push-guard's rule below,
   and the mutation catalog's test file whole, `FAST_TESTS`); rebuilds,
   makes `std/` again and refuses where it differs from what's committed,

@@ -233,6 +233,14 @@ export function carryJudged(from: string, to: string, incoming: string[], among:
   return { carried, of: judged.size };
 }
 
+/** The files a carry counts as changed under a round's verdicts, of
+ * `diff`, `git diff --name-only`'s of the commits a rebase brought, and
+ * `besides`, those a push's numbering changed more of than its names
+ * (scripts/adr.ts' `Numbering`), each once (#2641). */
+export function carriedPast(diff: string, besides: string[]): string[] {
+  return [...new Set([...diff.split("\n").filter(Boolean), ...besides])];
+}
+
 /** What `bun run push` asks of the mutations, in a process of its own, so
  * push loads no mutation list: a rebase that edits one, as other agents'
  * commits do, made push run again from the rebased tree (`staleModules`),
@@ -241,12 +249,15 @@ export function carryJudged(from: string, to: string, incoming: string[], among:
  *
  *   bun scripts/judged.ts files                    each mutation's file
  *   bun scripts/judged.ts unjudged <base>          `unjudgedSince`
- *   bun scripts/judged.ts carry <checked> <from> <to>
+ *   bun scripts/judged.ts carry <checked> <from> <to> [<file>..]
  *                                                  `carryJudged` of the tree
  *                                                  of the commit a round
  *                                                  checked onto this one's,
  *                                                  past what `from..to`
- *                                                  brought
+ *                                                  brought and each `file`
+ *                                                  besides: what a push's
+ *                                                  numbering changed more
+ *                                                  of than its names (#2641)
  *   bun scripts/judged.ts merge <file>..           `mergeJudged`: each record,
  *                                                  another checkout's shard's
  *                                                  `target/mutants/judged.json`,
@@ -259,17 +270,17 @@ if (import.meta.main) {
     const { lists, judgedFile } = await import("./mutations");
     if (command === "files" && args.length === 0) return [...new Set(lists.flatMap((list) => list.mutations.map((m) => m.file)))];
     if (command === "unjudged" && args.length === 1) return await unjudgedSince(root, args[0]!);
-    if (command === "carry" && args.length === 3) {
-      const [checked, from, to] = args as [string, string, string];
+    if (command === "carry" && args.length >= 3) {
+      const [checked, from, to, ...besides] = args as [string, string, string, ...string[]];
       const among = lists.flatMap(({ path, mutations }) => mutations.map((m) => ({ ...m, list: `scripts/mutations/${path}` })));
-      const incoming = git(root, ["diff", "--name-only", from, to]).split("\n").filter(Boolean);
+      const incoming = carriedPast(git(root, ["diff", "--name-only", from, to]), besides);
       return carryJudged(git(root, ["rev-parse", `${checked}^{tree}`]), treeOf(root), incoming, among, judgedFile);
     }
     if (command === "merge" && args.length > 0) {
       const known = new Set(lists.flatMap((list) => list.mutations.map((m) => m.name)));
       return mergeJudged(args.map((from) => resolve(root, from)), treeOf(root), known, judgedFile);
     }
-    throw new Error(`bun scripts/judged.ts files | unjudged <base> | carry <checked> <from> <to> | merge <file>.., not ${[command, ...args].join(" ")}`);
+    throw new Error(`bun scripts/judged.ts files | unjudged <base> | carry <checked> <from> <to> [<file>..] | merge <file>.., not ${[command, ...args].join(" ")}`);
   };
   console.log(JSON.stringify(await answer()));
 }

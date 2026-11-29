@@ -16,6 +16,14 @@
 //             changes, refused (#2615), and one that adds a decision whose
 //             number another takes, main's or its own (`numberRefusal`,
 //             #2641)
+//   number    each new decision, written without its number as
+//             docs/decisions/0000-<slug>.md, given the next number of the
+//             main it's rebased onto, in each commit's tree and message
+//             (scripts/adr.ts' `numberBranch`), so the tree the round checks
+//             and pushes is numbered against the main it lands on; a round
+//             past a rebase numbers again from the branch as it was before
+//             the push, and a push that numbered and doesn't land puts the
+//             branch back so (`putBack`, ADR 1213)
 //   fast      in seconds, what would otherwise refuse it minutes later:
 //             push-guard's `undone`, which git's hook runs as it pushes, at
 //             the end; and the mutation catalog's test file whole
@@ -97,10 +105,10 @@ import { refusal, undone } from "./push-guard";
 import { mergedChanges } from "./merge-changes";
 import { stdGenerated } from "./std";
 import { join } from "node:path";
-import { addedSharing, decisionsAt } from "./adr";
+import { addedSharing, decisionsAt, numberBranch, type Numbering, unnumberedIn, unnumberedRefusals } from "./adr";
 
 /** The phases, in the order they run. */
-export const phases = ["turn", "rebase", "gate", "fast", "build", "std", "mutants", "check", "sanity", "react", "judged", "files", "push"] as const;
+export const phases = ["turn", "rebase", "gate", "number", "fast", "build", "std", "mutants", "check", "sanity", "react", "judged", "files", "push"] as const;
 
 /** The `fast` phase's tests: the mutation catalog's file whole, whose
  * failure, a `find` its code moved past, a test renamed or moved, or a
@@ -212,18 +220,81 @@ export type Round = { checked: string; base: string; react?: string };
  * resolved as main's, `remade`, which the run again makes again from the
  * rebased tree, std/'s generated files and blessed baselines: its own
  * rebase finds nothing left to resolve, and std/ stayed main's, a helper
- * the change added gone (#2417). */
-export function againEnv(env: NodeJS.ProcessEnv, round?: Round, before?: Before, remade: string[] = []): NodeJS.ProcessEnv {
+ * the change added gone (#2417); and the branch as it was before the push,
+ * `original`, which a round that numbers starts from, and the run again
+ * puts back where it doesn't land (`putBack`). */
+export function againEnv(env: NodeJS.ProcessEnv, round?: Round, before?: Before, remade: string[] = [], original?: string): NodeJS.ProcessEnv {
   const again = { ...env };
   delete again.RUST_JS_TIMED_BY;
   delete again.RUST_JS_TIMED_OTHERS;
   delete again.RUST_JS_PUSH_ROUND;
   delete again.RUST_JS_PUSH_BEFORE;
   delete again.RUST_JS_PUSH_REMADE;
+  delete again.RUST_JS_PUSH_ORIGINAL;
   if (round) again.RUST_JS_PUSH_ROUND = [round.checked, round.base, round.react ?? ""].join(":");
   if (before) again.RUST_JS_PUSH_BEFORE = JSON.stringify(before);
   if (remade.length > 0) again.RUST_JS_PUSH_REMADE = remade.join("\n");
+  if (original !== undefined) again.RUST_JS_PUSH_ORIGINAL = original;
   return again;
+}
+
+/** The branch as it was before the push that ran this one again
+ * (`againEnv`), or `undefined` of a push's first process. */
+export function givenOriginal(env: NodeJS.ProcessEnv): string | undefined {
+  return env.RUST_JS_PUSH_ORIGINAL || undefined;
+}
+
+/** The refs, this worktree's own, of a push that numbered the branch's
+ * decisions: the branch as it was before the push, and where the push has
+ * left it, kept as it moves it, so one that ends unawares, killed or the
+ * machine down, is put back at the next push's start (`putBack`). */
+export const numberingRefs = { original: "refs/worktree/push-original", numbered: "refs/worktree/push-numbered" } as const;
+
+/** The branch put back as it was before a push that numbered it
+ * (`numberingRefs`): where it's where the push left it, or as it was,
+ * reset to that, the refs removed. What it did: `none`, no push numbered
+ * it; `put back`; or why it can't, a commit made on it since, or a
+ * change in its tree, with how to put it back by hand. `git` runs a git
+ * command in the checkout. */
+export function putBack(git: (...args: string[]) => { code: number; out: string }): "none" | "put back" | { refused: string } {
+  const ref = (name: string) => {
+    const found = git("rev-parse", "-q", "--verify", name);
+    return found.code === 0 ? found.out.trim() : undefined;
+  };
+  const original = ref(numberingRefs.original);
+  if (original === undefined) return "none";
+  const numbered = ref(numberingRefs.numbered);
+  const head = git("rev-parse", "HEAD").out.trim();
+  const by = `\`git rebase --onto ${numberingRefs.original} ${numberingRefs.numbered}\` puts its commits since on the branch as it was, then \`git update-ref -d\` each of the two refs`;
+  if (head !== numbered && head !== original) return { refused: `a push numbered this branch's decisions and ended without putting it back, and it has a commit since: ${by}` };
+  if (head !== original && git("reset", "-q", "--keep", original).code !== 0) return { refused: `a push numbered this branch's decisions, and its tree has a change since, so it isn't put back: commit it, then ${by}` };
+  git("update-ref", "-d", numberingRefs.numbered);
+  git("update-ref", "-d", numberingRefs.original);
+  return "put back";
+}
+
+/** Whose verdicts a round carries onto its tree (`carryJudged`), `from`
+ * the round `judgingFrom` names, and how: the commit the branch is at
+ * that its patches are held to (`roundRefused`'s `head`), and the files
+ * besides the rebase's commits' that count as changed under them. Past a
+ * rebase that brought commits, as before; and, of the commit the push
+ * `began` at, across this round's numbering, `numbered`, even where the
+ * rebase brought none: its patches are held to the branch as it was
+ * before it was numbered, `drafted`, and each file numbering changed more
+ * of than its names (`Numbering`'s `touched`) counts as changed, so a
+ * mutation that reads one is judged again; numbering's names alone change
+ * no verdict, CI's check judging the pushed commit's whole set again (ADR
+ * 1213). None where neither. */
+export function judgedCarry(
+  from: { checked: string; base: string },
+  began: { checked: string; base: string },
+  mainIs: string,
+  numbered?: { drafted: string; touched: string[] },
+): { head: string; touched: string[] } | undefined {
+  if (from.checked === "" || from.base === "") return undefined;
+  const across = from === began && numbered !== undefined;
+  if (from.base === mainIs && !across) return undefined;
+  return across ? { head: numbered.drafted, touched: numbered.touched } : { head: "HEAD", touched: [] };
 }
 
 /** The files the rebase of the push before push run again resolved as
@@ -268,8 +339,10 @@ export function givenRound(env: NodeJS.ProcessEnv): Round | undefined {
  * on from at all, its base not an ancestor or the tree changed; else the
  * patches differ, a conflict's context or a resolution of another file,
  * and the round's narrowing still holds (`carryOn`). `git` runs a git
- * command in the checkout. */
-export function roundRefused(round: Round, base: string, git: (...args: string[]) => { code: number; out: string }): { why: string; full: boolean } | undefined {
+ * command in the checkout; `head`, the commit the branch is at, HEAD, or
+ * where it was before its numbering, of a round that numbered none
+ * (`judgedCarry`). */
+export function roundRefused(round: Round, base: string, git: (...args: string[]) => { code: number; out: string }, head = "HEAD"): { why: string; full: boolean } | undefined {
   if (git("merge-base", "--is-ancestor", round.base, base).code !== 0) return { why: `its round's base ${round.base.slice(0, 9)} isn't an ancestor of ${base.slice(0, 9)}`, full: true };
   if (git("status", "--porcelain", "--untracked-files=no").out.trim() !== "") return { why: "its tree has a change", full: true };
   const patches = (range: string) => {
@@ -279,7 +352,7 @@ export function roundRefused(round: Round, base: string, git: (...args: string[]
     return ids.split("\n").filter(Boolean).map((line) => line.split(" ")[0]).join(" ");
   };
   const checked = patches(`${round.base}..${round.checked}`);
-  const now = patches(`${base}..HEAD`);
+  const now = patches(`${base}..${head}`);
   if (checked === undefined || checked === "" || checked !== now) return { why: "its commits aren't patch for patch those its round checked", full: false };
   return undefined;
 }
@@ -419,7 +492,15 @@ export function numberRefusal(base: string, git: (...args: string[]) => { code: 
   const shared = addedSharing(at(base), at("HEAD"));
   if (shared.length === 0) return undefined;
   const said = shared.map(([number, files]) => `${number}: ${files.join(", ")}`).join("; ");
-  return `the change's decisions take numbers another takes, of the main it's rebased onto: ${said}. \`bun run adr:renumber <from> <to>\` moves the change's own to the number \`bun run adr:next\` gives; then push again`;
+  return `the change's decisions take numbers another takes, of the main it's rebased onto: ${said}. A new decision is written as docs/decisions/0000-<slug>.md, and \`0000-<slug>\` wherever its number goes: \`bun run push\` gives it the next number of the main it lands on`;
+}
+
+/** Each name of an unnumbered decision HEAD's tree holds
+ * (`unnumberedRefusals`): none past a round's numbering. */
+function unnumberedLeft(): string[] {
+  const named = sh(["git", "grep", "-l", "-I", "-E", "0000-[a-z]", "HEAD", "--"], true).out.split("\n").filter(Boolean).map((line) => line.slice("HEAD:".length));
+  const files = named.map((path) => ({ path, text: git("show", `HEAD:${path}`).out })).filter(({ text }) => unnumberedIn(text).length > 0);
+  return unnumberedRefusals(files, decisionsAt("HEAD", (args) => git(...args).out));
 }
 
 export function onlyPushedFiles(changed: string[], pushed: string[]): string[] {
@@ -501,11 +582,24 @@ async function main() {
   };
   // The round's React regen, where one runs beside its check.
   let regen: Beside | undefined;
+  // Whether a round of this process numbered the branch's decisions, and
+  // whether it gave the push to a run again from the rebased tree, which
+  // then puts the branch back where it doesn't land (`putBack`).
+  let numbering = givenOriginal(process.env) !== undefined && git("rev-parse", "-q", "--verify", numberingRefs.original).code === 0;
+  let handedOn = false;
+  const unnumber = () => {
+    if (!numbering || handedOn) return;
+    numbering = false;
+    const back = putBack(git);
+    if (back === "put back") console.log("push: the branch put back as it was before the push, its decisions unnumbered");
+    else if (back !== "none") console.error(`push: ${back.refused}`);
+  };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
       regen?.stop();
       note = `stopped by ${signal}`;
       writeLine();
+      unnumber();
       process.exit(1);
     });
   }
@@ -515,6 +609,23 @@ async function main() {
     }
     const untracked = untrackedRefusal([...filesWritten(untrackedArgs).keys()]);
     if (untracked !== undefined) throw new Refused(untracked);
+    // A push before this one that numbered the branch and ended unawares:
+    // the branch put back first (#2641).
+    if (givenOriginal(process.env) === undefined) {
+      const back = putBack(git);
+      if (back === "put back") console.log("push: the branch put back as it was before a push that numbered it and ended unawares");
+      else if (back !== "none") throw new Refused(back.refused);
+    }
+    // The branch as it was before the push: what a round that numbers
+    // starts from, and what's put back where it doesn't land.
+    const original = givenOriginal(process.env) ?? git("rev-parse", "HEAD").out.trim();
+    // Where push has left the branch, kept as it moves it (`numberingRefs`).
+    const noteHead = () => {
+      if (numbering) git("update-ref", numberingRefs.numbered, "HEAD");
+    };
+    // The numbers the round before gave, which a round that gives others
+    // checks as a first round does.
+    let numbersWere = "";
     let checked = "";
     // The commit `checked` was rebased onto, whose incoming commits since a
     // later round asks of.
@@ -541,17 +652,15 @@ async function main() {
       // Where `main` was before the rebase, so the commits it brings are
       // known (`compileGate`).
       const mainWas = git("rev-parse", "origin/main").out.trim();
+      // A round past one that numbered starts from the branch as it was,
+      // so its numbers are of the main it's rebased onto now (#2641).
+      if (numbering && git("rev-parse", "HEAD").out.trim() !== original && git("reset", "-q", "--keep", original).code !== 0) {
+        throw new Refused("the branch couldn't be put back as it was before the push to number it again: its tree has a change");
+      }
       const remade = [...new Set([...rebase(), ...carried])];
       carried = [];
+      noteHead();
       phase("rebase");
-      if (given !== undefined) {
-        const refused = roundRefused(given, git("rev-parse", "origin/main").out.trim(), git);
-        ({ checked, base: checkedBase, react: reactBase, said: carry } = carryOn(given, refused));
-        if (refused === undefined) console.log(`push: carrying on from the round before it ran again: ${given.checked.slice(0, 9)} checked over ${given.base.slice(0, 9)}`);
-        else if (refused.full) console.log(`push: a full check: the round it was given can't be carried on from: ${refused.why}`);
-        else console.log(`push: the round it was given can't be carried on from: ${refused.why}; its sanity pass, nothing of the round reused`);
-        given = undefined;
-      }
       // A rebase that brought commits: the compiles that find a semantic
       // conflict with them, before any test (#2484), and before push runs
       // again from a rebased tree, whose own rebase brings nothing.
@@ -570,10 +679,50 @@ async function main() {
         console.log(`push: the rebase changed what push runs, ${stale.slice(0, 3).join(", ")}${stale.length > 3 ? ` and ${stale.length - 3} more` : ""}: running again from the rebased tree`);
         written = true;
         regen?.stop();
-        const round = checked === "" ? undefined : { checked, base: checkedBase, react: reactBase };
+        const round = checked === "" ? given : { checked, base: checkedBase, react: reactBase };
         const took = { seconds: before.seconds + (performance.now() - started) / 1000, phases: [...before.phases, ...turnPhase(), ...timed] };
-        const again = spawnSync(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], { stdio: "inherit", env: againEnv(process.env, round, took, remade) });
+        handedOn = true;
+        const again = spawnSync(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], { stdio: "inherit", env: againEnv(process.env, round, took, remade, original) });
         process.exit(again.status ?? 1);
+      }
+      // Each new decision given its number, the next of the main it's
+      // rebased onto, in each commit's tree and message, before anything
+      // reads the tree: the round checks and pushes it numbered (#2641).
+      const drafted = git("rev-parse", "HEAD").out.trim();
+      const numberedNow = numberBranch(process.cwd(), mainIs);
+      if (numberedNow !== undefined && "refused" in numberedNow) throw new Refused(numberedNow.refused);
+      let numbered: Numbering | undefined;
+      if (numberedNow !== undefined) {
+        if (!numbering) git("update-ref", numberingRefs.original, original);
+        numbering = true;
+        if (git("reset", "-q", "--keep", numberedNow.tip).code !== 0) throw new Refused("the branch couldn't be moved to its numbered commits: its tree has a change");
+        noteHead();
+        numbered = numberedNow;
+        const said = [...numbered.numbers].map(([slug, number]) => `${number}-${slug}.md`).join(", ");
+        console.log(`push: numbered ${said}${numbered.touched.length > 0 ? `; numbering changed more than names of ${numbered.touched.join(", ")}` : ""}`);
+        // None left: a numbering that missed one would land it.
+        const left = unnumberedLeft();
+        if (left.length > 0) throw new Refused(`numbering left names of unnumbered decisions:\n${left.join("\n")}`);
+      }
+      const numbersAre = numbered === undefined ? "" : JSON.stringify([...numbered.numbers]);
+      // Numbers other than the round before's: what read them is checked
+      // as a first round checks it.
+      if (numbersAre !== numbersWere && checkedBase !== "") {
+        checked = "";
+        checkedBase = "";
+        reactBase = undefined;
+      }
+      numbersWere = numbersAre;
+      phase("number");
+      // The round push before it passed, held to the branch as it is
+      // numbered, as it checked it numbered.
+      if (given !== undefined) {
+        const refused = roundRefused(given, mainIs, git);
+        ({ checked, base: checkedBase, react: reactBase, said: carry } = carryOn(given, refused));
+        if (refused === undefined) console.log(`push: carrying on from the round before it ran again: ${given.checked.slice(0, 9)} checked over ${given.base.slice(0, 9)}`);
+        else if (refused.full) console.log(`push: a full check: the round it was given can't be carried on from: ${refused.why}`);
+        else console.log(`push: the round it was given can't be carried on from: ${refused.why}; its sanity pass, nothing of the round reused`);
+        given = undefined;
       }
       // What refuses the push at its end, whatever its check says, refused
       // here, before minutes of building and checking (#2615): something of
@@ -600,8 +749,9 @@ async function main() {
       // the pushed commit's whole set again: a carry wrong turns it red,
       // never lands a change unjudged (ADR 1093, amended).
       const judgedFrom = judgingFrom(checked, checkedBase, began);
-      if (judgedFrom.checked !== "" && judgedFrom.base !== "" && judgedFrom.base !== mainIs && roundRefused(judgedFrom, mainIs, git) === undefined) {
-        const { carried, of } = askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs]) as { carried: string[]; of: number };
+      const carrying = judgedCarry(judgedFrom, began, mainIs, numbered && { drafted, touched: numbered.touched });
+      if (carrying !== undefined && roundRefused(judgedFrom, mainIs, git, carrying.head) === undefined) {
+        const { carried, of } = askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs, ...carrying.touched]) as { carried: string[]; of: number };
         if (of > 0) console.log(`push: the ${judgedFrom === began ? "judged mutations of the commit it started at" : "round's judged mutations"} carried past the rebase: ${carried.length} of ${of}, the rest touched by what it brought`);
       }
       // CI's map of the nearest commit of `main` it recorded, where it's
@@ -623,6 +773,7 @@ async function main() {
       phase("fast");
       if (checked === "" || git("rev-parse", "HEAD").out.trim() !== checked) {
         for (const file of new Set([...remade, ...(bless ? ["docs/readability.txt"] : [])])) if (file in regenerated) regenerate(file);
+        noteHead();
         settled = { at: Date.now(), untracked: new Set(filesWritten(untrackedArgs).keys()) };
         run("build", ["cargo", "build", "--quiet"]);
         phase("build");
@@ -632,6 +783,7 @@ async function main() {
         // again past it, as it does past the amends before the build (both
         // pushes of #2447's red fix refused their own `std/runtime.js`).
         if (remade.some(stdGenerated) && remadeStd()) settled = { at: Date.now(), untracked: settled.untracked };
+        noteHead();
         // std/ made again and compared, the one check of it, CI's lint's too
         // (scripts/std-fresh.ts), which names the fix where it differs.
         run("std", ["bun", "scripts/std-fresh.ts"]);
@@ -748,6 +900,11 @@ async function main() {
       phase("push");
       console.log(`push: ${git("log", "--oneline", "-1", "origin/main").out.trim()}`);
       ok = true;
+      if (numbering) {
+        git("update-ref", "-d", numberingRefs.numbered);
+        git("update-ref", "-d", numberingRefs.original);
+        numbering = false;
+      }
       break;
     }
   } catch (e) {
@@ -756,6 +913,7 @@ async function main() {
   } finally {
     // A check that failed leaves no regen running past the push.
     regen?.stop();
+    if (!ok) unnumber();
     writeLine();
   }
   process.exit(ok ? 0 : 1);
