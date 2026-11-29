@@ -24,9 +24,40 @@ function git(args: string[]): string {
   return run.stdout.toString();
 }
 
+/** The number a decision's file, `<NNNN>-<slug>.md` of docs/decisions,
+ * takes, or `undefined` of any other name: the one rule of what a
+ * decision's number is, which push and the architecture test ask. */
+export function decisionNumber(name: string): string | undefined {
+  return /^(\d{4})-[^/]*\.md$/.exec(name)?.[1];
+}
+
 /** The numbers a list of decision files' names take. */
 export function numbers(names: string[]): number[] {
-  return names.flatMap((name) => (/^(\d{4})-.*\.md$/.exec(name) ? [Number(name.slice(0, 4))] : []));
+  return names.flatMap((name) => {
+    const number = decisionNumber(name);
+    return number === undefined ? [] : [Number(number)];
+  });
+}
+
+/** Of `names`, each number more than one decision takes, with the files
+ * that take it, by number. */
+export function sharedNumbers(names: string[]): [string, string[]][] {
+  const by = new Map<string, string[]>();
+  for (const name of [...names].sort()) {
+    const number = decisionNumber(name);
+    if (number !== undefined) by.set(number, [...(by.get(number) ?? []), name]);
+  }
+  return [...by].filter(([, files]) => files.length > 1).sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Of a change's decisions, `head`'s, each number one it adds, a file
+ * `main` hasn't, takes with another: one main has already, or one the
+ * change adds besides. Two pushes that each took the next number landed
+ * two 1209s, git merging both files without a conflict (#2641). A number
+ * main's decisions share already is main's, not the change's. */
+export function addedSharing(main: string[], head: string[]): [string, string[]][] {
+  const mains = new Set(main);
+  return sharedNumbers(head).filter(([, files]) => files.some((name) => !mains.has(name)));
 }
 
 /** The next number neither list takes: one past the highest. */
@@ -107,7 +138,16 @@ function amended(least: number) {
 
 function onMain(): string[] {
   git(["fetch", "--quiet", "origin", "main"]);
-  return git(["ls-tree", "--name-only", "origin/main", `${dir}/`]).split("\n").map((path) => path.slice(dir.length + 1));
+  return decisionsAt("origin/main", (args) => git(args));
+}
+
+/** The decisions' file names in docs/decisions of `commit`'s tree, `git`
+ * the checkout's. */
+export function decisionsAt(commit: string, git: (args: string[]) => string): string[] {
+  return git(["ls-tree", "--name-only", commit, `${dir}/`])
+    .split("\n")
+    .filter(Boolean)
+    .map((path) => path.slice(dir.length + 1));
 }
 
 function next() {

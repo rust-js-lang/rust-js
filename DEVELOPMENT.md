@@ -920,7 +920,8 @@ checked:
   (`RUST_JS_SNAPSHOTS=ignore`), so a form-only mutation there still needs a
   lowering test or `snapshots: true` on the cases it names.
 - **ADR numbers**: `bun run adr:next`, and `bun run adr:renumber` when
-  `main` took yours.
+  `main` took yours, which `bun run push` refuses past its rebase, naming
+  both files (#2641).
 
 ### Slow spots, still to fix
 
@@ -1083,8 +1084,11 @@ checked:
   runs 1/0`: one that shared them took twice its time, a corpus overlapped
   1,190 s where quiet it took 658 s.
 - **A push's round refuses what's cheap and decisive first** (#2615): past
-  the rebase and its gate, a push of nothing of its own, and one whose diff
-  against `main` holds a file no pushed commit changes, before any build;
+  the rebase and its gate, a push of nothing of its own, one whose diff
+  against `main` holds a file no pushed commit changes, and one that adds a
+  decision whose number another takes, main's or its own (`numberRefusal`,
+  #2641: two 1209s landed in one minute, main red until one was
+  renumbered), before any build;
   the React port's regen (of a change to what compiles it) starts once
   `std/` is checked, beside the mutants' type-check, the selector and the
   check, and its refusal comes as it ends: a check not started isn't, one

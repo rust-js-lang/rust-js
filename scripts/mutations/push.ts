@@ -3,6 +3,22 @@
 import type { Mutation } from "../mutations";
 export const mutations: Mutation[] = [
   {
+    name: "push-number-refusal-of-its-own-tree",
+    breaks: "a decision's number the change adds is held to its own tree, not the main it's rebased onto, so another's 1209 and its own both land (#2641)",
+    file: "scripts/push.ts",
+    find: "  const shared = addedSharing(at(base), at(\"HEAD\"));",
+    replace: "  const shared = addedSharing(at(\"HEAD\"), at(\"HEAD\"));",
+    tests: ["test/push.test.ts", "-t", "a decision's number main took meanwhile"],
+  },
+  {
+    name: "push-number-refusal-unasked",
+    breaks: "a round never asks whether a decision's number the change adds is another's, so two 1209s land, main red after (#2641)",
+    file: "scripts/push.ts",
+    find: "      if (shared !== undefined) throw new Refused(shared);",
+    replace: "      if (shared === \"\") throw new Refused(shared);",
+    tests: ["test/push.test.ts", "-t", "a round refuses what it can cheaply first"],
+  },
+  {
     name: "rebase-gate-never-run",
     breaks: "a rebase that brought commits isn't compiled before its tests: a semantic conflict with them is found minutes later by a full check or CI (#2484)",
     file: "scripts/push.ts",

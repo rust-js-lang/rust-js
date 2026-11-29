@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, numberRefusal, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
 import { finishStd, stdGenerated, stdWritten } from "../scripts/std";
 import { mergedChanges } from "../scripts/merge-changes";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
@@ -330,6 +330,9 @@ test("a round refuses what it can cheaply first, and starts its React regen befo
   expect(at("const stray = onlyPushedFiles(")).toBeLessThan(build);
   expect(at("if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes")).toBeLessThan(build);
   expect(at("staleModules(")).toBeLessThan(at("const stray = onlyPushedFiles("));
+  // A decision's number another takes, past the rebase, before the build (#2641).
+  expect(at("const shared = numberRefusal(mainIs, git);")).toBeGreaterThan(at("staleModules("));
+  expect(at("if (shared !== undefined) throw new Refused(shared);")).toBeLessThan(build);
   const regen = at("regen = beside(cmd, reactLog, env);");
   expect(regen).toBeGreaterThan(at('run("std", ["bun", "scripts/std-fresh.ts"]);'));
   expect(regen).toBeLessThan(at('run("mutants", '));
@@ -1023,4 +1026,61 @@ test("a push carries the judging of the commit it started at past its first reba
   expect(source.indexOf("const began = { checked: loadedAt, base: git(\"merge-base\", \"HEAD\", \"origin/main\").out.trim() };")).toBeGreaterThan(0);
   expect(from).toBeGreaterThan(0);
   expect(source.indexOf('askJudged(["carry", judgedFrom.checked, judgedFrom.base, mainIs])')).toBeGreaterThan(from);
+});
+
+// Two pushes each took the next decision's number, 1209, and both landed:
+// git merges two files of one number without a conflict, the index's two
+// lines kept (.gitattributes' `union`), and the second's sanity pass left
+// out the test that says so; main was red until one was renumbered
+// (a76aa62b4, 657f9ca6f, 7eff026b9; #2641). Past its rebase, the change's
+// own number main took is refused, with both files, as two it adds of one
+// number are; the next free one and a decision of main's renamed aren't.
+test("a change that adds a decision's number main took meanwhile is refused past its rebase", () => {
+  const dir = fixture("push-numbers");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "docs/decisions"), { recursive: true });
+  const env = { ...process.env, GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: dir, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => {
+    const p = spawnSync("git", args, { cwd: dir, env, encoding: "utf8" });
+    return { code: p.status ?? 1, out: `${p.stdout}${p.stderr}` };
+  };
+  const ok = (...args: string[]) => {
+    const done = git(...args);
+    expect(done.code, done.out).toBe(0);
+    return done.out.trim();
+  };
+  const commit = (files: Record<string, string>, message: string) => {
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+    ok("add", "-A");
+    ok("commit", "-q", "-m", message);
+  };
+  ok("init", "-q", "-b", "main");
+  writeFileSync(join(dir, ".gitattributes"), readFileSync(join(root, ".gitattributes"), "utf8"));
+  commit({ "docs/decisions/1208-x.md": "# 1208. X\n", "docs/decisions/README.md": "- [1208 X](1208-x.md)\n" }, "base");
+  ok("switch", "-q", "-c", "change");
+  commit({ "docs/decisions/1209-b.md": "# 1209. B\n", "docs/decisions/README.md": "- [1208 X](1208-x.md)\n- [1209 B](1209-b.md)\n" }, "the change's 1209");
+  // Before main takes it, the change's alone.
+  expect(numberRefusal("main", git)).toBeUndefined();
+  ok("switch", "-q", "main");
+  commit({ "docs/decisions/1209-a.md": "# 1209. A\n", "docs/decisions/README.md": "- [1208 X](1208-x.md)\n- [1209 A](1209-a.md)\n" }, "another's 1209");
+  ok("switch", "-q", "change");
+  // Git sees no conflict.
+  ok("rebase", "-q", "main");
+  expect(readFileSync(join(dir, "docs/decisions/README.md"), "utf8")).toBe("- [1208 X](1208-x.md)\n- [1209 A](1209-a.md)\n- [1209 B](1209-b.md)\n");
+  expect(numberRefusal("main", git)).toBe(
+    "the change's decisions take numbers another takes, of the main it's rebased onto: 1209: 1209-a.md, 1209-b.md. `bun run adr:renumber <from> <to>` moves the change's own to the number `bun run adr:next` gives; then push again",
+  );
+  // The next free one is the change's.
+  ok("mv", "docs/decisions/1209-b.md", "docs/decisions/1210-b.md");
+  ok("commit", "-q", "-m", "renumbered");
+  expect(numberRefusal("main", git)).toBeUndefined();
+  // Two it adds of one number.
+  commit({ "docs/decisions/1210-c.md": "# 1210. C\n" }, "a second 1210");
+  expect(numberRefusal("main", git)).toContain("1210: 1210-b.md, 1210-c.md.");
+  ok("rm", "-q", "docs/decisions/1210-c.md");
+  ok("commit", "-q", "-m", "one 1210");
+  // One of main's renamed keeps its number.
+  ok("mv", "docs/decisions/1208-x.md", "docs/decisions/1208-x-renamed.md");
+  ok("commit", "-q", "-m", "renamed");
+  expect(numberRefusal("main", git)).toBeUndefined();
 });

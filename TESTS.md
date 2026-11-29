@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-11-29 (#2641, step 1): test/push.test.ts gains "a change that adds a decision's number main took meanwhile is refused past its rebase", and its test of a round's order holds the refusal before the build; test/adr.test.ts gains "a number a change adds that another takes is named, with its files"; test/architecture.test.ts' "no two decisions share a number" asks scripts/adr.ts' rule; five mutations, a new list of scripts/adr.ts' own.
+
 Changed on 2026-11-29 (#2608, ADR 1210 amended): test/select.test.ts gains "a shadow's narrowing is sound where no test it leaves out ran what the change touched"; its shadow-verdict test and test/test-map-edges.test.ts' #2654 test grow; seven mutations, one retargeted.
 
 Changed on 2026-11-29 (#2640, ADR 1212; #2638's follow-up): test/push.test.ts gains "std/'s generated files are what `bun run std` writes, and .gitattributes marks exactly them `-merge`", "std/ made again holds what it writes alone, a module it no longer has removed", "std/ is made again past a rebase by `bun run std`, whose last step builds the compiler again" and "a rebase that conflicts in a file written by hand beside std/ is aborted, naming which is whose", and its std/ conflict fixture a deletion on either side; test/judged.test.ts gains "a record that isn't there is refused by name, nothing merged". Seven mutations (scripts/mutations/push.ts, std-script.ts, judged.ts); `judged-merge-malformed-read-empty` retargeted.

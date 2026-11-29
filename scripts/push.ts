@@ -13,7 +13,9 @@
 //             (`conflictRefusal`);
 //             then, before any build or test, a push of nothing of its own,
 //             or whose diff against main holds a file no pushed commit
-//             changes, refused (#2615)
+//             changes, refused (#2615), and one that adds a decision whose
+//             number another takes, main's or its own (`numberRefusal`,
+//             #2641)
 //   fast      in seconds, what would otherwise refuse it minutes later:
 //             push-guard's `undone`, which git's hook runs as it pushes, at
 //             the end; and the mutation catalog's test file whole
@@ -95,6 +97,7 @@ import { refusal, undone } from "./push-guard";
 import { mergedChanges } from "./merge-changes";
 import { stdGenerated } from "./std";
 import { join } from "node:path";
+import { addedSharing, decisionsAt } from "./adr";
 
 /** The phases, in the order they run. */
 export const phases = ["turn", "rebase", "gate", "fast", "build", "std", "mutants", "check", "sanity", "react", "judged", "files", "push"] as const;
@@ -403,6 +406,22 @@ export function shadowSaid(written: { outcome: string; shadows?: Record<string, 
   return `${written.outcome}${said.join("")}`;
 }
 
+/** Why the change can't land on `base`: each decision's number it adds
+ * that another takes, one of `base`'s or one it adds besides
+ * (scripts/adr.ts' `addedSharing`), with the files; `undefined` where none
+ * does. Asked of every round, past its rebase and before any build: two
+ * pushes that each took the next number landed two 1209s, a76aa62b4 and
+ * 657f9ca6f, as git merged both files cleanly and the second's sanity pass
+ * left out the test that would have said so (#2641). `git` runs a git
+ * command in the checkout. */
+export function numberRefusal(base: string, git: (...args: string[]) => { code: number; out: string }): string | undefined {
+  const at = (commit: string) => decisionsAt(commit, (args) => git(...args).out);
+  const shared = addedSharing(at(base), at("HEAD"));
+  if (shared.length === 0) return undefined;
+  const said = shared.map(([number, files]) => `${number}: ${files.join(", ")}`).join("; ");
+  return `the change's decisions take numbers another takes, of the main it's rebased onto: ${said}. \`bun run adr:renumber <from> <to>\` moves the change's own to the number \`bun run adr:next\` gives; then push again`;
+}
+
 export function onlyPushedFiles(changed: string[], pushed: string[]): string[] {
   const ours = new Set(pushed);
   return changed.filter((file) => !ours.has(file));
@@ -568,6 +587,10 @@ async function main() {
         lines(git("log", "--format=", "--name-only", `${mainIs}..HEAD`).out),
       );
       if (stray.length > 0) throw new Refused(`the diff against origin/main holds files no pushed commit changes:\n${stray.join("\n")}`);
+      // A decision's number the change adds that another takes, main's or
+      // its own, against the main it's rebased onto, each round (#2641).
+      const shared = numberRefusal(mainIs, git);
+      if (shared !== undefined) throw new Refused(shared);
       // A rebase past a round that checked the same patches, or of the
       // commit the push started at: the round's judged mutations, or
       // those judged of it before the push, whose own file, list and tests

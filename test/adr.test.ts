@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { addedLines, AMENDED_MOST, amendments, mostAmended, nextNumber, numbers, ownerRows, renumbered } from "../scripts/adr";
+import { addedLines, addedSharing, AMENDED_MOST, amendments, decisionNumber, mostAmended, nextNumber, numbers, ownerRows, renumbered, sharedNumbers } from "../scripts/adr";
 
 test("the next number is one past the highest either side takes", () => {
   const main = numbers(["0001-a.md", "0790-b.md", "README.md", "draft"]);
@@ -13,6 +13,25 @@ test("the next number is one past the highest either side takes", () => {
   expect(main).toEqual([1, 790]);
   expect(nextNumber(main, branch)).toBe("0792");
   expect(nextNumber([], [])).toBe("0001");
+});
+
+// A decision's number is its file's four digits, and a change that adds
+// one another takes, main's or its own, is named with the files: two
+// pushes each took 1209 and both landed (#2641).
+test("a number a change adds that another takes is named, with its files", () => {
+  expect(decisionNumber("1209-a-rule.md")).toBe("1209");
+  expect(["README.md", "draft", "draft/a.md", "1209-a.md.orig", "120-a.md"].map(decisionNumber)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  const main = ["1208-x.md", "1209-a.md", "README.md"];
+  expect(sharedNumbers([...main, "1209-b.md"])).toEqual([["1209", ["1209-a.md", "1209-b.md"]]]);
+  // Main's 1209 and the change's own.
+  expect(addedSharing(main, [...main, "1209-b.md"])).toEqual([["1209", ["1209-a.md", "1209-b.md"]]]);
+  // Two the change adds, each 1210.
+  expect(addedSharing(main, [...main, "1210-c.md", "1210-d.md"])).toEqual([["1210", ["1210-c.md", "1210-d.md"]]]);
+  // The next free one, and one of main's renamed, are the change's to add.
+  expect(addedSharing(main, [...main, "1210-c.md"])).toEqual([]);
+  expect(addedSharing(main, ["1208-x.md", "1209-a-renamed.md"])).toEqual([]);
+  // A number main's decisions share already is main's, not the change's.
+  expect(addedSharing([...main, "1208-y.md"], [...main, "1208-y.md", "1210-c.md"])).toEqual([]);
 });
 
 test("a number is renumbered where it's a number of its own", () => {

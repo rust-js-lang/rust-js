@@ -581,13 +581,15 @@ test("each decision is in the index once, a superseded one marked", () => {
 });
 
 // No two decisions share a number: two changes each taking the next one
-// land as two files git sees no conflict in (0774 was taken twice), and a
-// reference to it would name either. `bun run adr:next` gives the next
-// free one, and `bun run adr:renumber` moves a branch's own.
+// land as two files git sees no conflict in (0774 was taken twice, 1209
+// too, #2641), and a reference to it would name either. `bun run push`
+// refuses a change that adds one past its rebase (`numberRefusal`), by
+// scripts/adr.ts' rule, which this asks too.
 test("no two decisions share a number", () => {
-  const decisions = readdirSync(join(root, "docs/decisions")).filter(name => /^\d{4}-.*\.md$/.test(name));
-  const numbers = decisions.map(name => name.slice(0, 4));
-  expect(decisions.filter((name, i) => numbers.indexOf(name.slice(0, 4)) !== i)).toEqual([]);
+  const { sharedNumbers } = require("../scripts/adr.ts") as typeof import("../scripts/adr.ts");
+  const decisions = readdirSync(join(root, "docs/decisions"));
+  expect(decisions.length).toBeGreaterThan(300);
+  expect(sharedNumbers(decisions)).toEqual([]);
 });
 
 // Each module of the front end is in the architecture, by its name or its
