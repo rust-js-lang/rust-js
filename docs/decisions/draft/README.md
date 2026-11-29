@@ -6,7 +6,7 @@ falls in under [0262](../0262-when-rust-and-js-disagree.md), and what would
 hold it: the corpus case, the mutation, the test. Proposed examples and
 acceptance criteria are not evidence of implemented support.
 
-A draft has no number, so [the architecture test](../../../test/architecture.test.ts)
+A draft has no number, so [the architecture test](../../../test/architecture-decisions.test.ts)
 doesn't read it as a decision, and the index in [docs/decisions/README.md](../README.md)
 doesn't list it. To accept one: resolve its open gates, implement it with
 a failing test first, give it the next number, move it up a folder, set
