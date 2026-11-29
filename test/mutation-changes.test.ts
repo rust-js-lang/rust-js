@@ -3,9 +3,9 @@
 // to a build. Split from test/ci.test.ts by concept (#1334).
 
 import { expect, test } from "bun:test";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { batches, buildsUnmutated, type Change, changedLines, changedMutations, enclosingFunction, mutations, ofTouched, ownMutations, refusedFlags, schema, setPasses, site, siteLines, type Sited, testBlocks, testResults, testSet, together, typechecked, unitTestsModule, aloneProblem, aloneRefusal } from "../scripts/mutations";
+import { batches, buildsUnmutated, type Change, changedLines, changedMutations, enclosingFunction, listsUnchanged, mutations, ofTouched, ownMutations, refusedFlags, schema, setPasses, site, siteLines, type Sited, testBlocks, testResults, testSet, together, typechecked, unitTestsModule, aloneProblem, aloneRefusal } from "../scripts/mutations";
 import { phases } from "../scripts/push";
 import { fixture, root } from "./support";
 
@@ -330,6 +330,49 @@ test("a diff's changed lines are where the file is changed now, and was", () => 
 test("a run of the scripts' mutations alone builds the compiler where none is given", () => {
   const of = (crate: boolean, harness: boolean, given: boolean) => buildsUnmutated({ crate, harness, given });
   expect([of(false, false, true), of(false, false, false), of(true, false, true), of(false, true, true)]).toEqual([false, true, true, true]);
+});
+
+// A list whose lines a change moved alone, its entries each split onto
+// lines of their own, changes none of its mutations (#2642): 24 lists held
+// 785 mutations so, and their split would have type-checked them all and
+// counted them touched in every push's carry past it. One rule tells it,
+// each list read as it was and as it is, its objects compared.
+test("a list whose lines a change moved alone is unchanged, and type-checks none of its mutations", async () => {
+  const dir = fixture("lists-unchanged");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "scripts", "mutations"), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => {
+    const p = Bun.spawnSync(["git", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+    if (p.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`);
+    return p.stdout.toString().trim();
+  };
+  const entry = (name: string, file: string) => `  {\n    name: "${name}",\n    breaks: "",\n    file: "${file}",\n    find: "a",\n    replace: "b",\n    tests: ["test/y.test.ts"],\n  },`;
+  const list = (entries: string[], open = "\n") => `import type { Mutation } from "../mutations";\nexport const mutations: Mutation[] = [${open}${entries.join("\n")}\n];\n`;
+  const write = (path: string, text: string) => writeFileSync(join(dir, "scripts", "mutations", path), text);
+  git("init", "-q");
+  write("split.ts", list([entry("in-split", "src/split.rs"), entry("in-split-too", "src/split.rs")], "").replace("},\n  {", "},  {"));
+  write("changed.ts", list([entry("in-changed", "src/changed.rs")]));
+  write("gone.ts", list([entry("in-gone", "src/gone.rs")]));
+  git("add", ".");
+  git("commit", "-q", "-m", "glued");
+  const glued = git("rev-parse", "HEAD");
+  write("split.ts", list([entry("in-split", "src/split.rs"), entry("in-split-too", "src/split.rs")]));
+  write("changed.ts", list([entry("in-changed", "src/changed.rs").replace('replace: "b"', 'replace: "c"')]));
+  rmSync(join(dir, "scripts", "mutations", "gone.ts"));
+  write("new.ts", list([entry("in-new", "src/new.rs")]));
+  const changed = ["scripts/mutations/split.ts", "scripts/mutations/changed.ts", "scripts/mutations/gone.ts", "scripts/mutations/new.ts", "src/other.rs"];
+  // As it is in the checkout, and as a commit has it.
+  expect([...(await listsUnchanged(changed, glued, undefined, dir))]).toEqual(["scripts/mutations/split.ts"]);
+  git("add", "-A");
+  git("commit", "-q", "-m", "split");
+  expect([...(await listsUnchanged(changed, glued, "HEAD", dir))]).toEqual(["scripts/mutations/split.ts"]);
+  expect([...(await listsUnchanged(changed, "HEAD", "HEAD", dir))].sort()).toEqual(["scripts/mutations/changed.ts", "scripts/mutations/new.ts", "scripts/mutations/split.ts"]);
+  // Its mutations type-checked none, the changed list's each.
+  const among = ["split", "changed", "new"].map((path) => ({ path: `${path}.ts`, mutations: [mutation(`in-${path}`, `src/${path}.rs`)] }));
+  const unchanged = await listsUnchanged(changed, glued, undefined, dir);
+  expect(ofTouched(changed, among, unchanged).map((m) => m.name)).toEqual(["in-changed", "in-new"]);
+  expect(readFileSync(join(root, "scripts/mutations.ts"), "utf8")).toContain("const chosen = ofTouched(changed, lists, await listsUnchanged(changed, base));");
 });
 
 // A push type-checks the mutations of what it changes (scripts/push.ts's

@@ -2,7 +2,8 @@
 // undoes another's commit, or one it refuses that undoes nothing.
 import type { Mutation } from "../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "push-guard-undone-already-counted",
     breaks: "a file as it was before a commit a later one already undid is read as undoing it, so a push that takes off a section another appended must name a commit it doesn't revert (#2009)",
     file: "scripts/push-guard.ts",

@@ -25,7 +25,8 @@ export const mutations: Mutation[] = [
     find: "        if crate::classes::has_to_string(self.tcx, def_id) {\n",
     replace: "        if false {\n",
     tests: ["test/classes.test.ts", "-t", "Display is its prototype"],
-  },  {
+  },
+  {
     name: "class-type-alone-exported",
     breaks:
       "a `pub` class whose `new` isn't `pub` is declared `export declare class Wrapper`, a value TypeScript lets its importer construct, which its JS doesn't export (ADR 0761, amended)",

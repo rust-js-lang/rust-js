@@ -195,7 +195,8 @@ export const mutations: Mutation[] = [
     find: "            && (self.consumed_function(method, arg_tys) || keys_drop())\n",
     replace: "            && self.consumed_function(method, arg_tys)\n",
     tests: ["test/corpus.test.ts", "-t", "^max_by_key_drops_its_iterator_before_the_kept_key.rs$"],
-  },  {
+  },
+  {
     name: "keyed-extreme-of-a-type-parameter-unclosed",
     breaks: "`max_by_key` over a type parameter's iterator leaves it to its drop after the call, so the kept key, or a key function's capture where the first step ends, drops before the iterator, where std's drops it first (#1649)",
     file,

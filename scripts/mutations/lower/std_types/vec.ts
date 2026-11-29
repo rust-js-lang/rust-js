@@ -238,4 +238,5 @@ export const mutations: Mutation[] = [
     find: "        out.push(StmtKind::If(past, vec![StmtKind::Expr(refused).at(js_span)], None).at(js_span));\n",
     replace: "",
     tests: ["test/borrow-forms.test.ts", "-t", "checked where they're called"],
-  },];
+  },
+];

@@ -3,7 +3,8 @@ import type { Mutation } from "../../../mutations";
 
 const given1840 = ["test/none-given.test.ts", "-t", "in Bun and in Chromium"];
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "store-answer-unsaid",
     breaks: "an assignment through a place whose storage is learned later is told nothing of what MIR said of its value, so a handle stores `?? null` (#2112 S4b)",
     file: "crates/rust-js-mir/src/assign.rs",

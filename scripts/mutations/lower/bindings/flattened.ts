@@ -15,7 +15,8 @@ export const mutations: Mutation[] = [
       "-t",
       "flattened field made outside JSX",
     ],
-  },  {
+  },
+  {
     name: "projected-read-whole-unseen",
     breaks: "a flattened struct lent whole or read by value isn't its fields alone where it's copied, compared or hashed, so its parent's keys are read too (#1820)",
     file: "crates/rust-js-lower/src/bindings/flattened.rs",

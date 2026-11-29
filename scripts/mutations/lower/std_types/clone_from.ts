@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-lower/src/std_types/clone_from.rs (#919, #922, #927, #928).
 import type { Mutation } from "../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "clone-from-slice-own-unused",
     breaks:
       "`clone_from_slice` and `fill` of items with their own `clone_from` are refused",

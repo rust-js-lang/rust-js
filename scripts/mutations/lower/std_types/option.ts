@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-lower/src/std_types/option.rs (ADR 0093).
 import type { Mutation } from "../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "inserted-answer-unsaid",
     breaks: "an `insert`'s or `get_or_insert`'s `Some` through a handle is stored `?? null`, `thenableState ??= createThenableState() ?? null` (#2112 S4b)",
     file: "crates/rust-js-lower/src/std_types/option.rs",

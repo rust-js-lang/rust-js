@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-lower/src/std_types/cell/variables.rs (ADR 0093), split from cell.ts's list with its code (#1334).
 import type { Mutation } from "../../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "internal-variable-unmade",
     breaks:
       "a library's private thread-local it makes its module's variable isn't listed as one, so a consumer reads its `.value` of the number it is (#2017)",

@@ -237,6 +237,60 @@ export function changedMutations(
   });
 }
 
+/** Of `files`, the mutation lists, `scripts/mutations/**.ts`, whose
+ * mutations are at `to` as they were at `from`, each a commit of `at`'s
+ * repository, `to` its checkout as it is where none is given: each list
+ * read at each, its `mutations` the same objects in the same order, as a
+ * change's own mutations are told (`ownMutations`). A commit that moved a
+ * list's lines alone, its entries each split onto lines of their own
+ * (#2642), changes none of its mutations, so neither a push's carry of
+ * their verdicts (scripts/judged.ts' `carriedPast`) nor its type-check
+ * (`ofTouched`) counts it. A list missing at either, one that won't load,
+ * or whose objects differ in anything, is changed. */
+export async function listsUnchanged(files: string[], from: string, to?: string, at = root): Promise<Set<string>> {
+  const named = files.filter((file) => /^scripts\/mutations\/.+\.ts$/.test(file));
+  if (named.length === 0) return new Set();
+  const scratch = mkdtempSync(join(tmpdir(), "lists-unchanged-"));
+  const copies = (rev: string | undefined, dir: string) => {
+    const copied = new Map<string, string>();
+    for (const file of named) {
+      let text: string | undefined;
+      if (rev === undefined) text = existsSync(join(at, file)) ? readFileSync(join(at, file), "utf8") : undefined;
+      else {
+        const shown = runSync(["git", "show", `${rev}:${file}`], at, 60_000);
+        text = shown.code === 0 ? shown.stdout : undefined;
+      }
+      if (text === undefined) continue;
+      const copy = join(dir, file);
+      mkdirSync(dirname(copy), { recursive: true });
+      writeFileSync(copy, text);
+      copied.set(file, copy);
+    }
+    return copied;
+  };
+  try {
+    // Each written before any is read: Bun keeps what a directory held when
+    // it first imports from it (`since`).
+    const [was, is] = [copies(from, join(scratch, "from")), copies(to, join(scratch, "to"))];
+    const loaded = async (copy: string | undefined) => {
+      if (copy === undefined) return undefined;
+      try {
+        return JSON.stringify((await import(copy)).mutations);
+      } catch {
+        return undefined;
+      }
+    };
+    const unchanged = new Set<string>();
+    for (const file of named) {
+      const before = await loaded(was.get(file));
+      if (before !== undefined && before === (await loaded(is.get(file)))) unchanged.add(file);
+    }
+    return unchanged;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 /** Those of `now` a change adds or edits: each one `base`, the lists as
  * they were, hasn't as it is. */
 export function ownMutations(now: Mutation[], base: Mutation[]): Mutation[] {
@@ -1589,12 +1643,14 @@ export function ofCrate(file: string): boolean {
 
 /** The mutations `--typecheck=<base>` checks, of `changed`, the files the
  * change since `base` touches: each of the crate's Rust whose file it
- * touches, or whose list. A change to a function's signature leaves a
- * mutation's `replace` written against the old one, which a push's check
- * of `find` alone passes and CI's shards then can't build: main went red
- * so on 2026-11-18 (`own-method-call-other-this`, js/make.rs). */
-export function ofTouched(changed: string[], among = lists): Mutation[] {
-  const touched = new Set(changed);
+ * touches, or whose list, but a list of `unchanged`, whose mutations it
+ * left as they were (`listsUnchanged`, #2642). A change to a function's
+ * signature leaves a mutation's `replace` written against the old one,
+ * which a push's check of `find` alone passes and CI's shards then can't
+ * build: main went red so on 2026-11-18 (`own-method-call-other-this`,
+ * js/make.rs). */
+export function ofTouched(changed: string[], among = lists, unchanged: ReadonlySet<string> = new Set()): Mutation[] {
+  const touched = new Set(changed.filter((file) => !unchanged.has(file)));
   return among.flatMap((list) =>
     list.mutations.filter(
       (m) => ofCrate(m.file) && m.file.endsWith(".rs") && (touched.has(m.file) || touched.has(`scripts/mutations/${list.path}`)),
@@ -1687,7 +1743,8 @@ async function typecheck(base: string): Promise<void> {
   const started = performance.now();
   const listed = runSync(["git", "diff", "--name-only", base], root, 60_000);
   if (listed.code !== 0) throw new Error(`git diff --name-only ${base}: ${listed.stderr}`);
-  const chosen = ofTouched(listed.stdout.split("\n").filter(Boolean));
+  const changed = listed.stdout.split("\n").filter(Boolean);
+  const chosen = ofTouched(changed, lists, await listsUnchanged(changed, base));
   const problems = new Map<Mutation, string>();
   const sited: Sited[] = [];
   for (const mutation of chosen) {

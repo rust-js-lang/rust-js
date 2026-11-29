@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-lower/src/std_types/number/generic.rs (ADR 0093).
 import type { Mutation } from "../../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "ordering-predicate-wrong-zero",
     breaks: "Ordering predicates compare against one instead of zero",
     file: "crates/rust-js-lower/src/std_types/number/generic.rs",

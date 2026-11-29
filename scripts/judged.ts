@@ -236,9 +236,22 @@ export function carryJudged(from: string, to: string, incoming: string[], among:
 /** The files a carry counts as changed under a round's verdicts, of
  * `diff`, `git diff --name-only`'s of the commits a rebase brought, and
  * `besides`, those a push's numbering changed more of than its names
- * (scripts/adr.ts' `Numbering`), each once (#2641). */
-export function carriedPast(diff: string, besides: string[]): string[] {
-  return [...new Set([...diff.split("\n").filter(Boolean), ...besides])];
+ * (scripts/adr.ts' `Numbering`), each once (#2641); a mutation list of
+ * `diff` whose mutations the commits left as they were, `unchanged`
+ * (scripts/mutations.ts' `listsUnchanged`), not counted (#2642). */
+export function carriedPast(diff: string, besides: string[], unchanged: ReadonlySet<string> = new Set()): string[] {
+  return [...new Set([...diff.split("\n").filter((file) => file !== "" && !unchanged.has(file)), ...besides])];
+}
+
+/** What a carry from `from` to `to` in `root` counts as changed
+ * (`carriedPast`): the files the commits between them changed, but a
+ * mutation list whose mutations they left as they were, as a push's
+ * type-check tells one (scripts/mutations.ts' `listsUnchanged`), and each
+ * of `besides`. */
+export async function broughtPast(root: string, from: string, to: string, besides: string[]): Promise<string[]> {
+  const { listsUnchanged } = await import("./mutations");
+  const diff = git(root, ["diff", "--name-only", from, to]);
+  return carriedPast(diff, besides, await listsUnchanged(diff.split("\n").filter(Boolean), from, to, root));
 }
 
 /** What `bun run push` asks of the mutations, in a process of its own, so
@@ -257,7 +270,10 @@ export function carriedPast(diff: string, besides: string[]): string[] {
  *                                                  brought and each `file`
  *                                                  besides: what a push's
  *                                                  numbering changed more
- *                                                  of than its names (#2641)
+ *                                                  of than its names (#2641),
+ *                                                  a list whose mutations it
+ *                                                  left as they were not
+ *                                                  counted (#2642)
  *   bun scripts/judged.ts merge <file>..           `mergeJudged`: each record,
  *                                                  another checkout's shard's
  *                                                  `target/mutants/judged.json`,
@@ -273,7 +289,7 @@ if (import.meta.main) {
     if (command === "carry" && args.length >= 3) {
       const [checked, from, to, ...besides] = args as [string, string, string, ...string[]];
       const among = lists.flatMap(({ path, mutations }) => mutations.map((m) => ({ ...m, list: `scripts/mutations/${path}` })));
-      const incoming = carriedPast(git(root, ["diff", "--name-only", from, to]), besides);
+      const incoming = await broughtPast(root, from, to, besides);
       return carryJudged(git(root, ["rev-parse", `${checked}^{tree}`]), treeOf(root), incoming, among, judgedFile);
     }
     if (command === "merge" && args.length > 0) {

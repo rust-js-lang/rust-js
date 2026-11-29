@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-lower/src/iterators/mir_steps/collect.rs (ADR 0093).
 import type { Mutation } from "../../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "quiet-call-may-unwind",
     breaks: "a closure of the crate's that never unwinds is taken to, so `inspect` of one guards its value for no reason (#903)",
     file: "crates/rust-js-lower/src/iterators/mir_steps/collect.rs",

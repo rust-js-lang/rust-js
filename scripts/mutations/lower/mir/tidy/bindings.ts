@@ -10,7 +10,8 @@ export const mutations: Mutation[] = [
     replace: "                } if false => match pattern.bound()[..] {\n",
     tests: ["test/corpus.test.ts", "-t", "counted_guard_value_named"],
     snapshots: true,
-  },  {
+  },
+  {
     name: "clone-alias-of-a-variable-kept",
     breaks:
       "an `Rc`'s clone of a variable bound once is a variable of its own, `const closing = response;`, where it's the same object, read by its name (the user's decision, rd616; ADR 0846 amended)",

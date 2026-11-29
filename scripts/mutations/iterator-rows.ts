@@ -67,7 +67,8 @@ export const mutations: Mutation[] = [
     find: "  return whole.length > 0 ? whole : undefined;\n",
     replace: "  return undefined;\n",
     tests: ["test/iterator-rows.test.ts", "-t", "a list's string entry names its adapter whole"],
-  },  {
+  },
+  {
     name: "rows-moved-code-read-as-removed",
     breaks: "code a change moves within its file, or folds onto fewer lines, reads as a removal and runs each row of what it names: #2199's `.filter(present)` moved into one closure ran 84,036 matrix rows, 1,768 s of its push",
     file: "scripts/iteratorRows.ts",

@@ -10,4 +10,5 @@ export const mutations: Mutation[] = [
     find: "    else if (!remove(thing)) continue;\n",
     replace: "    else remove(thing);\n",
     tests: ["test/support.test.ts", "-t", "a kept app claimed after the prune listed it"],
-  },];
+  },
+];

@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixture, root } from "./support";
-import { carriedPast, carryJudged, judgedOn, judgedTrees, judgedVersion, mergeJudged, recordJudged, touchedBy, treeOf, unjudged, verdictsOf } from "../scripts/judged";
+import { broughtPast, carriedPast, carryJudged, judgedOn, judgedTrees, judgedVersion, mergeJudged, recordJudged, touchedBy, treeOf, unjudged, verdictsOf } from "../scripts/judged";
 import { askJudged } from "../scripts/push";
 
 // A tree is the working tree's files as a mutant's workspace is made of
@@ -108,6 +108,41 @@ test("a carry across a push's numbering counts the files it changed more of than
   ];
   recordJudged("drafted", { caught: ["of-a-numbered-file", "of-a-renamed-only"] }, file);
   expect(carryJudged("drafted", "numbered", carriedPast("", ["crates/a.rs"]), among, file)).toEqual({ carried: ["of-a-renamed-only"], of: 2 });
+});
+
+// A rebase past a commit that moved a list's lines alone, its entries each
+// split onto lines of their own (#2642), leaves its mutations' verdicts as
+// they were: carried, where one that changed a mutation of the list isn't.
+test("a carry past a commit that moved a list's lines alone carries its mutations, one past a changed mutation doesn't", async () => {
+  expect(carriedPast("scripts/mutations/c.ts\ndocs/x.md\n", [], new Set(["scripts/mutations/c.ts"]))).toEqual(["docs/x.md"]);
+  expect(carriedPast("scripts/mutations/c.ts\n", ["scripts/mutations/c.ts"], new Set(["scripts/mutations/c.ts"]))).toEqual(["scripts/mutations/c.ts"]);
+  const dir = fixture("judged-carry-split");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "scripts", "mutations"), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => {
+    const p = Bun.spawnSync(["git", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+    if (p.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`);
+    return p.stdout.toString().trim();
+  };
+  const list = (replace: string, open: string) => `import type { Mutation } from "../mutations";\nexport const mutations: Mutation[] = [${open}{\n    name: "of-c",\n    breaks: "",\n    file: "crates/c.rs",\n    find: "a",\n    replace: "${replace}",\n    tests: ["test/c.test.ts"],\n  },\n];\n`;
+  const commit = (text: string) => {
+    writeFileSync(join(dir, "scripts", "mutations", "c.ts"), text);
+    git("add", "-A");
+    git("commit", "-q", "-m", "c");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  const glued = commit(list("b", "  "));
+  const split = commit(list("b", "\n  "));
+  const changed = commit(list("c", "\n  "));
+  expect(await broughtPast(dir, glued, split, [])).toEqual([]);
+  expect(await broughtPast(dir, split, changed, [])).toEqual(["scripts/mutations/c.ts"]);
+  const file = join(dir, "judged.json");
+  const among = [{ name: "of-c", file: "crates/c.rs", list: "scripts/mutations/c.ts", tests: ["test/c.test.ts"] }];
+  recordJudged("checked", { caught: ["of-c"] }, file);
+  expect(carryJudged("checked", "past-split", await broughtPast(dir, glued, split, []), among, file)).toEqual({ carried: ["of-c"], of: 1 });
+  expect(carryJudged("checked", "past-changed", await broughtPast(dir, glued, changed, []), among, file)).toEqual({ carried: [], of: 1 });
 });
 
 // push asks scripts/judged.ts of the mutations in a process of its own,

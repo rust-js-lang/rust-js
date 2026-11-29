@@ -69,7 +69,8 @@ export const mutations: Mutation[] = [
     find: "                    crate::recognition::is_js_spread(self.tcx, adt.did()) || self.flattened.enum_of_keys(*ty)\n",
     replace: "                    crate::recognition::is_js_spread(self.tcx, adt.did()) || self.flattened.keyed.contains(&adt.did())\n",
     tests: ["test/flattened-untagged.test.ts", "-t", "declared an intersection"],
-  },  {
+  },
+  {
     name: "cell-option-field-required",
     breaks:
       "a plain `Cell<Option<f64>>` field is declared `byteSize: number | null | undefined`, its cell's `Option` not seen, where it's `byteSize?: number | undefined` as an `Option` field is (rd415)",

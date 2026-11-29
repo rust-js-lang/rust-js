@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-mir/src/places.rs (ADR 0093).
 import type { Mutation } from "../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "nested-field-payload-boxed",
     breaks: "what a nested field's `Some` holds is read through the box, `$someValue(candidate.line)` (#470)",
     file: "crates/rust-js-mir/src/places.rs",

@@ -11,4 +11,5 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^class_bool_methods.rs$"],
     snapshots: true,
-  },];
+  },
+];

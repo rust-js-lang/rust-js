@@ -17,7 +17,8 @@ export const mutations: Mutation[] = [
     find: "            false => (Expr::bin(Op::Lt, borrows, Expr::int(0)), \"$alreadyMutablyBorrowed\"),\n",
     replace: "            false => (borrows, \"$alreadyMutablyBorrowed\"),\n",
     tests: ["test/corpus.test.ts", "-t", "^an_index_is_no_pattern.rs$"],
-  },  {
+  },
+  {
     name: "momentary-hoisted-out-of-a-short-circuit",
     breaks: "a momentary borrow in a short circuit's right side is checked before it, `look && !cell.borrow().is_empty()` panicking where `look` is false and Rust borrows nothing",
     file: "crates/rust-js-program/src/js/borrow_checks.rs",

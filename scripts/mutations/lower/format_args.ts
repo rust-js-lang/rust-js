@@ -7,7 +7,8 @@ const concat = [
   "a format string of a concat! is its pieces joined by",
 ];
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "stdout-flush-writes-nothing",
     breaks: "`io::stdout().flush()` leaves what stdout holds of a line held, so stderr written after it comes first (#2319)",
     file: "crates/rust-js-lower/src/format_args.rs",

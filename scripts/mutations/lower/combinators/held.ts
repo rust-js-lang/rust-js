@@ -10,7 +10,8 @@ export const mutations: Mutation[] = [
     replace: "            None => self.spill_subject(Role::Result, subject, (true, false), out),\n",
     tests: ["test/corpus.test.ts", "-t", "^catch_unwind_payload_where_read.rs$"],
     snapshots: true,
-  },  {
+  },
+  {
     name: "map-field-spilled",
     breaks:
       "a field of plain data no `Own` fact covers, an untagged enum variant's, `parentInstance.children`, is held in a `const result` first, where it's read as it is (rd614)",
@@ -19,7 +20,8 @@ export const mutations: Mutation[] = [
     replace: "        (subject.reads_alike_twice() || subject.facts.has(js::Known::Own))\n",
     tests: ["test/corpus.test.ts", "-t", "^untagged_field_of_each_variant\\.rs$"],
     snapshots: true,
-  },  {
+  },
+  {
     name: "combinator-subject-never-read-in-place",
     breaks:
       "a combinator's subject held once is kept in its `const` where the JS reads it once anyway, `const result = window.$RB; result.push(a, b)` and `const result = q.items; return $swapRemove(result, 0);` (#1908)",
@@ -28,7 +30,8 @@ export const mutations: Mutation[] = [
     replace: "    if true || reads != 1 || !matches!(&root.kind, js::ExprKind::Var(var) if *var == name) {\n",
     tests: ["test/corpus.test.ts", "-t", "^arrays_changed_through_slices.rs$"],
     snapshots: true,
-  },  {
+  },
+  {
     name: "own-field-read-once-always",
     breaks: "a field of a struct only the program makes, `history.open` in the undo stack's `record` closure, is held in a `const` though no getter answers it and nothing runs between its reads, so the closure's condition becomes a nested function, `function holds(group)`, where upstream writes it inline (#1908's scope)",
     file: "crates/rust-js-lower/src/combinators/held.rs",

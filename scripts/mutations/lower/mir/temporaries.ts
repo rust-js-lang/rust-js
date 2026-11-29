@@ -1,7 +1,8 @@
 // Mutations of crates/rust-js-mir/src/temporaries.rs (ADR 0093).
 import type { Mutation } from "../../../mutations";
 
-export const mutations: Mutation[] = [  {
+export const mutations: Mutation[] = [
+  {
     name: "kept-mut-ref-of-unit-nothing",
     breaks:
       "a `&mut ()` a struct keeps, `Wrapper(&mut unit)`, is `undefined`, so generic code's `*x` of `&*held.0`, which reads its `value` as of any `&mut ()`, throws (#1247)",
