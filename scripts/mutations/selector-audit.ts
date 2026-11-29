@@ -15,8 +15,8 @@ export const mutations: Mutation[] = [
     name: "shadow-verdict-blind",
     breaks: "a check's shard keeps no shadow's misses of its failures, so a rule's switch counts 0 missed over checks that missed (ADR 1210)",
     file: "scripts/selector-audit.ts",
-    find: "  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));",
-    replace: "  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule]) => [rule, [] as string[]]));",
+    find: "  const missed = Object.fromEntries(shadows.map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));",
+    replace: "  const missed = Object.fromEntries(shadows.map(([rule]) => [rule, [] as string[]]));",
     tests: ["test/select.test.ts", "-t", "keep each shadow's misses"],
   },
   {
@@ -26,5 +26,13 @@ export const mutations: Mutation[] = [
     find: "    if (shards === undefined || shards.length === 0) {",
     replace: "    if (shards === undefined) {",
     tests: ["test/select.test.ts", "-t", "keep each shadow's misses"],
+  },
+  {
+    name: "narrowing-unjudged-counted-sound",
+    breaks: "a check whose first shard kept no narrowing counts as sound, so checks that never judged theirs fill the edges' switch (ADR 1210)",
+    file: "scripts/selector-audit.ts",
+    find: "          sound = false;\n          line += \", its narrowing not judged\";",
+    replace: "          line += \", its narrowing not judged\";",
+    tests: ["test/select.test.ts", "-t", "keep each shadow"],
   },
 ];

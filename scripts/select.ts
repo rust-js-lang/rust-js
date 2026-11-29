@@ -49,7 +49,7 @@ import { baselines, dependantsOf, type Reach, readersOf } from "./dependants";
 import { importsOf } from "./iteratorSlice";
 import { expected, type JobTimes, readJobTimes } from "./jobTimes";
 import { machine, pushSuiteFiles } from "./shard";
-import { type Change, caseFiles, caseUnit, changesDiff, functionsOf, type Hunk, hunksOf, mapStore, nearestMap, noMap, pick, reachOfFunctions, readsOf, type TestMap, toolchainOf, unitsReaching } from "./testMap";
+import { type Change, type Changed, caseFiles, caseUnit, changesDiff, functionsOf, type Hunk, hunksOf, mapStore, nearestMap, noMap, pick, reachOfFunctions, readsOf, type Sources, sourcesAt, type TestMap, toolchainOf, unitsReaching } from "./testMap";
 import { crateOf, isCompilerSource } from "./compiler-crates";
 
 const root = join(import.meta.dir, "..");
@@ -94,7 +94,24 @@ export type Selection = {
    * Each is logged on the push's line, with whether it held every test that
    * failed, until its switch. */
   shadows?: { items?: Selection; loads?: Selection; edges?: Selection };
+  /** Of a selection by the edges, what its change touched (`Changed`). */
+  changed?: Changed;
+  /** Of a selection in shadow, what the running one selects that it
+   * doesn't, judged (`narrowingOf`). */
+  narrowed?: Narrowing;
 };
+
+/** What a shadow's selection leaves out of the running one's: the test
+ * files by name and the corpus's cases by count; and whether that's sound,
+ * by the map: no file or case left out ran a function the change touched,
+ * or one whose code names an item it changed, added or took away, as a
+ * word. Unsound, each left out that did, with what it ran (#2608, ADR
+ * 1210). */
+export type Narrowing = { files: string[]; cases: number; sound: boolean; unsound: { test: string; item: string }[] };
+
+/** The rules in shadow whose narrowing is judged, each check's kept: a
+ * rule's switch needs it sound (ADR 1210). */
+export const narrowedRules = ["edges"] as const;
 
 /** Whether a change of a folder tests build an app from selects its
  * dependants (scripts/dependants.ts, #2482), or everything, as it did: in
@@ -227,6 +244,7 @@ export function select(changes: Change[], context: Context): Selection {
   const srcChanges: Change[] = [];
   let runtime: string | undefined;
   let functions: number[] | undefined;
+  let changed: Changed | undefined;
   for (const change of changes) {
     const { file } = change;
     if (everythingGlobs.some((glob) => glob.match(file))) return whole(`${file} is what every test runs under`, file);
@@ -313,6 +331,7 @@ export function select(changes: Change[], context: Context): Selection {
     for (const name of picked.forms) runForms.add(name);
     why.push(picked.why);
     functions = picked.functions;
+    changed = picked.changed;
   }
   const order = (of: Set<string>, all: string[]) => all.filter((item) => of.has(item));
   return {
@@ -322,7 +341,57 @@ export function select(changes: Change[], context: Context): Selection {
     forms: order(runForms, cases),
     why: why.join("; ") || "nothing changed",
     ...(functions === undefined ? {} : { functions }),
+    ...(changed === undefined ? {} : { changed }),
   };
+}
+
+/** Of `shadow`, a selection in shadow, what the running one, `running`,
+ * selects that it doesn't (`Narrowing`), judged by `map`, of whose commit
+ * `sources` are: unsound where a test left out ran a function the
+ * shadow's change touched (`changed`), or a function whose code names, as
+ * a word, an item the change touched; or where the map can't say what it
+ * ran, or the shadow says nothing of what changed. None where it leaves
+ * out nothing. `all` is every file and case a selection of everything
+ * runs. */
+export function narrowingOf(running: Selection, shadow: Selection, map: TestMap, all: { files: string[]; cases: string[] }, sources: Sources = sourcesAt(map.commit)): Narrowing | undefined {
+  if (shadow.all) return undefined;
+  const kept = new Set(shadow.files);
+  const keptCases = new Set(shadow.cases);
+  const files = (running.all ? all.files : running.files).filter((file) => !kept.has(file));
+  const cases = (running.all ? all.cases : running.cases).filter((name) => !keptCases.has(name));
+  if (files.length === 0 && cases.length === 0) return undefined;
+  const unsound: { test: string; item: string }[] = [];
+  const left = [...files.map((file) => ({ test: file, unit: file })), ...cases.map((name) => ({ test: `${caseFiles[0]}: ${name}`, unit: caseUnit(caseFiles[0], name)! }))];
+  if (shadow.changed === undefined) return { files, cases: cases.length, sound: false, unsound: [{ test: "every one left out", item: "the shadow says nothing of what its change touched" }] };
+  // Each function the change touched, and each whose code names an item
+  // it touched, by what touched it.
+  const by = new Map<number, string>();
+  const at = (f: number) => `${map.functions[f]!.file}:${map.functions[f]!.spans[0]?.[0] ?? "?"}`;
+  for (const f of shadow.changed.functions) by.set(f, `${at(f)}, which the change touched`);
+  const spans = new Map<string, { f: number; from: number; to: number }[]>();
+  map.functions.forEach(({ file, spans: of }, f) => {
+    for (const [from, to] of of) (spans.get(file) ?? spans.set(file, []).get(file)!).push({ f, from, to });
+  });
+  for (const name of shadow.changed.names) {
+    for (const site of sources.naming(name)) {
+      for (const { f, from, to } of spans.get(site.file) ?? []) if (from <= site.line && site.line <= to && !by.has(f)) by.set(f, `${at(f)}, whose code names \`${name}\``);
+    }
+  }
+  for (const { test, unit } of left) {
+    const bits = map.units[unit];
+    if (bits === undefined || bits === null) {
+      unsound.push({ test, item: "the map doesn't say what it ran" });
+      continue;
+    }
+    const bytes = Buffer.from(bits, "base64");
+    for (const [f, item] of by) {
+      if ((bytes[f >> 3] ?? 0) & (1 << (f & 7))) {
+        unsound.push({ test, item });
+        break;
+      }
+    }
+  }
+  return { files, cases: cases.length, sound: unsound.length === 0, unsound };
 }
 
 /** The push suite's test files (scripts/shard.ts's `pushSuiteFiles`). */
@@ -414,6 +483,14 @@ export function selectChange(base = "origin/main", sanity?: string, rule: Rule =
   if (map?.items !== undefined) shadows.items = selectOf({ ...map, edges: undefined }, base, sanity, rule, on, given);
   if (!on && plain?.loads !== undefined) shadows.loads = selectOf(plain, base, sanity, rule, true, given);
   if (typeof map?.edges === "string") shadows.edges = selectOf({ ...map, items: undefined }, base, sanity, rule, on, given);
+  // What the edges' selection leaves out of the running one's, judged by
+  // the map (#2608): the switch counts only checks whose every narrowing
+  // was sound (ADR 1210).
+  for (const rule of narrowedRules) {
+    const shadow = shadows[rule];
+    const narrowed = map === undefined || shadow === undefined ? undefined : narrowingOf(ran, shadow, map, given);
+    if (narrowed !== undefined) shadows[rule] = { ...shadow!, narrowed };
+  }
   return Object.keys(shadows).length === 0 ? ran : { ...ran, shadows };
 }
 
@@ -486,6 +563,9 @@ export function pushSelection(mine: Selection, theirs: Selection, compiler: bool
     files: [...new Set([...mine.files, ...theirs.files])],
     cases: [...new Set([...mine.cases, ...theirs.cases])],
     forms: [...new Set([...mine.forms, ...theirs.forms])],
+    ...(mine.changed === undefined && theirs.changed === undefined
+      ? {}
+      : { changed: { functions: [...new Set([...(mine.changed?.functions ?? []), ...(theirs.changed?.functions ?? [])])], names: [...new Set([...(mine.changed?.names ?? []), ...(theirs.changed?.names ?? [])])] } }),
     why: `the change's own: ${mine.why}; and what others' function changes reach: ${theirs.why}`,
   };
 }
@@ -574,6 +654,7 @@ export function sideSelection(changes: Change[], from: string, context: { files:
     cases: [...new Set([...selection.cases, ...byCase])],
     forms: [...new Set([...selection.forms, ...byCase])],
     functions: [...new Set([...(selection.functions ?? []), ...functionsOf(context.map, moved)])],
+    ...(selection.changed === undefined ? {} : { changed: { ...selection.changed, functions: [...new Set([...selection.changed.functions, ...functionsOf(context.map, moved)])] } }),
     why: `${selection.why}; ${moved.join(", ")} by every test of its functions`,
   };
 }

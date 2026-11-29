@@ -156,6 +156,7 @@ export function edgeReach(map: {
       named: (names: string[]) => number[] | undefined;
       inFile: (file: string) => number[];
       holder: (file: string, from: number, to?: number) => [number, number] | undefined;
+      defAt: (file: string, from: number, to?: number) => { lines: [number, number]; fns: number[]; parent?: [number, number] } | undefined;
       below: (file: string, line: number) => { start: number; gapFrom: number } | undefined;
     })
   | undefined {
@@ -202,6 +203,20 @@ export function edgeReach(map: {
     const inner = innermost(file, from, to);
     return inner === undefined ? undefined : defs[inner]!.lines;
   };
+  // The innermost definition holding `from` to `to`: its lines, its
+  // functions and the lines of the one holding it, what a change there is
+  // of, as a narrowing's judge reads it (`narrowingOf`, #2608).
+  const defAt = (file: string, from: number, to = from) => {
+    const inner = innermost(file, from, to);
+    if (inner === undefined) return undefined;
+    const [start, end] = defs[inner]!.lines;
+    let parent: number | undefined;
+    for (const at of byFile.get(file) ?? []) {
+      const [first, last] = defs[at]!.lines;
+      if (at !== inner && first <= start && end <= last && (first < start || end < last) && (parent === undefined || last - first < defs[parent]!.lines[1] - defs[parent]!.lines[0])) parent = at;
+    }
+    return { lines: defs[inner]!.lines, fns: defs[inner]!.fns ?? [], ...(parent === undefined ? {} : { parent: defs[parent]!.lines }) };
+  };
   // The definition of `file` that starts first after `line`, by its first
   // line, and the first line of the gap above it: the line after the last
   // definition ending above it, or after the header of the one holding it
@@ -226,5 +241,5 @@ export function edgeReach(map: {
   // The functions of each definition of `file`, what a module's glob may
   // change the names of.
   const inFile = (file: string) => (byFile.get(file) ?? []).flatMap((at) => defs[at]!.fns ?? []);
-  return Object.assign(at, { named, inFile, holder, below });
+  return Object.assign(at, { named, inFile, holder, below, defAt });
 }

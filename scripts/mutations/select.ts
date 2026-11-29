@@ -219,4 +219,28 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/testMap-items.test.ts", "-t", "the selection that runs is the map's without its item layer"],
   },
+  {
+    name: "narrowing-touched-functions-unread",
+    breaks: "a test the edges left out that ran a function the change touched is judged sound, so an under-selection passes the switch (#2608)",
+    file: "scripts/select.ts",
+    find: "  for (const f of shadow.changed.functions) by.set(f, `${at(f)}, which the change touched`);\n",
+    replace: "  for (const f of [] as number[]) by.set(f, `${at(f)}, which the change touched`);\n",
+    tests: ["test/select.test.ts", "-t", "narrowing is sound"],
+  },
+  {
+    name: "narrowing-names-unread",
+    breaks: "a test the edges left out that ran a function naming an item the change touched is judged sound (#2608)",
+    file: "scripts/select.ts",
+    find: "  for (const name of shadow.changed.names) {\n",
+    replace: "  for (const name of [] as string[]) {\n",
+    tests: ["test/select.test.ts", "-t", "narrowing is sound"],
+  },
+  {
+    name: "narrowing-unknown-run-sound",
+    breaks: "a test left out whose runs the map doesn't know is judged sound (#2608)",
+    file: "scripts/select.ts",
+    find: "      unsound.push({ test, item: \"the map doesn't say what it ran\" });\n",
+    replace: "",
+    tests: ["test/select.test.ts", "-t", "narrowing is sound"],
+  },
 ];

@@ -11,8 +11,8 @@ import { join, relative } from "node:path";
 import { jobSeconds, jobs, ranKey, totalKey } from "../scripts/checkFast";
 import { onlyPushedFiles, phases as pushPhases } from "../scripts/push";
 import { ownsTimes, slowest, timesLine, whoRuns } from "../scripts/devTimes";
-import { failedIn, misses, missesAcross, verdictOf } from "../scripts/selector-audit";
-import { baselines, budgeted, capOf, type Costs, hunksAtMap, interaction, loadsArm, mapLine, movedUnits, osBranches, outcome, pushSelection, reachOf, type Reach, sanityRecord, select, type Selection, suiteFiles } from "../scripts/select";
+import { failedIn, misses, missesAcross, verdictOf, verdictRead } from "../scripts/selector-audit";
+import { baselines, budgeted, capOf, type Costs, hunksAtMap, interaction, loadsArm, mapLine, movedUnits, narrowingOf, osBranches, outcome, pushSelection, reachOf, type Reach, sanityRecord, select, type Selection, suiteFiles } from "../scripts/select";
 import { pathFunctions, readsOf, readsSources, type TestMap } from "../scripts/testMap";
 import { fixture, root } from "./support";
 import { compilerRustFiles } from "../scripts/compiler-crates";
@@ -557,19 +557,81 @@ test("a check's shards keep each shadow's misses of their failures, and they're 
   // The edges' left out `test/a.test.ts`; the loads' ran both; the
   // items' selected everything.
   const verdict = verdictOf({ shadows: { edges: shadow(["test/corpus.test.ts"], ["two_fold.rs"]), loads: shadow(["test/a.test.ts", "test/corpus.test.ts"], ["two_fold.rs"]), items: shadow([], [], true) } }, failed);
-  expect(verdict).toEqual({ edges: ["test/a.test.ts"], loads: [], items: [] });
+  expect(verdict).toEqual({ missed: { edges: ["test/a.test.ts"], loads: [], items: [] } });
   // A corpus case the shadow doesn't hold is its miss, by name.
-  expect(verdictOf({ shadows: { edges: shadow(["test/a.test.ts", "test/corpus.test.ts"]) } }, failed)).toEqual({ edges: ["test/corpus.test.ts: two_fold.rs"] });
-  // A selection with no shadows has no verdict.
-  expect(verdictOf({}, failed)).toEqual({});
+  expect(verdictOf({ shadows: { edges: shadow(["test/a.test.ts", "test/corpus.test.ts"]) } }, failed).missed).toEqual({ edges: ["test/corpus.test.ts: two_fold.rs"] });
+  // A selection with no shadows has no verdict; a verdict kept before
+  // narrowings were is its misses alone.
+  expect(verdictOf({}, failed)).toEqual({ missed: {} });
+  expect(verdictRead({ edges: [] })).toEqual({ missed: { edges: [] } });
+  // The first shard keeps each judged rule's narrowing: none, `null`.
+  expect(verdictOf({ shadows: { edges: shadow(["test/a.test.ts"]), loads: shadow([]) } }, [], true)).toEqual({ missed: { edges: [], loads: [] }, narrowed: { edges: null } });
+  const sound = { files: ["test/b.test.ts"], cases: 2, sound: true, unsound: [] };
+  const unsound = { files: ["test/b.test.ts"], cases: 0, sound: false, unsound: [{ test: "test/b.test.ts", item: "src/a.rs:3, which the change touched" }] };
   const { lines, totals } = missesAcross([
-    { sha: "aaaaaaaaaaaa", shards: [verdict, { edges: [], loads: [], items: [] }] },
+    { sha: "aaaaaaaaaaaa", shards: [verdict, { missed: { edges: [], loads: [], items: [] }, narrowed: { edges: null } }] },
     { sha: "bbbbbbbbbbbb", shards: undefined },
-    { sha: "cccccccccccc", shards: [{ edges: [], loads: [] }] },
+    { sha: "cccccccccccc", shards: [{ missed: { edges: [], loads: [] }, narrowed: { edges: sound } }] },
     { sha: "dddddddddddd", shards: [] },
+    { sha: "eeeeeeeeeeee", shards: [{ missed: { edges: [] }, narrowed: { edges: unsound } }] },
+    // A check whose first shard kept nothing: its narrowing not judged,
+    // never counted as sound.
+    { sha: "ffffffffffff", shards: [{ missed: { edges: [] } }] },
   ]);
-  expect(lines).toEqual(["aaaaaaaaa\tedges missed 1 (test/a.test.ts), items missed 0, loads missed 0", "bbbbbbbbb\tno verdict kept", "ccccccccc\tedges missed 0, loads missed 0", "ddddddddd\tno verdict kept"]);
-  expect(totals).toEqual({ edges: { missed: 1, checks: 2 }, items: { missed: 0, checks: 1 }, loads: { missed: 0, checks: 2 } });
+  expect(lines).toEqual([
+    "aaaaaaaaa\tedges missed 1 (test/a.test.ts), narrowed none; items missed 0; loads missed 0",
+    "bbbbbbbbb\tno verdict kept",
+    "ccccccccc\tedges missed 0, narrowed 1 files and 2 cases: sound; loads missed 0",
+    "ddddddddd\tno verdict kept",
+    "eeeeeeeee\tedges missed 0, narrowed 1 files and 0 cases: UNSOUND (test/b.test.ts ran src/a.rs:3, which the change touched)",
+    "fffffffff\tedges missed 0, its narrowing not judged",
+  ]);
+  expect(totals).toEqual({
+    edges: { missed: 1, unsound: 1, checks: 4, meeting: 1 },
+    items: { missed: 0, unsound: 0, checks: 1, meeting: 1 },
+    loads: { missed: 0, unsound: 0, checks: 2, meeting: 2 },
+  });
+});
+
+// What the edges' selection leaves out of the running one's is judged by
+// the map: sound where no test left out ran a function the change touched
+// or one whose code names an item it changed; else unsound, each such test
+// with what it ran. 8809ed58e's 166 files left out ran the callers of
+// `dispatched_override`, whose body alone changed, never it.
+test("a shadow's narrowing is sound where no test it leaves out ran what the change touched", () => {
+  const bits = (...fns: number[]) => Buffer.from([fns.reduce((byte, fn) => byte | (1 << fn), 0)]).toString("base64");
+  const map = {
+    commit: "0",
+    functions: [
+      { file: "src/a.rs", spans: [[1, 5]] },
+      { file: "src/a.rs", spans: [[10, 12]] },
+      { file: "src/b.rs", spans: [[1, 9]] },
+    ],
+    units: { "test/one.test.ts": bits(0), "test/two.test.ts": bits(1), "test/three.test.ts": bits(2), "test/unknown.test.ts": null, "test/corpus/x.rs": bits(1) },
+  } as unknown as TestMap;
+  const all = { files: ["test/one.test.ts", "test/two.test.ts", "test/three.test.ts", "test/unknown.test.ts"], cases: ["x.rs"] };
+  const sources = { text: () => undefined, naming: (word: string) => (word === "Role" ? [{ file: "src/b.rs", line: 4 }] : []) };
+  const running = { all: false, files: ["test/one.test.ts", "test/two.test.ts", "test/three.test.ts"], cases: ["x.rs"], forms: [], why: "" };
+  const edges = (files: string[], changed: { functions: number[]; names: string[] }, cases: string[] = []) => ({ all: false, files, cases, forms: [], why: "", changed });
+  // Function 0 changed; the edges left out two and three, which never ran
+  // it, and the case: sound.
+  expect(narrowingOf(running, edges(["test/one.test.ts"], { functions: [0], names: [] }), map, all, sources)).toEqual({ files: ["test/two.test.ts", "test/three.test.ts"], cases: 1, sound: true, unsound: [] });
+  // Function 1 changed too, which two and the case ran: unsound.
+  expect(narrowingOf(running, edges(["test/one.test.ts"], { functions: [0, 1], names: [] }), map, all, sources)).toMatchObject({
+    sound: false,
+    unsound: [
+      { test: "test/two.test.ts", item: "src/a.rs:10, which the change touched" },
+      { test: "test/corpus.test.ts: x.rs", item: "src/a.rs:10, which the change touched" },
+    ],
+  });
+  // An item changed that three's function names as a word: unsound.
+  expect(narrowingOf(running, edges(["test/one.test.ts", "test/two.test.ts"], { functions: [0], names: ["Role"] }, ["x.rs"]), map, all, sources)).toMatchObject({ sound: false, unsound: [{ test: "test/three.test.ts", item: "src/b.rs:1, whose code names `Role`" }] });
+  // A test the map can't say what it ran, left out of everything: unsound.
+  expect(narrowingOf({ ...running, all: true, files: [], cases: [] }, edges(["test/one.test.ts", "test/two.test.ts", "test/three.test.ts"], { functions: [0], names: [] }, ["x.rs"]), map, all, sources)).toMatchObject({ sound: false, unsound: [{ test: "test/unknown.test.ts", item: "the map doesn't say what it ran" }] });
+  // A shadow that says nothing of what changed: unsound; one leaving out
+  // nothing: no narrowing.
+  expect(narrowingOf(running, { ...edges(["test/one.test.ts"], { functions: [], names: [] }), changed: undefined }, map, all, sources)?.sound).toBe(false);
+  expect(narrowingOf(running, edges(running.files, { functions: [0], names: [] }, ["x.rs"]), map, all, sources)).toBeUndefined();
 });
 
 // A push's check runs what its own change can affect (ADR 1101, amended):

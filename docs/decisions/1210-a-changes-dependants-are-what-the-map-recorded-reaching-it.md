@@ -493,3 +493,65 @@ Test: test/select.test.ts' "a check's shards keep each shadow's misses of
 their failures, and they're counted across checks". Mutations
 `shadow-verdict-blind` and `shadow-misses-unverdicted-counted`
 (scripts/mutations/selector-audit.ts).
+
+## Amendment (2026-11-29, #2608): each narrowing is judged, and the switch needs every one sound
+
+A shadow that misses no failure can still leave out a test it should have
+run, one that happened to pass. The lead approved recording each
+narrowing and judging it by the map.
+
+- **What a change touched** (`Changed`, `Picked.changed`, by the edges
+  alone): the map's functions whose code it changed, its own lines' or a
+  definition's with functions (an attribute's item's, a signature's).
+  Also the names of the other items it changed, brought in or took away:
+  a constant's, a type's, a variant's with its enum's, a `use`'s leaf.
+  `Selection.changed` carries it through `select`, `sideSelection` and
+  `pushSelection`.
+- **The narrowing** (`narrowingOf`, select.ts): of a judged rule
+  (`narrowedRules`, the edges'), the test files the running selection
+  runs and the shadow's doesn't, by name, and the corpus's cases, by
+  count. It's **sound** where no test it leaves out ran a function the
+  change touched, nor a function whose code names, as a word, an item it
+  touched. Otherwise it's **unsound**, each such test listed with what it
+  ran. A test the map can't say what it ran, or a shadow that says nothing
+  of what changed, is unsound. The word search is the old namer search's
+  breadth, independent of the edges. It errs toward unsound.
+- **Kept:** `selectChange` puts it on `shadows.edges.narrowed`, so CI's
+  `plan` computes it once a check, by the check's own map. Each check's
+  first test shard keeps it in its `shadow-missed-1` beside its misses
+  (`--narrowing`), and its step summary says it. It's one copy a check,
+  zipped by the artifact's upload: 469 file names come to a few KB.
+- **Counted:** `bun scripts/ci.ts shadow-misses` prints each check's
+  narrowing:
+  - `narrowed none`;
+  - `narrowed N files and M cases: sound`;
+  - `UNSOUND (<test> ran <item>; …)`;
+  - `its narrowing not judged`, where no shard kept one.
+
+  For each rule it then prints the misses, the unsound narrowings, and
+  the checks meeting its switch's condition.
+
+**The switch's condition** for the edges: 30 checks of `main`, each with a
+verdict, none of them missing a failed test, and each narrowing judged
+sound. Plus 3 nights' `selector-audit.ts <dir> --shadow=edges` with none
+missed. A check with no verdict, an expired one, or one whose narrowing
+wasn't judged meets none. It is never counted as sound.
+
+Replayed over #2608's 32 commits against dcc92499c's map, one narrows:
+8809ed58e, 166 files and no cases. It is **sound**. None of those files
+ran `dispatched_override`, whose body alone changed, nor `gives_more`, nor
+a function naming `shortcuts_an_override`. They ran its callers.
+
+Tests:
+- test/select.test.ts' "a shadow's narrowing is sound where no test it
+  leaves out ran what the change touched", and its "a check's shards keep
+  each shadow's misses …", with the no-verdict and unjudged cases;
+- test/test-map-edges.test.ts' "a hunk's lines are the items they're of
+  …", for what each change touched.
+
+Mutations:
+- `narrowing-touched-functions-unread`, `narrowing-names-unread` and
+  `narrowing-unknown-run-sound` (scripts/mutations/select.ts);
+- `narrowing-unjudged-counted-sound` (scripts/mutations/selector-audit.ts);
+- `changed-def-functions-unrecorded`, `changed-counted-unrecorded` and
+  `changed-gone-names-unrecorded` (scripts/mutations/test-map.ts).

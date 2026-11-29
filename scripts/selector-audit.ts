@@ -26,7 +26,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { downloaded } from "./artifacts";
-import { shadowMissed } from "./select";
+import { type Narrowing, narrowedRules, shadowMissed } from "./select";
 
 const root = join(import.meta.dir, "..");
 
@@ -124,35 +124,72 @@ export function failedInDir(dir: string): { file: string; cases: string[] }[] {
   return reports.flatMap((name) => failedIn(readFileSync(join(dir, name), "utf8")));
 }
 
-/** A shard's verdict of each rule in shadow: what of the tests the shard
- * failed, `failed`, the rule's selection leaves out (`shadowMissed`, as a
- * push's line says it). */
-export type Verdict = Record<string, string[]>;
-export function verdictOf(selection: { shadows?: Record<string, { all: boolean; files: string[]; cases: string[]; forms?: string[] }> }, failed: { file: string; cases: string[] }[]): Verdict {
+/** A shard's verdict of each rule in shadow: of the tests it failed, what
+ * the rule's selection leaves out (`missed`, `shadowMissed`, as a push's
+ * line says it); and kept by one shard of a check, its first, each judged
+ * rule's narrowing (`narrowed`, `narrowingOf`), `null` where it narrowed
+ * nothing. */
+export type Verdict = { missed: Record<string, string[]>; narrowed?: Record<string, Narrowing | null> };
+type Shadowed = { all: boolean; files: string[]; cases: string[]; forms?: string[]; narrowed?: Narrowing };
+export function verdictOf(selection: { shadows?: Record<string, Shadowed> }, failed: { file: string; cases: string[] }[], narrowing = false): Verdict {
   const ran = failed.map(({ file, cases }) => ({ file, tests: cases }));
-  return Object.fromEntries(Object.entries(selection.shadows ?? {}).map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));
+  const shadows = Object.entries(selection.shadows ?? {});
+  const missed = Object.fromEntries(shadows.map(([rule, shadow]) => [rule, shadowMissed({ ...shadow, forms: shadow.forms ?? [] }, ran)]));
+  if (!narrowing) return { missed };
+  return { missed, narrowed: Object.fromEntries(shadows.filter(([rule]) => (narrowedRules as readonly string[]).includes(rule)).map(([rule, shadow]) => [rule, shadow.narrowed ?? null])) };
+}
+
+/** A verdict as a shard kept it: before narrowings were kept, its misses
+ * alone. */
+export function verdictRead(kept: unknown): Verdict {
+  const object = kept as Record<string, unknown>;
+  return "missed" in object ? (object as Verdict) : { missed: object as Record<string, string[]> };
 }
 
 /** Of the checks' verdicts, `runs` the newest first, each its shards'
- * kept verdicts or none where it kept none: each rule's misses, and in how
- * many checks it had a verdict. */
-export function missesAcross(runs: { sha: string; shards: Verdict[] | undefined }[]): { lines: string[]; totals: Record<string, { missed: number; checks: number }> } {
-  const totals: Record<string, { missed: number; checks: number }> = {};
+ * kept verdicts or none where it kept none: each rule's misses and, of a
+ * judged rule, its narrowing, a line a check; and of each rule, its misses,
+ * its unsound narrowings, the checks with a verdict, and those that meet
+ * its switch's condition (ADR 1210): a verdict, none missed and, of a
+ * judged rule, its narrowing judged and sound. A check with no verdict, or
+ * no narrowing judged, meets none: it's never counted as sound. */
+export function missesAcross(runs: { sha: string; shards: Verdict[] | undefined }[]): {
+  lines: string[];
+  totals: Record<string, { missed: number; unsound: number; checks: number; meeting: number }>;
+} {
+  const totals: Record<string, { missed: number; unsound: number; checks: number; meeting: number }> = {};
   const lines: string[] = [];
   for (const { sha, shards } of runs) {
     if (shards === undefined || shards.length === 0) {
       lines.push(`${sha.slice(0, 9)}\tno verdict kept`);
       continue;
     }
-    const rules = [...new Set(shards.flatMap((shard) => Object.keys(shard)))].sort();
+    const rules = [...new Set(shards.flatMap((shard) => Object.keys(shard.missed)))].sort();
+    const judged = shards.find((shard) => shard.narrowed !== undefined)?.narrowed;
     const said = rules.map((rule) => {
-      const missed = shards.flatMap((shard) => shard[rule] ?? []);
-      const total = (totals[rule] ??= { missed: 0, checks: 0 });
+      const missed = shards.flatMap((shard) => shard.missed[rule] ?? []);
+      const total = (totals[rule] ??= { missed: 0, unsound: 0, checks: 0, meeting: 0 });
       total.missed += missed.length;
       total.checks++;
-      return `${rule} missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`;
+      let line = `${rule} missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`;
+      let sound = true;
+      if ((narrowedRules as readonly string[]).includes(rule)) {
+        const narrowing = judged?.[rule];
+        if (judged === undefined || narrowing === undefined) {
+          sound = false;
+          line += ", its narrowing not judged";
+        } else if (narrowing === null) line += ", narrowed none";
+        else {
+          sound = narrowing.sound;
+          if (!sound) total.unsound++;
+          const unsound = narrowing.unsound.slice(0, 5).map(({ test, item }) => `${test} ran ${item}`);
+          line += `, narrowed ${narrowing.files.length} files and ${narrowing.cases} cases: ${sound ? "sound" : `UNSOUND (${unsound.join("; ")}${narrowing.unsound.length > 5 ? `; ${narrowing.unsound.length - 5} more` : ""})`}`;
+        }
+      }
+      if (missed.length === 0 && sound) total.meeting++;
+      return line;
     });
-    lines.push(`${sha.slice(0, 9)}\t${said.join(", ")}`);
+    lines.push(`${sha.slice(0, 9)}\t${said.join("; ")}`);
   }
   return { lines, totals };
 }

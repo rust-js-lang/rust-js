@@ -10,7 +10,7 @@
 //   bun scripts/ci.ts control-parts          # in CI: the jobs a `--corpus` dispatch's shared control runs in, `parts` and `count` for $GITHUB_OUTPUT
 //   bun scripts/ci.ts nets                  # in CI: which of a job of nets' nets ran, and which failed, from its `STEPS`
 //   bun scripts/ci.ts prune-cache [--dry-run]    # in CI, after each check, nightly and test map: each cache family's newest 8 kept
-//   bun scripts/ci.ts shadow-missed <junit dir> <selection.json> <out>  # in CI, each test shard: each rule in shadow's misses of its failed tests
+//   bun scripts/ci.ts shadow-missed <junit dir> <selection.json> <out> [--narrowing]  # in CI, each test shard: each rule in shadow's misses of its failed tests; the first, each judged rule's narrowing
 //   bun scripts/ci.ts shadow-misses [--runs=30]  # each rule in shadow's misses across main's last checks, what its switch is judged by (ADR 1210)
 //
 // A run whose snapshots or rustc's lists differ uploads what blessing them
@@ -25,7 +25,7 @@ import { changedCases, changePicks, ROWS_PARTS, rowsShards, touchesAsync, touche
 import { changedSince, controlRuns, corpusCaseNames, type Mutation, mutationFile, mutations, TESTS_AS_IT_IS, testSet, testTimeout, wasmSplit } from "./mutations";
 import { outcome, type Selection, selectChange, suiteFiles } from "./select";
 import { downloaded } from "./artifacts";
-import { failedInDir, missesAcross, type Verdict, verdictOf } from "./selector-audit";
+import { failedInDir, missesAcross, type Verdict, verdictOf, verdictRead } from "./selector-audit";
 import { browsers, caseFiles, controlParts, dealtByGroup, machine, drivesBrowser, fewestShards, type ShardFacts, shardFacts, shardTimings, testFileSeconds, timingsByShard, timingsUnder } from "./shard";
 import { timed, timings } from "./timing";
 
@@ -1022,11 +1022,16 @@ export function controlPartsOutput(count: number): string {
  * tests its JUnit reports in `junit` failed, what each rule's selection in
  * `selection` leaves out, written to `out`, a few bytes its shard keeps as
  * `shadow-missed-<n>`, and said in a line a rule for the step's summary. */
-function shadowMissed(junit: string, selection: string, out: string) {
-  const verdict = existsSync(selection) ? verdictOf(JSON.parse(readFileSync(selection, "utf8")), failedInDir(junit)) : {};
+function shadowMissed(junit: string, selection: string, out: string, narrowing: boolean) {
+  if (!existsSync(selection)) return;
+  const verdict = verdictOf(JSON.parse(readFileSync(selection, "utf8")), failedInDir(junit), narrowing);
   mkdirSync(join(out, ".."), { recursive: true });
   writeFileSync(out, JSON.stringify(verdict));
-  for (const [rule, missed] of Object.entries(verdict)) console.log(`shadow ${rule}: missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`);
+  for (const [rule, missed] of Object.entries(verdict.missed)) console.log(`shadow ${rule}: missed ${missed.length}${missed.length > 0 ? ` (${missed.join(", ")})` : ""}`);
+  for (const [rule, narrowed] of Object.entries(verdict.narrowed ?? {})) {
+    if (narrowed === null) console.log(`shadow ${rule}: narrowed none`);
+    else console.log(`shadow ${rule}: narrowed ${narrowed.files.length} files and ${narrowed.cases} cases, ${narrowed.sound ? "sound" : `UNSOUND: ${narrowed.unsound.map(({ test, item }) => `${test} ran ${item}`).join("; ")}`}`);
+  }
 }
 
 /** Each rule in shadow's misses across `main`'s last `count` completed
@@ -1040,11 +1045,13 @@ function shadowMisses(count: number) {
     const into = join(root, "target", "shadow-missed", String(run.databaseId));
     if (!downloaded(run.databaseId, ["--pattern=shadow-missed-*"], into)) return { sha: run.headSha, shards: undefined };
     const files = existsSync(into) ? readdirSync(into, { recursive: true }).map(String).filter((name) => name.endsWith(".json")) : [];
-    return { sha: run.headSha, shards: files.map((name) => JSON.parse(readFileSync(join(into, name), "utf8")) as Verdict) };
+    return { sha: run.headSha, shards: files.map((name): Verdict => verdictRead(JSON.parse(readFileSync(join(into, name), "utf8")))) };
   });
   const { lines, totals } = missesAcross(verdicts);
   for (const line of lines) console.log(line);
-  for (const [rule, { missed, checks }] of Object.entries(totals)) console.log(`${rule}: ${missed} missed in ${checks} of main's last ${listed.length} checks with a verdict`);
+  for (const [rule, { missed, unsound, checks, meeting }] of Object.entries(totals)) {
+    console.log(`${rule}: ${missed} missed and ${unsound} unsound narrowings in ${checks} of main's last ${listed.length} checks with a verdict; ${meeting} meet its switch's condition (a verdict, none missed, every narrowing judged sound)`);
+  }
 }
 
 if (import.meta.main) {
@@ -1065,10 +1072,10 @@ if (import.meta.main) {
     else if (command === "control-parts") console.log(controlPartsOutput(controlParts(machine().cores, corpusCaseNames().length, testTimeout)));
     else if (command === "nets") console.log(netsSummary(JSON.parse(process.env.STEPS ?? "{}")));
     else if (command === "prune-cache") await pruneCache(rest.includes("--dry-run"));
-    else if (command === "shadow-missed") shadowMissed(rest[0] ?? "", rest[1] ?? "", rest[2] ?? "");
+    else if (command === "shadow-missed") shadowMissed(rest[0] ?? "", rest[1] ?? "", rest[2] ?? "", rest.includes("--narrowing"));
     else if (command === "shadow-misses") shadowMisses(Number(rest.find((arg) => arg.startsWith("--runs="))?.slice("--runs=".length) ?? 30));
     else {
-      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run] | shadow-missed <junit dir> <selection.json> <out> | shadow-misses [--runs=30]");
+      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run] | shadow-missed <junit dir> <selection.json> <out> [--narrowing] | shadow-misses [--runs=30]");
       process.exit(2);
     }
   } catch (error) {

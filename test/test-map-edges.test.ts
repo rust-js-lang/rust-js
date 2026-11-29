@@ -332,4 +332,22 @@ test("a hunk's lines are the items they're of: a header written again, a body's 
   // name the added lines write, as before.
   const macros = [...text.slice(0, 23), "macro_rules! m { () => {} }"];
   expect(of(macros, [[4, 4, rewritten, was(4, 4)]])).toEqual([0, 2, 3]);
+  // What each change touched, which a narrowing's judge asks of the tests
+  // a shadow leaves out (`Changed`, #2608): the functions whose code it
+  // changed, and the names of the other items it changed, brought in or
+  // took away.
+  const changed = (hunks: [number, number, string[], string[]][]) => {
+    const picked = pick(map, [{ file: "src/a.rs", hunks }], files, [], { text: () => text.join("\n"), naming: () => [] });
+    return picked.kind === "picked" ? picked.changed : picked;
+  };
+  expect(changed([[4, 4, rewritten, was(4, 4)]])).toEqual({ functions: [0], names: [] });
+  expect(changed([[12, 1, ["    #[inline(always)]"], was(12, 1)]])).toEqual({ functions: [1], names: [] });
+  expect(changed([[22, 1, ["use crate::new::Fresh;"], was(22, 1)]])).toEqual({ functions: [], names: ["Fresh"] });
+  expect(changed([[23, 1, ["pub enum Gone {}"], was(23, 1)]])).toEqual({ functions: [], names: ["Gone"] });
+  expect(changed([[9, 0, ["", "    pub fn fresh(&self) {}"], []]])).toEqual({ functions: [], names: ["fresh"] });
+  // A `use` taken away: the name it brought in, which what named it no
+  // longer finds.
+  expect(changed([[22, 1, [""], was(22, 1)]])).toEqual({ functions: [], names: ["Fresh"] });
+  // Without edges, nothing's said of what changed.
+  expect(pick({ ...map, edges: null }, [{ file: "src/a.rs", hunks: [[6, 1, ["        let x = local + 1;"], was(6, 1)]] }], files, [], { text: () => text.join("\n"), naming: () => [] })).not.toHaveProperty("changed");
 });

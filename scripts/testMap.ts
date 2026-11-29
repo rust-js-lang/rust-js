@@ -450,11 +450,19 @@ export type Change = { file: string; hunks: Hunk[] | "new"; now?: string; simila
 /** What a change runs: the files and cases it can affect, or all of them,
  * and why. */
 export type Picked =
-  | { kind: "picked"; files: string[]; cases: string[]; forms: string[]; functions: number[]; why: string }
+  | { kind: "picked"; files: string[]; cases: string[]; forms: string[]; functions: number[]; why: string; changed?: Changed }
   // `mapBehind`: the map can't place it as it is now, its lines changed
   // since the map's commit, its file new or moved too far (`mapLines`),
   // which a map recorded again answers; not a site it never could (#2349).
   | { kind: "all"; why: string; mapBehind?: true };
+
+/** What a change touched, by the edges (#2608): the map's functions whose
+ * code it changed, its own lines' or a definition's with functions; and
+ * the names of the other items it changed, added or took away, a
+ * constant's, a type's, a variant's and its enum's, a `use`'s leaf. A
+ * narrowing's judge asks whether a test the shadow left out ran any of
+ * them (`narrowingOf`). */
+export type Changed = { functions: number[]; names: string[] };
 
 /** The test files of the corpus's cases, whose each case is a test of its
  * own: the corpus's, and the corpus built with std's iterator structs
@@ -662,6 +670,23 @@ export function readsSources(file: string): boolean {
 export function pick(map: TestMap, changes: Change[], files: string[], cases: string[], sources: Sources = sourcesAt(map.commit)): Picked {
   const touched = new Set<number>();
   const reach = edgeReach(map);
+  // What the change touched, by the edges (`Changed`).
+  const changedFns = new Set<number>();
+  const changedNames = new Set<string>();
+  const itemName = (file: string, lines: [number, number] | undefined) => {
+    const text = lines === undefined ? undefined : linesRead(file)?.[lines[0] - 1];
+    // A `use`'s names are its leaves', which `introducedAt` says.
+    if (text === undefined || /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:use|extern\s+crate)\s/.test(text)) return undefined;
+    return /\b(?:fn|const|static|struct|enum|union|trait|type|mod|macro_rules!)\s+([A-Za-z_]\w*)/.exec(text)?.[1] ?? implHeader.exec(text)?.[2] ?? /^\s*(?:pub(?:\([^)]*\))?\s+)?([A-Za-z_]\w*)/.exec(text)?.[1];
+  };
+  // The definition a change's line is of: its functions, or of one with
+  // none, its name and its holder's, a variant's enum's.
+  const noteDef = (at: NonNullable<ReturnType<typeof edgeReach>>, file: string, from: number, to = from) => {
+    const def = at.defAt(file, from, to);
+    if (def === undefined) return;
+    if (def.fns.length > 0) for (const f of def.fns) changedFns.add(f);
+    else for (const name of [itemName(file, def.lines), itemName(file, def.parent)]) if (name !== undefined) changedNames.add(name);
+  };
   // Each function's spans, by file, and the lines from its first to its last.
   const spans = new Map<string, { at: number; from: number; to: number }[]>();
   const extent = map.functions.map(({ spans: of }) => [of[0]?.[0] ?? 0, of.at(-1)?.[1] ?? -1] as const);
@@ -775,7 +800,9 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
     // seen in it alone.
     const lines = count === 0 ? [from, from + 1] : Array.from({ length: count }, (_, at) => from + at);
     if (count === 0 ? holding(file, from).some((f) => holding(file, from + 1).includes(f)) : lines.every((line) => holding(file, line).length > 0)) {
-      return count === 0 ? holding(file, from).filter((f) => holding(file, from + 1).includes(f)) : lines.flatMap((line) => holding(file, line));
+      const own = count === 0 ? holding(file, from).filter((f) => holding(file, from + 1).includes(f)) : lines.flatMap((line) => holding(file, line));
+      for (const f of own) changedFns.add(f);
+      return own;
     }
     // What names a definition of a name the added lines bring in, an
     // item's or a `use`'s, which may now resolve to theirs (`named`): of
@@ -783,6 +810,9 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
     // didn't bring in at the same path as the same kind (#2654).
     const introduced = introducedAt(file, from, count, added, removed);
     if (typeof introduced === "string") return `${file}'s change at line ${from}: ${introduced}`;
+    // And the names it took away, which what named them no longer finds.
+    const gone = removed === undefined ? undefined : introducedAt(file, from, count, removed, added);
+    for (const name of [...introduced.names, ...(gone === undefined || typeof gone === "string" ? [] : gone.names)]) changedNames.add(name);
     const named = introduced.names.length === 0 ? [] : reach.named(introduced.names);
     if (named === undefined) return `${file}'s change at line ${from} brings in ${introduced.names.join(", ")}, and the map's edges have no names to say what they may take the place of`;
     // A glob's names, which no edge says, may take the place of the
@@ -799,6 +829,8 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       const itemLevel = between === undefined || (header !== undefined && itemsContainer.test(header));
       if (itemLevel && !endsInAttribute(added)) return shadowed;
       const start = itemLevel ? attachedBelow(reach, file, from, from + 1) : undefined;
+      if (start !== undefined) noteDef(reach, file, start);
+      else noteDef(reach, file, from, from + 1);
       const reached = start !== undefined ? reach(file, start) : reach(file, from, from + 1);
       if (reached !== undefined) return [...reached, ...shadowed];
       return shadowed;
@@ -808,6 +840,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       const counted = holding(file, line);
       if (counted.length > 0) {
         found.push(...counted);
+        for (const f of counted) changedFns.add(f);
         continue;
       }
       const text = linesRead(file)?.[line - 1];
@@ -815,6 +848,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
       // An attribute's line above an item, its doc comment's too: the
       // item's below it, not the definition holding both (#2654).
       const start = attachedBelow(reach, file, line, line);
+      noteDef(reach, file, start ?? line);
       const reached = reach(file, start ?? line);
       if (reached !== undefined) {
         found.push(...reached);
@@ -1441,6 +1475,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
         const introduced = introducedBy(text.split("\n"));
         const shadowed = typeof introduced === "string" ? introduced : reach.named(introduced.names);
         if (typeof shadowed === "string" || shadowed === undefined) return { kind: "all", why: `${file} is new since the map's commit${typeof shadowed === "string" ? `: ${shadowed}` : ", and the map's edges have no names"}` };
+        if (typeof introduced !== "string") for (const name of introduced.names) changedNames.add(name);
         for (const f of shadowed) touched.add(f);
         continue;
       }
@@ -1640,6 +1675,7 @@ export function pick(map: TestMap, changes: Change[], files: string[], cases: st
     cases: pickedCases,
     forms: pickedForms,
     functions: [...touched],
+    ...(reach === undefined ? {} : { changed: { functions: [...changedFns].sort((a, b) => a - b), names: [...changedNames].sort() } }),
     why: `${touched.size} of the compiler's functions changed${visibilityOnly === 0 ? "" : `, ${visibilityOnly} visibility change${visibilityOnly === 1 ? "" : "s"} of names declared once, which select nothing`}`,
   };
 }
