@@ -15,8 +15,8 @@ use crate::Body;
 use crate::call_graph::Crate;
 use crate::library::Foreign;
 use crate::recognition::{
-    StdItem, fmt_trait_called, formatted_parts, is_err_variant, is_generic_fmt_result, is_std_def,
-    is_write_result_type, of_files, of_io_reading, std_item,
+    StdItem, fmt_trait_called, formatted_parts, gives_a_slice_writer, is_byte_slice, is_err_variant,
+    is_generic_fmt_result, is_std_def, is_write_result_type, of_io_reading, std_io_may_fail, std_item,
 };
 use rust_js_program::collections::IndexSet;
 use rustc_middle::thir::ExprKind;
@@ -73,6 +73,9 @@ pub(super) fn failing_fns<'tcx>(
     // std's `write_all` (#1072).
     let mut erring: IndexSet<DefId> = IndexSet::default();
     let mut gives_errors: Vec<(DefId, DefId)> = Vec::new();
+    // Whether a `&mut [u8]` is a writer generic code or a `dyn` writes
+    // through, whose `write_all` may fail past its room (#2656).
+    let mut slice_writers = false;
     for body in all_bodies {
         // A closure's own, which its call resolves to, not its maker's (#1042).
         let caller = body.def_id;
@@ -90,7 +93,15 @@ pub(super) fn failing_fns<'tcx>(
         // A value made a `&dyn Debug` or a `&dyn Display`, a derived
         // `Debug`'s field or a `Debug` builder's step, `entry(&bad)`, which
         // std formats through the object, a call no call names (#1557).
-        let mut shows = dyn_formatted(tcx, body);
+        let made = dyns_made(tcx, body);
+        let fmt_traits = [StdItem::Debug, StdItem::Display].map(|item| std_item(tcx, item));
+        let mut shows: Vec<_> = (made.iter().copied())
+            .filter(|(principal, _)| fmt_traits.contains(principal))
+            .collect();
+        // A `&mut [u8]` made a `dyn io::Write`, whose `write_all` may fail
+        // (`std_io_may_fail`, #2656).
+        slice_writers |=
+            (made.iter()).any(|&(principal, from)| is_std_def(tcx, principal, StdItem::IoWrite) && is_byte_slice(from));
         // An `fmt::Arguments` it was given, or read from a place, which may
         // hold any value, formatted where it's written (#1565): its writers'
         // `Err` may be what a write of it gives, as a dictionary's may.
@@ -206,11 +217,15 @@ pub(super) fn failing_fns<'tcx>(
             }
             // A call of std's files, which the OS may refuse, a `File`'s
             // write or `fs::remove_file`, or that opens one, which generic
-            // code may be given to write (#1156).
-            if of_files(tcx, callee, args) {
+            // code may be given to write (#1156); or a `&mut [u8]`'s
+            // `write_all` past its room (`std_io_may_fail`, #2656).
+            if std_io_may_fail(tcx, callee, args) {
                 failing.insert(caller);
                 continue;
             }
+            // One given std's `Write for &mut [u8]` for its `W: io::Write`,
+            // whose write through its dictionary may fail (#2656).
+            slice_writers |= gives_a_slice_writer(tcx, callee, args);
             // std's iterator code that gives a write's result of what it
             // steps, `collect()` of `map(|w| writeln!(out, ..))`'s items or
             // `try_for_each(|w| writeln!(..))`: an `Err` of an item, which may
@@ -269,7 +284,7 @@ pub(super) fn failing_fns<'tcx>(
     // `T`'s `fmt` or `write` may give (#1156). What calls it and fails is
     // counted itself.
     let writes_fail = |failing: &IndexSet<DefId>| failing.iter().any(|&id| !of_io_reading(tcx, id));
-    let any = writes_fail(&failing) || writer_fails || foreign.writes_may_fail();
+    let any = writes_fail(&failing) || writer_fails || slice_writers || foreign.writes_may_fail();
     // A dictionary's may fail as the library's own writes may, not as only
     // what its consumers give it through a `dyn` may: those are its
     // consumers' to compile, where what they give may fail.
@@ -374,18 +389,18 @@ fn formats_given_arguments<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> bool {
     (mir.body.args_iter()).any(|arg| arguments(mir.body.local_decls[arg].ty))
 }
 
-/// Each value `body` makes a `&dyn Debug` or a `&dyn Display`, as std's
-/// derived `Debug` and its builders are given a field: the trait, and the
-/// value's type. Of its THIR, or of a body of MIR alone, a library's the
-/// crate compiles (ADR 0914), its MIR's unsizing casts.
-fn dyn_formatted<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> Vec<(DefId, ty::Ty<'tcx>)> {
-    let fmt_traits = [StdItem::Debug, StdItem::Display].map(|item| std_item(tcx, item));
+/// Each value `body` makes a `dyn` of a trait, its principal, and the
+/// value's type behind its references: a `&dyn Debug` or a `&dyn Display`,
+/// as std's derived `Debug` and its builders are given a field, and a `&mut
+/// dyn io::Write` of a `&mut [u8]` (#2656). Of its THIR, or of a body of
+/// MIR alone, a library's the crate compiles (ADR 0914), its MIR's
+/// unsizing casts.
+fn dyns_made<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>) -> Vec<(DefId, ty::Ty<'tcx>)> {
     let formatted = |to: ty::Ty<'tcx>, from: ty::Ty<'tcx>| {
         let ty::Dynamic(traits, ..) = to.peel_refs().kind() else {
             return None;
         };
-        let principal = traits.principal_def_id()?;
-        fmt_traits.contains(&principal).then(|| (principal, from.peel_refs()))
+        Some((traits.principal_def_id()?, from.peel_refs()))
     };
     if body.root().is_some() {
         return (body.thir.exprs.iter())
@@ -455,7 +470,7 @@ pub fn call_may_fail<'tcx>(
     if !failing.any {
         return false;
     }
-    if of_io_reading(tcx, def_id) || of_files(tcx, def_id, args) {
+    if of_io_reading(tcx, def_id) || std_io_may_fail(tcx, def_id, args) {
         return true;
     }
     match resolve_in(tcx, typing_env, caller, def_id, args) {

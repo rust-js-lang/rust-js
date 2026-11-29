@@ -668,4 +668,12 @@ export const mutations: Mutation[] = [
     replace: "                \"$jsonErrorDyn\"\n",
     tests: ["test/serde-path.test.ts", "-t", "shown as the crate"],
   },
+  {
+    name: "dyn-of-a-held-mut-ref-as-the-object",
+    breaks: "a `&mut r` of `r = &mut v` made a `&mut dyn Trait` holds the object, where its impl, `impl<T> Trait for &mut T`'s, takes generic code's box of its in-place cell: `self.value` is read of the array, undefined (#2662)",
+    file: "crates/rust-js-lower/src/traits/dyns.rs",
+    find: "                && let Some(crossing) = self.held_self(tr.def_id, pointee)\n",
+    replace: "                && let Some(crossing) = self.held_self(tr.def_id, pointee).filter(|_| false)\n",
+    tests: ["test/corpus.test.ts", "-t", "^dyn_of_a_mut_ref_to_an_object\\.rs$"],
+  },
 ];

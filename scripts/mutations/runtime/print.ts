@@ -143,7 +143,7 @@ export const mutations: Mutation[] = [
     name: "slice-writer-unadvanced",
     breaks: "std's `Write for &mut [u8]` writes its bytes but doesn't re-point the slice past them, the next write over them (#1282)",
     file: "crates/rust-js-program/src/runtime/print.js",
-    find: "  w.value = $view(room, n);\n",
+    find: "  w.value = $cellOf($view(room, n));\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^mut_ref_of_a_mut_slice.rs$"],
   },

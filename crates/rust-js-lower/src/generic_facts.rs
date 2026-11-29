@@ -1021,6 +1021,26 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         })
     }
 
+    /// The crossing of the caller's `&mut` to a place of `self_ty`'s, given
+    /// where a method of `trait_id` takes its `&mut self`, its impl's
+    /// dictionary, which takes it in generic code's form, as every
+    /// dictionary does: of a `&mut` to an object, `self_ty` itself that
+    /// `&mut`, a `Form::HeldBox`, the place's held cell, `$heldCellOf`,
+    /// whose `value` is the object's in-place cell (#1300). A `dyn`'s pair
+    /// made of it holds that (#2662), and a concrete call of std's `Write
+    /// for &mut [u8]` gives it, whose dictionary re-points that cell
+    /// (#2656). `None` where the caller's form is generic code's.
+    pub fn held_self(&self, trait_id: DefId, self_ty: Ty<'tcx>) -> Option<Crossing<'tcx>> {
+        if !self.in_generic_box(self_ty) {
+            return None;
+        }
+        let tcx = self.tcx;
+        let declared = ty::GenericArgs::identity_for_item(tcx, trait_id).type_at(0);
+        let mut_ref = |ty| Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, ty);
+        let crossing = (trait_id, mut_ref(declared), mut_ref(self_ty));
+        self.form_differs(Form::HeldBox, crossing).then_some(crossing)
+    }
+
     /// How generic code `def_id` holds a reference its caller gives where
     /// its `declared` type goes, `instantiated` the caller's `&C` or `&mut
     /// C`, which a bound by std's `IntoIterator` on it reads (ADR 0457):

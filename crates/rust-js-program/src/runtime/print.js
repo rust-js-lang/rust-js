@@ -463,15 +463,18 @@ const $vecWriter = {
   writeFmt: (w, args) => $ioWriteFmt($vecWriter.writeAll)(w, args),
   flush: () => {},
 };
-// std's `Write for &mut [u8]`, given in a box, `w.value` the slice: its bytes
-// written at its front, as many as it has room for, and the slice re-pointed
-// past them, as std's takes the rest, `*self = &mut take(self)[n..]`; its
-// `write_all` std's, a write of what fits and `WriteZero` past it (#1282).
+// std's `Write for &mut [u8]`, given `&mut self` as every dictionary is, as
+// generic code holds a `&mut [u8]`: a box of the slice's in-place cell, its
+// `value.value` the slice (ADR 0454, #2656). Its bytes written at its front,
+// as many as it has room for, and the slice re-pointed past them, the box
+// given the rest's cell, as std's takes the rest, `*self = &mut
+// take(self)[n..]`; its `write_all` std's, a write of what fits and
+// `WriteZero` past it (#1282).
 const $sliceWrite = (w, bytes) => {
-  const room = w.value;
+  const room = w.value.value;
   const n = Math.min(room.length, bytes.length);
   for (let i = 0; i < n; i++) room[i] = bytes[i];
-  w.value = $view(room, n);
+  w.value = $cellOf($view(room, n));
   return { TAG: "Ok", _0: n };
 };
 const $sliceWriter = {

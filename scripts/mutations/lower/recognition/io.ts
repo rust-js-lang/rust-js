@@ -283,4 +283,20 @@ export const mutations: Mutation[] = [
     replace: "        matches!(self, ByteSource::Deque)\n",
     tests: ["test/io-readers.test.ts"],
   },
+  {
+    name: "slice-write-all-never-fails",
+    breaks: "a `&mut [u8]`'s `write_all` past its room is taken to succeed, so the `Err(WriteZero)` it gives is thrown past the caller's `map_err`, a panic (#2656)",
+    file: "crates/rust-js-lower/src/recognition/io.rs",
+    find: "            && this.is_some_and(super::fmt::is_byte_slice)\n",
+    replace: "            && this.is_some_and(|_| false)\n",
+    tests: ["test/corpus.test.ts", "-t", "^a_mut_slice_written_by_generic_code_and_past_its_room\\.rs$"],
+  },
+  {
+    name: "slice-writer-given-never-fails",
+    breaks: "a `&mut [u8]` given to generic code for its `W: io::Write` isn't one whose write may fail, so where nothing else the crate writes may, its `write_all` past its room is `Ok(())` (#2656)",
+    file: "crates/rust-js-lower/src/recognition/io.rs",
+    find: "                is_std_def(tcx, bound.def_id(), StdItem::IoWrite)\n",
+    replace: "                false && is_std_def(tcx, bound.def_id(), StdItem::IoWrite)\n",
+    tests: ["test/corpus.test.ts", "-t", "^a_mut_slice_written_by_generic_code_alone\\.rs$"],
+  },
 ];

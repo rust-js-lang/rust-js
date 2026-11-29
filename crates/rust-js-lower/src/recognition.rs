@@ -13,8 +13,9 @@ pub(crate) use fmt::is_byte_slice;
 pub(crate) use fmt::{is_fmt_argument, is_std_formatting};
 mod io;
 pub use io::{
-    ByteSource, IoOp, fs_type, in_io_dictionary, is_buf_reader, is_file_handle, is_std_reader, is_std_reader_impl,
-    makes_empty_string, of_files, of_io_reading, reads_through_own_reader, reads_to_string, std_reader_sources,
+    ByteSource, IoOp, fs_type, gives_a_slice_writer, in_io_dictionary, is_buf_reader, is_file_handle, is_std_reader,
+    is_std_reader_impl, makes_empty_string, of_io_reading, reads_through_own_reader, reads_to_string, std_io_may_fail,
+    std_reader_sources,
 };
 mod held;
 mod iterators;

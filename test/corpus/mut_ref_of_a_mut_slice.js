@@ -13,6 +13,7 @@ import {
   $debugUtf8Error,
   $fmtWritten,
   $fromUtf8,
+  $heldCellOf,
   $ioErrorDebug,
   $lines,
   $live,
@@ -132,47 +133,61 @@ export function main() {
   // std's `Write for &mut [u8]`, which advances the slice.
   const storage = new Array(12).fill(0);
   let cursor = storage;
-  $sliceWriter.writeAll(
-    {
-      get value() {
-        return cursor;
-      },
-      set value(value) {
-        cursor = value;
-      },
-    },
-    [104, 101, 97, 100],
-  );
-  $sliceWriter.writeFmt(
-    {
-      get value() {
-        return cursor;
-      },
-      set value(value) {
-        cursor = value;
-      },
-    },
-    () => {
-      const f = $sink();
-      try {
-        f.write("-42-");
-      } catch (error) {
-        throw $fmtWritten(error, f.done());
-      }
-      return f.done();
-    },
-  );
-  const left = cursor.length;
-  const written = $unwrapOk(
-    $sliceWriter.write(
-      {
+  const result = $writeTry(() =>
+    $sliceWriter.writeAll(
+      $heldCellOf({
         get value() {
           return cursor;
         },
         set value(value) {
           cursor = value;
         },
+      }),
+      [104, 101, 97, 100],
+    ),
+  );
+  $writeExpect(
+    result,
+    "called `Result::unwrap()` on an `Err` value",
+    "test/corpus/mut_ref_of_a_mut_slice.rs:86:31",
+  );
+  const result$1 = $writeTry(() =>
+    $sliceWriter.writeFmt(
+      $heldCellOf({
+        get value() {
+          return cursor;
+        },
+        set value(value) {
+          cursor = value;
+        },
+      }),
+      () => {
+        const f = $sink();
+        try {
+          f.write("-42-");
+        } catch (error) {
+          throw $fmtWritten(error, f.done());
+        }
+        return f.done();
       },
+    ),
+  );
+  $writeExpect(
+    result$1,
+    "called `Result::unwrap()` on an `Err` value",
+    "test/corpus/mut_ref_of_a_mut_slice.rs:87:32",
+  );
+  const left = cursor.length;
+  const written = $unwrapOk(
+    $sliceWriter.write(
+      $heldCellOf({
+        get value() {
+          return cursor;
+        },
+        set value(value) {
+          cursor = value;
+        },
+      }),
       [111, 118, 101, 114, 102, 108, 111, 119, 105, 110, 103, 33],
     ),
     "test/corpus/mut_ref_of_a_mut_slice.rs:89:49",
@@ -187,16 +202,23 @@ export function main() {
   // `(&mut buf[..])` as the issue writes it.
   const buf = new Array(8).fill(46);
   let tmp = $view(buf, 2, "test/corpus/mut_ref_of_a_mut_slice.rs:94:14");
-  $sliceWriter.writeAll(
-    {
-      get value() {
-        return tmp;
-      },
-      set value(value) {
-        tmp = value;
-      },
-    },
-    [97, 98],
+  const result$2 = $writeTry(() =>
+    $sliceWriter.writeAll(
+      $heldCellOf({
+        get value() {
+          return tmp;
+        },
+        set value(value) {
+          tmp = value;
+        },
+      }),
+      [97, 98],
+    ),
+  );
+  $writeExpect(
+    result$2,
+    "called `Result::unwrap()` on an `Err` value",
+    "test/corpus/mut_ref_of_a_mut_slice.rs:94:38",
   );
   const value = $fromUtf8(buf);
   console.log(
@@ -206,7 +228,7 @@ export function main() {
   // std's `Read for &[u8]`, which advances its shared slice.
   let reader = [111, 110, 101, 32, 116, 119, 111, 32, 116, 104, 114, 101, 101];
   const word = [0, 0, 0, 0];
-  const result = $writeTry(() =>
+  const result$3 = $writeTry(() =>
     $sliceReader.readExact(
       {
         get value() {
@@ -220,7 +242,7 @@ export function main() {
     ),
   );
   $writeExpect(
-    result,
+    result$3,
     "called `Result::unwrap()` on an `Err` value",
     "test/corpus/mut_ref_of_a_mut_slice.rs:100:34",
   );

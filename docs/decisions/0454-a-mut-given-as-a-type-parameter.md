@@ -1106,3 +1106,27 @@ Rc/a Box, given to generic code by an impl over &mut T", and the mutations
 `impl-self-mut-object-unasked` and `impl-self-own-mut-refused` (the
 `&mut` itself at the top stays given, as `mut_given_as_type_param.rs` and
 four more cases hold).
+
+## Amendment: a `dyn` of a place's `&mut` to an object holds its held cell (2026-11-29, #2662)
+
+`let d: &mut dyn Push = &mut r` of `r = &mut v`, whose `Self` is `&mut
+Vec<u8>`, crashed: its impl, `impl<T: Push + ?Sized> Push for &mut T`'s (or
+std's `$mutWriter($vecWriter)`), takes `&mut self` as generic code holds it,
+a box of the object's in-place cell, and the pair, made in `unsize_trait`'s
+branch for a `&mut` that's a cell, held the place itself, its `value` the
+array. The branch below it already gave a `&mut` to an object held
+elsewhere so (#1414); a place's never reached it.
+
+The pair holds what generic code given `&mut r` holds, `$heldCellOf` of the
+place's handle, which reads the object's cell and writes the place, so a
+write of the whole re-points it: `$dynCell($heldCellOf({ get value() { return
+r; }, set value(value) { r = value; } }), refMutTPush(vecPush))`. One answer,
+`held_self` (`generic_facts.rs`), the crossing of a `&mut` to a `Self` that's
+a `&mut` to an object given where a trait's method takes `&mut self`, which a
+concrete call of std's `Write for &mut [u8]` asks too (ADR 0392's amendment
+of the same date).
+
+ADR 0262's case: results change, so Rust's behavior. Held by the corpus case
+`dyn_of_a_mut_ref_to_an_object.rs` (a crate's trait and std's `io::Write`) and
+`a_mut_slice_written_as_a_dyn_alone.rs`, and the mutation
+`dyn-of-a-held-mut-ref-as-the-object`.

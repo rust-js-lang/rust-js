@@ -81,14 +81,23 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     true => receiver,
                     false => crate::mut_refs::boxed(receiver),
                 };
-                // A `&mut [u8]` writer's box re-points what it holds past
-                // what's written (`$sliceWriter`, #1282): of a variable, a
-                // handle on it, so the caller's slice is re-pointed too,
-                // where a box made for the call would be dropped with it.
-                let slice_writer = crate::recognition::is_byte_slice(tr.self_ty().peel_refs());
+                // A `Self` that's a `&mut` to an object, std's `Write for &mut
+                // [u8]`'s, which its dictionary re-points past what's written
+                // (#1282): given as generic code holds it, the place's held
+                // cell (`held_self`, #2656); of a variable, a handle on it, so
+                // the caller's slice is re-pointed too, where a box made for
+                // the call would be dropped with it.
+                // A `&mut [u8]`'s, whose call may name `[u8]` behind its
+                // references, as `classify_io_write` reads it: std's impl's
+                // `Self`, `&mut [u8]`.
+                let self_ty = match crate::recognition::is_byte_slice(tr.self_ty()) {
+                    true => ty::Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, tr.self_ty()),
+                    false => tr.self_ty(),
+                };
+                let held = self.held_self(tr.def_id, self_ty);
                 let receiver = match &receiver.kind {
                     rust_js_program::js::ExprKind::Object(props, ..)
-                        if slice_writer
+                        if held.is_some()
                             && let [rust_js_program::js::Prop::Field(key, held)] = props.as_slice()
                             && key == rust_js_program::js::HELD
                             && matches!(held.kind, rust_js_program::js::ExprKind::Var(_)) =>
@@ -105,6 +114,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                         crate::mut_refs::boxed(*place)
                     }
                     (kind, _) => Expr { kind, ..receiver },
+                };
+                let receiver = match held {
+                    Some(crossing) => self.form_given(Form::HeldBox, crossing, receiver, call.span)?,
+                    None => receiver,
                 };
                 let mut given = vec![receiver];
                 given.extend(values.by_ref());

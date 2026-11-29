@@ -478,6 +478,13 @@ the held text joined to the line (#2320).
   piece sees what native Rust's sees. A write's error ends the `write!`
   with it; a value whose `fmt` fails is std's panic (#2652,
   [1135](../decisions/1135-a-write-into-a-writer-a-piece-at-a-time.md)).
+- **A `&mut [u8]` writes what fits and re-points the slice past it,** as
+  std's `Write for &mut [u8]` does, its type known, given to generic code
+  or made a `dyn Write`: its `write_all` and `write!` past its room give
+  `Err(WriteZero)`, a value the caller reads, and the caller's slice is
+  what's left. A `&mut` to a place that holds a `&mut` to an object, made
+  a `&mut dyn Trait`, runs its impl over `&mut T` as generic code would
+  (#2656, #2662, [0392](../decisions/0392-a-writer-of-bytes.md)).
   A `write!` into a `Vec<u8>` or a standard stream, its type known, is its
   text, `$writeText(v, text)`, as `print!`'s is; where a value may fail it
   keeps what was written before it, then panics as std's does, and into

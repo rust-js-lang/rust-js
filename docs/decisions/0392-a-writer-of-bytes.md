@@ -113,3 +113,50 @@ thrown, a value where it's one (ADR 0462). A call of it on a variable,
 `cursor.write_all(b"..")`, is given a handle on the variable, so the
 caller's slice is re-pointed, and `write!(cursor, ..)` is `$sliceWriter`'s
 own, never `$mutWriter`'s of a `[u8]`.
+
+## Amendment: a `&mut [u8]`'s writes may fail, and its dictionary takes generic code's form (2026-11-29, #2656, #2662)
+
+Two wrong answers. Generic code given a `&mut [u8]`, `all(&mut s)` of
+`fn all<B: Write>(b: &mut B)`, wrote nothing: generic code holds a `B` that's
+a `&mut` to an object as the object's in-place cell (ADR 0454), so its `&mut
+B` is a box of that cell, and `$sliceWriter` read the box's `value`, the
+cell, as the slice. And a write past the slice's room, generic or concrete,
+`s.write_all(b"hello")` of a 3-byte slice, threw the `Err(WriteZero)` as a
+panic where the caller's `map_err` reads it: nothing said the write may fail,
+as no write of rust-js's did when this ADR began.
+
+**Every dictionary takes its `Self` in generic code's form; `$sliceWriter` is
+no exception.** Probing non-io traits with `impl<T: Trait> Trait for &mut T`
+(a crate's `Push`, std's `Hasher`, `fmt::Write`, `Read`) found their
+dictionaries all take generic code's box of the object's in-place cell, and
+only two places give them another form: a `dyn` made of a place's `&mut` to
+an object (#2662, ADR 0454's amendment of the same date) and a concrete call
+of `$sliceWriter`, the one std writer whose dictionary is the runtime's own,
+written for the concrete form. So there's no second slice dictionary:
+`$sliceWrite` reads the slice at `w.value.value` and re-points by giving the
+box the rest's cell, `w.value = $cellOf($view(room, n))`, and the two places
+give generic code's form, one owner's answer, `held_self`
+(`generic_facts.rs`): the place's held cell, `$heldCellOf(handle)`. A
+concrete call reads one wrapper longer than it did:
+
+```js
+$sliceWriter.writeAll($heldCellOf({ get value() { return s; }, set value(value) { s = value; } }), bytes);
+```
+
+A call can name `[u8]` behind the references (`classify_io_write` reads it
+so); `std_types/io.rs` asks `held_self` of std's impl's `Self`, `&mut [u8]`.
+
+**A `&mut [u8]`'s `write_all` and `write_fmt` may fail**: `std_io_may_fail`
+(`recognition/io.rs`, which was `of_files`) says so, beside files', not its
+`write`, which writes what fits, nor its `flush`. Where its only writes are
+generic code's or a `dyn`'s, a call's `W: io::Write` bound of a `&mut [u8]`
+(`gives_a_slice_writer`) or a `&mut [u8]` made a `dyn io::Write`
+(`dyns_made`, which was `dyn_formatted`) makes the crate's writes may-fail,
+so a dictionary's write may give its `Err`.
+
+ADR 0262's case: results change, so Rust's behavior. Held by the corpus
+cases `a_mut_slice_written_by_generic_code_and_past_its_room.rs`,
+`a_mut_slice_written_by_generic_code_alone.rs` and
+`a_mut_slice_written_as_a_dyn_alone.rs`, `mut_ref_of_a_mut_slice.rs`, and the
+mutations `slice-write-all-never-fails`, `slice-writer-given-never-fails`,
+`slice-writer-dyn-never-fails` and `slice-writer-given-as-concrete-code-holds-it`.

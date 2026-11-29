@@ -765,6 +765,26 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // the place the cell does (ADR 0099), as it is where it's made
         // (`place_where_made`, #968). A temporary's box is the pair's.
         if self.is_cell(source) {
+            // A place that holds a `&mut` to an object, `&mut r` of `r =
+            // &mut v`, whose `Self`, that `&mut`, its impl takes as generic
+            // code's box, `impl<T: Trait> Trait for &mut T`'s or std's
+            // `Write for &mut [u8]`: the place's held cell, `$heldCellOf`
+            // (`held_self`), as generic code given `&mut r` has it, so a
+            // write of the whole re-points the place (#2662). The pair below
+            // of a `&mut` to an object held elsewhere is so too (#1414).
+            let pointee = self.pointee(source);
+            if let Some(tr) = self.dyn_trait_ref(target, pointee)
+                && let Some(crossing) = self.held_self(tr.def_id, pointee)
+            {
+                let holder = match value.kind {
+                    js::ExprKind::Handle(place, storage) => {
+                        Expr::stored_handle(self.place_where_made(*place, out), storage)
+                    }
+                    kind => Expr { kind, ..value },
+                };
+                let held = self.form_given(Form::HeldBox, crossing, holder, span)?;
+                return self.given_impl(held, (pointee, Some(tr.def_id)), dictionary, target, span);
+            }
             return Ok(match value.kind {
                 js::ExprKind::Handle(place, storage) => {
                     Expr::stored_pair(self.place_where_made(*place, out), dictionary, storage)

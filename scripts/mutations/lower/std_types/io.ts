@@ -111,7 +111,7 @@ export const mutations: Mutation[] = [
     name: "slice-writer-box-dropped",
     breaks: "a `&mut [u8]` writer's call is given a box made for it, so the caller's slice isn't re-pointed past what's written, the next write over it (#1282)",
     file: "crates/rust-js-lower/src/std_types/io.rs",
-    find: "                        if slice_writer\n",
+    find: "                        if held.is_some()\n",
     replace: "                        if false\n",
     tests: ["test/corpus.test.ts", "-t", "^mut_ref_of_a_mut_slice.rs$"],
   },
@@ -146,5 +146,13 @@ export const mutations: Mutation[] = [
     find: "(rust_js_program::js::ExprKind::Handle(place, _), Some(source)) if !source.writes_its_box() => {",
     replace: "(rust_js_program::js::ExprKind::Handle(place, _), Some(source)) if false && !source.writes_its_box() => {",
     tests: ["test/io-readers.test.ts"],
+  },
+  {
+    name: "slice-writer-given-as-concrete-code-holds-it",
+    breaks: "a concrete call of std's `Write for &mut [u8]` gives its dictionary the slice as concrete code holds it, where the dictionary takes generic code's box of its in-place cell, so it reads the slice's length of undefined (#2656)",
+    file: "crates/rust-js-lower/src/std_types/io.rs",
+    find: "                    Some(crossing) => self.form_given(Form::HeldBox, crossing, receiver, call.span)?,\n",
+    replace: "                    Some(_) => receiver,\n",
+    tests: ["test/corpus.test.ts", "-t", "^mut_ref_of_a_mut_slice\\.rs$"],
   },
 ];

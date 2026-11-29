@@ -222,13 +222,36 @@ pub fn fs_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Option<Symbol> {
     }
 }
 
-/// Whether `id` of `args` is a call of std's files, which may fail (#1156):
-/// a function of `std::fs`'s, a `File`'s own or an `OpenOptions`'s, or one
-/// of `io::Write`'s of a `File`, whose writes the OS may refuse.
-pub fn of_files<'tcx>(tcx: TyCtxt<'tcx>, id: DefId, args: ty::GenericArgsRef<'tcx>) -> bool {
+/// Whether `id` of `args` is a call of std's io that may fail: of std's
+/// files (#1156), a function of `std::fs`'s, a `File`'s own or an
+/// `OpenOptions`'s, or one of `io::Write`'s of a `File`, whose writes the
+/// OS may refuse; or `write_all` or `write_fmt` of std's `Write for &mut
+/// [u8]`, which give `Err(WriteZero)` past its room (#2656). Not its
+/// `write`, which writes what fits, nor its `flush`.
+pub fn std_io_may_fail<'tcx>(tcx: TyCtxt<'tcx>, id: DefId, args: ty::GenericArgsRef<'tcx>) -> bool {
+    let write = (tcx.trait_of_assoc(id)).is_some_and(|tr| is_std_def(tcx, tr, StdItem::IoWrite));
+    let this = args.types().next().map(|this| this.peel_refs());
     std_path_under(tcx, id, StdPath::FsMod)
-        || (tcx.trait_of_assoc(id)).is_some_and(|tr| is_std_def(tcx, tr, StdItem::IoWrite))
-            && args.types().next().is_some_and(|this| is_file(tcx, this.peel_refs()))
+        || write && this.is_some_and(|this| is_file(tcx, this))
+        || write
+            && this.is_some_and(super::fmt::is_byte_slice)
+            && matches!(tcx.item_name(id).as_str(), "write_all" | "write_fmt")
+}
+
+/// Whether a call of `id` of `args` gives generic code std's `Write for
+/// &mut [u8]`: a bound of `id`'s, `W: io::Write`, of a `&mut [u8]`, whose
+/// `write_all` may fail (`std_io_may_fail`), so a dictionary's write may
+/// (#2656).
+pub fn gives_a_slice_writer<'tcx>(tcx: TyCtxt<'tcx>, id: DefId, args: ty::GenericArgsRef<'tcx>) -> bool {
+    matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+        && args.len() == tcx.generics_of(id).count()
+        && tcx.param_env(id).caller_bounds().any(|clause| {
+            clause.as_trait_clause().is_some_and(|bound| {
+                let bounded = ty::EarlyBinder::bind(tcx, bound.self_ty().skip_binder()).instantiate(tcx, args);
+                is_std_def(tcx, bound.def_id(), StdItem::IoWrite)
+                    && super::fmt::is_byte_slice(bounded.skip_normalization().peel_refs())
+            })
+        })
 }
 
 /// Whether `id` is std's `io::Cursor`.
