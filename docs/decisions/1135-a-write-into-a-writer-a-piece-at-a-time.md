@@ -1044,8 +1044,8 @@ own `Display` is framed and writes its pieces too, with no second rule.
   `$stderrWriter`, `$vecWriter`, `$sliceWriter` and `$fileWriter` are
   `$ioWriteFmt` over their `write_all`, and `$dynWriter` and `$mutWriter`
   pass it on. A concrete `write!` into a `Vec<u8>` or a standard stream
-  keeps its text form (`$writeText`, `$print`) for now, which a failing or
-  printing `Display` can tell apart: #2657.
+  keeps its text form (`$writeText`, `$print`), which a failing or
+  printing `Display` can tell apart: the next amendment (#2657).
 - A writer's own `write_fmt` is called with the function, as before.
 - Library ABI 51: an older library's io dictionaries took the text.
 
@@ -1064,3 +1064,33 @@ own `write_all`, a failing `write`, an own `write_fmt`, a framed
 `Display`, a relayed `Arguments`, a failing `Display`, and std's writers
 given to generic code); crate pair
 `library_io_writer_written_a_piece_at_a_time`; seven mutations.
+
+## Amendment: a `write!` into a `Vec<u8>` or a standard stream where a value fails or prints (2026-11-29, #2657)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): where no value of the
+`write!` may fail or print, none. A `Vec<u8>`'s or a standard stream's
+chunking can't be seen, so the text form stays, `$writeText(v, text)`.
+Where one may, results change, so Rust's behavior is kept. std writes
+each piece before the value that fails, then `write_fmt` panics; and a
+value that prints as it's written into stdout prints after the pieces
+before it. rust-js made the text first: `""` kept, no panic, and the print
+ahead.
+
+**One owner says which: `format_args!`'s lowering**, whose `fails`
+(`fmt_may_fail`) and `prints` (`shown_may_print`) marks, `Value::Fmt(FmtNew,
+..)` and `Value::Printing`, `format!` and `print!` already read. A
+`write!` into a standard stream reads them as `print!` does
+(`printing_call`, `failing_values`): through the line, or in a `try` whose
+`fmt::Error` is `$fmtPrintFailed`'s panic, std's `write_fmt`'s at its own
+line. One into a `Vec<u8>` of what may fail is its text made a piece at a
+time in a `try`; at a failure `$writeTextFailed` adds what was made, the
+failing value's own pieces too, then raises the same panic. What prints
+while it's formatted into a `Vec<u8>` lands nowhere a piece can be told
+apart, so its text form stays.
+
+Corpus `write_into_a_vec_or_stdout_where_a_value_fails_or_prints` and
+`write_into_a_stream_where_a_value_fails` (a crate where nothing prints, so
+the failing path alone), each against native Rust; four mutations.
+
+The same "none" case for a `File`'s and a `&mut [u8]`'s dictionary call,
+which #2652 gave the sink form, is #2661 (P3).

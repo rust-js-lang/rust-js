@@ -270,17 +270,49 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// `failing_consumer`'s JS, of `value`: what `format!` or `print!`
     /// writes, or `to_string()`'s string of an `of` (ADR 0364). std's
     /// `to_string()` of an `Arguments` is `fmt::format`'s, and panics as it
-    /// does (#1565).
+    /// does (#1565). A `write!` into a standard stream, `writer`, is
+    /// `print!`'s, and one into a `Vec<u8>` keeps what was written before
+    /// the value that fails, then std's `write_fmt` panics (#2657).
     pub fn failing_values(
         &mut self,
         known: Std,
         of: Option<rustc_middle::ty::Ty<'tcx>>,
-        value: Expr,
+        (writer, value): (Option<Expr>, Expr),
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> Expr {
         let js_span = self.js_span(span);
         let mut body = Vec::new();
+        let known = match known {
+            Std::Stream(StreamOp::Write { error }) => {
+                if let Some(stream) = writer.as_ref()
+                    && stream.has_effects()
+                {
+                    out.push(StmtKind::Expr(stream.clone()).at(js_span));
+                }
+                Std::Print { error }
+            }
+            known => known,
+        };
+        if let (Std::WriteText, Some(bytes)) = (known, writer.clone()) {
+            let bytes = match bytes.kind {
+                js::ExprKind::Var(_) => bytes,
+                _ => {
+                    let held = self.fresh(Role::Bytes);
+                    out.push(StmtKind::Const(held.clone(), bytes).at(js_span));
+                    Expr::var(&held)
+                }
+            };
+            let (text, caught) = (self.fresh(Role::Text), self.fresh(Role::Error));
+            append_written(&Expr::var(&text), value, true, js_span, &mut body);
+            let failed = Expr::call_helper(
+                "$writeTextFailed",
+                vec![Expr::var(&caught), bytes.clone(), Expr::var(&text)],
+            );
+            out.push(StmtKind::Let(text.clone(), Some(Expr::str(""))).at(js_span));
+            out.push(StmtKind::TryCatch(body, Some(caught), vec![StmtKind::Expr(failed).at(js_span)]).at(js_span));
+            return Expr::call_helper("$writeText", vec![bytes, Expr::var(&text)]);
+        }
         if let Std::Print { error } = known {
             let (text, caught) = (self.fresh(Role::Text), self.fresh(Role::Error));
             append_written(&Expr::var(&text), value, true, js_span, &mut body);

@@ -394,6 +394,7 @@ pub const MODELS: &[Entry] = &[
     entry("insertStr", Model(Unproven(Why::Collections), &[]), ""),
     entry("intoIter", Model(Unproven(Why::JsOwn), &[]), "ADRs 0061, 0475: a generic `IntoIterator` of an array, its `$iter`"),
     entry("intsOrdered", Glue, ""),
+    entry("ioWriteFmt", Model(Unproven(Why::Outside), &[Row(StdRow::PrintFailed)]), "its rows of `$stdSites`, std's sites of its function's panics").held(Net::StdSites),
     entry("isSortedBy", Model(Unproven(Why::Consumers), &[]), ""),
     entry("isSortedByKey", Model(Unproven(Why::Consumers), &[]), ""),
     entry("iter", Model(Unproven(Why::JsOwn), &[Path("core::slice::Iter")]), "ADR 0071: an array's iterator, which knows where it is"),
@@ -628,6 +629,7 @@ pub const MODELS: &[Entry] = &[
     entry("writeCopyOfSlice", Form(&[Row(StdRow::WriteCopyOfSlice)]), "the lowering's, std_types/slice.rs"),
     entry("writeDebugTuple", Model(Unproven(Why::Format), &[Path("core::fmt::Formatter::debug_tuple")]), ""),
     entry("writeInteger", Model(Unproven(Why::Format), &[Path("core::fmt::Formatter::pad_integral")]), "an integer's `Display` or `Debug`"),
+    entry("writeTextFailed", Model(Unproven(Why::Outside), &[Row(StdRow::PrintFailed)]), "its rows of `$stdSites`, std's sites of its function's panics").held(Net::StdSites),
     entry("zipEnds", Model(Pitted, &[Path("core::iter::Zip")]), ""),
 ];
 

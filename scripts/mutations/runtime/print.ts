@@ -307,4 +307,12 @@ export const mutations: Mutation[] = [
     replace: "  $eprint(text);\n",
     tests: ["test/corpus.test.ts", "-t", "^stack_overflow_uncaught_aborts.rs$"],
   },
+  {
+    name: "write-text-failed-loses-the-text",
+    breaks: "a `write!` into a `Vec<u8>` of a value whose `Display` fails keeps nothing of what was written before it, where std's writes each piece (#2657)",
+    file: "crates/rust-js-program/src/runtime/print.js",
+    find: "  $writeText(v, text + error.written);\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_a_vec_or_stdout_where_a_value_fails_or_prints.rs$"],
+  },
 ];

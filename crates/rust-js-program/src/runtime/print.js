@@ -528,3 +528,11 @@ function $ioWriteFmt(writeAll) {
 function $writeText(v, text) {
   $extend(v, new TextEncoder().encode(text));
 }
+// One whose value's `fmt` failed, `error` (#2657): what was written before
+// it added, `text` and what the value wrote, as std's `write_fmt` writes each
+// piece, then std's panic, as where the stream didn't fail.
+function $writeTextFailed(error, v, text) {
+  if (!(error instanceof $FmtError)) throw error;
+  $writeText(v, text + error.written);
+  throw $panic("a formatting trait implementation returned an error when the underlying stream did not", $stdSites.printFailed[0]);
+}

@@ -53,7 +53,7 @@ export const mutations: Mutation[] = [
     breaks:
       "`to_string()` of a `Display` that fails throws a `fmt::Error`, not std's panic",
     file: "crates/rust-js-mir/src/dispatch/known_calls.rs",
-    find: "            Std::ToString => first_ty().is_some_and(|ty| self.fmt_may_fail(self.display_trait(), ty)),\n",
+    find: "            Std::ToString => {\n                (generic_args.types().next()).is_some_and(|ty| self.fmt_may_fail(self.display_trait(), ty))\n            }\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "fmt_error_to_string"],
   },
@@ -149,6 +149,14 @@ export const mutations: Mutation[] = [
     find: "        let own = matches!(values, [Value::Ref(place)] if fixed_place(place));\n",
     replace: "        let own = true;\n",
     tests: ["test/diagnostics.test.ts", "-t", "a raw pointer to what Option::as_mut lends through another's"],
+  },
+  {
+    name: "writer-write-failing-value-unasked",
+    breaks: "a `write!` into a `Vec<u8>` or a standard stream of a value whose `Display` fails is its text made first, so what was written before it is lost, and std's panic too (#2657)",
+    file: "crates/rust-js-mir/src/dispatch/known_calls.rs",
+    find: "            _ if writes_into_a_writer(known) => matches!(values.get(1), Some(Value::Fmt(Std::FmtNew, ..))),\n",
+    replace: "            _ if writes_into_a_writer(known) => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_a_vec_or_stdout_where_a_value_fails_or_prints.rs$"],
   },
 
 ];

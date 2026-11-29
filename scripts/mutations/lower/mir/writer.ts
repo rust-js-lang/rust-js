@@ -397,4 +397,12 @@ export const mutations: Mutation[] = [
     replace: "                        match made_dyn && false {\n",
     tests: ["test/diagnostics.test.ts", "-t", "a writer's Formatter made a &mut dyn"],
   },
+  {
+    name: "stream-write-not-printed",
+    breaks: "a `write!` into stdout of a value that prints as it's formatted makes its text first, so what it prints lands ahead of the pieces before it (#2657)",
+    file: "crates/rust-js-mir/src/writer.rs",
+    find: "                Std::Print { error }\n            }\n            known => known,\n        };\n        if known == (Std::Print { error: false }) {\n",
+    replace: "                Std::Stream(rust_js_lower::recognition::StreamOp::Write { error })\n            }\n            known => known,\n        };\n        if known == (Std::Print { error: false }) {\n",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_a_vec_or_stdout_where_a_value_fails_or_prints.rs$"],
+  },
 ];

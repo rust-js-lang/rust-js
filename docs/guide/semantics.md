@@ -478,6 +478,11 @@ the held text joined to the line (#2320).
   piece sees what native Rust's sees. A write's error ends the `write!`
   with it; a value whose `fmt` fails is std's panic (#2652,
   [1135](../decisions/1135-a-write-into-a-writer-a-piece-at-a-time.md)).
+  A `write!` into a `Vec<u8>` or a standard stream, its type known, is its
+  text, `$writeText(v, text)`, as `print!`'s is; where a value may fail it
+  keeps what was written before it, then panics as std's does, and into
+  stdout a value that prints as it's formatted prints after the pieces
+  before it, as `print!`'s does (#2657).
 - **`fmt::write(w, args)` is std's own `write_fmt`:** what it writes is
   given to the writer's `write_str`, never to a `write_fmt` of the
   writer's own, so a writer whose `write_fmt` is `fmt::write(self, args)`

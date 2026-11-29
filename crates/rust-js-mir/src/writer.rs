@@ -903,6 +903,20 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             unreachable!("found above")
         };
         let (text, fails) = (text.clone(), *fails);
+        // A `write!` into a standard stream is `print!`'s, its pieces before
+        // a value that prints written first, as std's are (#2657).
+        let known = match known {
+            Std::Stream(rust_js_lower::recognition::StreamOp::Write { error }) => {
+                if let Some(Value::Expr(stream)) = values.first()
+                    && stream.has_effects()
+                {
+                    self.flush(state, out)?;
+                    out.push(StmtKind::Expr(stream.clone()).at(self.js_span(span)));
+                }
+                Std::Print { error }
+            }
+            known => known,
+        };
         if known == (Std::Print { error: false }) {
             self.flush(state, out)?;
             let at = self.js_span(span);

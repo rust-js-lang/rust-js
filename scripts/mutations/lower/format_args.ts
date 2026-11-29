@@ -215,4 +215,12 @@ export const mutations: Mutation[] = [  {
     replace: "out.push(StmtKind::Throw(Expr::panic(shown, js::Payload::Str)).at(js_span));",
     tests: ["test/corpus.test.ts", "-t", "^panic_payload_kinds\\.rs$"],
   },
+  {
+    name: "stream-write-failing-not-printed",
+    breaks: "a `write!` into a standard stream of a value whose `Display` fails isn't `print!`'s, so it panics as `format!` does, with another message, and what came before it isn't written (#2657)",
+    file: "crates/rust-js-lower/src/format_args.rs",
+    find: "                Std::Print { error }\n            }\n            known => known,\n        };\n        if let (Std::WriteText, Some(bytes))",
+    replace: "                Std::Stream(StreamOp::Write { error })\n            }\n            known => known,\n        };\n        if let (Std::WriteText, Some(bytes))",
+    tests: ["test/corpus.test.ts", "-t", "^write_into_a_stream_where_a_value_fails.rs$"],
+  },
 ];

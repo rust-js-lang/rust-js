@@ -160,6 +160,56 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 if destination.projection.is_empty() && self.unread(state, destination.local))
     }
 
+    /// Whether `known` given `values` writes what may fail, in a `try`
+    /// whose `fmt::Error` is std's panic (ADR 0187): `format!`'s and
+    /// `print!`'s `Arguments`, `to_string()`'s value, and a `write!` into a
+    /// standard stream or a `Vec<u8>`, its writer before its text, whose
+    /// pieces before the value that fails std writes (#2657).
+    fn std_call_fails(&self, known: Std, generic_args: ty::GenericArgsRef<'tcx>, values: &[Value<'tcx>]) -> bool {
+        match known {
+            Std::Format | Std::Print { .. } => matches!(values.first(), Some(Value::Fmt(Std::FmtNew, ..))),
+            _ if writes_into_a_writer(known) => matches!(values.get(1), Some(Value::Fmt(Std::FmtNew, ..))),
+            Std::ToString => {
+                (generic_args.types().next()).is_some_and(|ty| self.fmt_may_fail(self.display_trait(), ty))
+            }
+            _ => false,
+        }
+    }
+
+    /// Such a call (`std_call_fails`): `failing_values` of what it writes.
+    fn failing_std_call(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        ((known, def_id), generic_args, (arg_tys, given)): StdCallOf<'_, 'tcx>,
+        values: Vec<Value<'tcx>>,
+        output: Ty<'tcx>,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<Value<'tcx>> {
+        let exprs = values
+            .into_iter()
+            .map(|v| self.value_expr(v, span))
+            .collect::<R<Vec<_>>>()?;
+        let into_writer = writes_into_a_writer(known);
+        let (writer, value) = match known {
+            Std::ToString => (
+                None,
+                self.std_by_values(known, def_id, generic_args, (arg_tys, given), exprs, output, span, out)?,
+            ),
+            _ if into_writer => {
+                let mut exprs = exprs.into_iter();
+                let writer = exprs.next().expect("the writer");
+                (Some(writer), exprs.next().expect("the text"))
+            }
+            _ => (None, exprs.into_iter().next().expect("the text")),
+        };
+        if matches!(known, Std::Print { .. }) || into_writer {
+            self.flush(state, out)?;
+        }
+        let of = generic_args.types().next();
+        Ok(Value::Expr(self.failing_values(known, of, (writer, value), span, out)))
+    }
+
     /// A std function rust-js knows, given what MIR made of its arguments.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn mir_std_call(
@@ -173,30 +223,12 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> R<Value<'tcx>> {
-        let first_ty = || generic_args.types().next();
         let tcx = self.tcx;
-        // `format!`, `print!` and `to_string()` of what may fail: in a `try`, a
-        // `fmt::Error` std's panic (ADR 0187).
-        let fails = match known {
-            Std::Format | Std::Print { .. } => matches!(values.first(), Some(Value::Fmt(Std::FmtNew, ..))),
-            Std::ToString => first_ty().is_some_and(|ty| self.fmt_may_fail(self.display_trait(), ty)),
-            _ => false,
-        };
-        if fails {
-            let exprs = values
-                .into_iter()
-                .map(|v| self.value_expr(v, span))
-                .collect::<R<Vec<_>>>()?;
-            let value = match known {
-                Std::ToString => {
-                    self.std_by_values(known, def_id, generic_args, (arg_tys, given), exprs, output, span, out)?
-                }
-                _ => exprs.into_iter().next().expect("the text"),
-            };
-            if matches!(known, Std::Print { .. }) {
-                self.flush(state, out)?;
-            }
-            return Ok(Value::Expr(self.failing_values(known, first_ty(), value, span, out)));
+        // `format!`, `print!`, `to_string()` and a `write!` into a stream or
+        // a `Vec<u8>`, of what may fail (ADR 0187, #2657).
+        if self.std_call_fails(known, generic_args, &values) {
+            let call = ((known, def_id), generic_args, (arg_tys, given));
+            return self.failing_std_call(state, call, values, output, span, out);
         }
         // One whose `Some` is boxed where it looks like `None` (ADR 0051).
         if self.refuses_boxed_option(known, output) {
@@ -295,4 +327,20 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             }
         }))
     }
+}
+
+/// A std function's call, as `mir_std_call` is given it.
+type StdCallOf<'g, 'tcx> = (
+    (Std, rustc_span::def_id::DefId),
+    ty::GenericArgsRef<'tcx>,
+    (&'g [Ty<'tcx>], rust_js_lower::calls::Given<'g>),
+);
+
+/// A `write!` into a standard stream or a `Vec<u8>`, given its writer
+/// before its text (#2657).
+fn writes_into_a_writer(known: Std) -> bool {
+    matches!(
+        known,
+        Std::Stream(rust_js_lower::recognition::StreamOp::Write { .. }) | Std::WriteText
+    )
 }
