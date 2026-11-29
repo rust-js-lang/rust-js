@@ -1,0 +1,252 @@
+// Mutations of the ledgers (scripts/ledgers.ts, #2642): each conflict of a
+// ledger's entries alone merged entry by entry, by git's driver and by a
+// push's rebase alike.
+import type { Mutation } from "../mutations";
+
+const file = "scripts/ledgers.ts";
+const loop = ["test/ledgers.test.ts", "-t", "a conflict of rows atop dev-loop.md's tables"];
+const list = ["test/ledgers.test.ts", "-t", "a conflict of two mutations appended to one list"];
+const changes = ["test/ledgers.test.ts", "-t", "a conflict in TESTS.md's `Changed on` lines"];
+const decision = ["test/ledgers.test.ts", "-t", "a conflict in a decision both sides only appended to"];
+const index = ["test/ledgers.test.ts", "-t", "a conflict in the decisions' index"];
+const known = ["test/ledgers.test.ts", "-t", "a conflict in a known list"];
+const driver = ["test/ledgers.test.ts", "-t", "git's driver merges each ledger's conflict"];
+const shape = ["test/mutations.test.ts", "-t", "each mutation list cuts into the mutations it loads"];
+
+export const mutations: Mutation[] = [
+  {
+    name: "changes-merged-oldest-first",
+    breaks: "two pushes' TESTS.md lines, and two dev-loop.md rows, are merged main's first, so the replayed change's, the newest, is below an older one",
+    file,
+    find: '    out.push(...(order === "newest first" ? [...added, ...kept] : [...kept, ...added]));\n',
+    replace: "    out.push(...[...kept, ...added]);\n",
+    tests: changes,
+  },
+  {
+    name: "ledger-appended-newest-first",
+    breaks: "a mutation list's, a known list's and the decisions' index's new entries are merged the replayed change's first, so two mutations appended at once land in an order main never had",
+    file,
+    find: '    out.push(...(order === "newest first" ? [...added, ...kept] : [...kept, ...added]));\n',
+    replace: "    out.push(...[...added, ...kept]);\n",
+    tests: list,
+  },
+  {
+    name: "ledger-keeps-ours-alone",
+    breaks: "a ledger's conflict keeps main's new entries alone, the replayed change's row, mutation or line lost",
+    file,
+    find: "    const added = take(theirs);\n",
+    replace: "    const added: string[] = [];\n",
+    tests: loop,
+  },
+  {
+    name: "ledger-frame-merged-as-entries",
+    breaks: "a conflict in a ledger's frame, TESTS.md's table, dev-loop.md's prose or a list's imports, is merged as a set, both sides' lines kept, where it's the author's to merge",
+    file,
+    find: '    if (![...ours, ...base, ...theirs].every((line) => line.startsWith("E"))) return undefined;\n',
+    replace: "",
+    tests: loop,
+  },
+  {
+    name: "line-set-keeps-what-a-side-took-off",
+    breaks: "a ledger's conflict keeps an entry one side took off where the other kept it, so a fixed issue's known line comes back and the net reports it as running now",
+    file,
+    find: "      left.set(line, Math.min(Math.max(n + m - (b.get(line) ?? 0), 0), Math.max(n, m)));\n",
+    replace: "      left.set(line, Math.max(n, m));\n",
+    tests: known,
+  },
+  {
+    name: "line-set-merges-a-line-both-changed",
+    breaks: "an entry each side changed, an id list of an iterator matrix issue's file edited by both, a dev-loop.md row, a mutation, is merged as two, both kept, where it's the change's author's to merge",
+    file,
+    find: "    if (mine.adds && mine.takes && yours.adds && yours.takes) return undefined;\n",
+    replace: "",
+    tests: known,
+  },
+
+  {
+    name: "ledger-rows-taken-as-prose",
+    breaks: "dev-loop.md's rows are its frame, so two loop fixes landing at once both adding the Active table's first row stop the push, as #2472's did twice in an hour",
+    file,
+    find: "    const row = loopSections.includes(section) && line.startsWith(\"|\")",
+    replace: "    const row = false && loopSections.includes(section) && line.startsWith(\"|\")",
+    tests: loop,
+  },
+  {
+    name: "ledger-measurements-taken-as-rows",
+    breaks: "a table of dev-loop.md's measurements, outside its ledger's sections, is merged as rows, so two changes' timings of one step are both kept",
+    file,
+    find: "    const row = loopSections.includes(section) && line.startsWith(\"|\")",
+    replace: "    const row = line.startsWith(\"|\")",
+    tests: loop,
+  },
+
+  {
+    name: "changes-log-blank-line-its-own",
+    breaks: "a TESTS.md `Changed on` line's blank line after it is its frame, so two lines added at once conflict on the blank lines between them and stop the push",
+    file,
+    find: "    else if (lines[i + 1] === \"\") parts.push(entry([lines[i]!, lines[++i]!]));\n",
+    replace: "",
+    tests: changes,
+  },
+  {
+    name: "index-lines-taken-as-prose",
+    breaks: "the decisions' index lines are its frame, so two decisions landing at once in one group stop the push, as git's union merge was there to spare",
+    file,
+    find: '(line.startsWith("- [") ? entry([line]) : frame(line))',
+    replace: "frame(line)",
+    tests: index,
+  },
+  {
+    name: "list-cut-at-any-comma",
+    breaks: "a mutation list is cut at every `,`, a mutation's `tests` and `find` too, so its mutations are no list's and a merge of them refuses or joins halves",
+    file,
+    find: '    else if (c === "," && depth === 0) ends.push(i);\n',
+    replace: '    else if (c === ",") ends.push(i);\n',
+    tests: shape,
+  },
+  {
+    name: "list-strings-read-as-code",
+    breaks: "a mutation list's strings are read as code, so a `find` holding `},` or `[` cuts a mutation in two",
+    file,
+    find: "    } else if (c === '\"' || c === \"'\" || c === \"`\") {\n      i = past(i + 1, c);\n",
+    replace: "    } else if (false) {\n      i = past(i + 1, c);\n",
+    tests: list,
+  },
+  {
+    name: "list-glued-mutations-taken",
+    breaks: "a mutation sharing a line with another, `},  {`, is cut as one with it, so a merge keeps both or neither and the shape test lets a glued list back in (#2642)",
+    file,
+    find: "  for (const end of ends) if (text.slice(end + 1, lineEnd(end)).trim() !== \"\") return undefined;\n",
+    replace: "",
+    tests: list,
+  },
+  {
+    name: "list-opened-on-its-first-line",
+    breaks: "a list whose first mutation opens on its `[` line, `[  {`, is cut, its first mutation lost to the frame",
+    file,
+    find: '  if (text[open] !== "\\n") return undefined;\n',
+    replace: "",
+    tests: list,
+  },
+  {
+    name: "adr-append-drops-theirs",
+    breaks: "two amendments appended to one ADR at once keep main's alone, the pushed change's lost",
+    file,
+    find: "  return base + joined + yours;\n",
+    replace: "  return base + joined;\n",
+    tests: decision,
+  },
+  {
+    name: "adr-append-any-change",
+    breaks: "an ADR whose shared text either side changed is merged as two appends, one side's change to it lost",
+    file,
+    find: "  if (!ours.startsWith(base) || !theirs.startsWith(base)) return undefined;\n",
+    replace: "",
+    tests: decision,
+  },
+
+  {
+    name: "line-set-conflict-stops-the-push",
+    breaks: "a rebase's conflict in a known list two changes each took a line off stops the push, as worker-02 agent's #2054 and worker-03 agent's #2056 off the metamorphic net's list did (2026-11-18)",
+    file,
+    find: '    paths: ["test/*-known.txt", "test/known/*/*.txt", "test/rustc-known-failures.txt", "test/rustc-native-failures.txt", "test/rustc-out-of-scope.txt"],\n',
+    replace: "    paths: [],\n",
+    tests: known,
+  },
+  {
+    name: "push-issue-file-not-a-line-set",
+    breaks: "an issue's file of a known list kept as a directory isn't a ledger, so two fixes taking neighbour lines off it stop the push (#2260)",
+    file,
+    find: '    paths: ["test/*-known.txt", "test/known/*/*.txt", ',
+    replace: '    paths: ["test/*-known.txt", ',
+    tests: known,
+  },
+  {
+    name: "changes-log-conflict-stops-the-push",
+    breaks: "a rebase's conflict in TESTS.md's `Changed on` lines stops the push, as almost every two pushes at once did (a dozen PR merges by hand, 2026-11-18)",
+    file,
+    find: '    paths: ["TESTS.md"],\n',
+    replace: "    paths: [],\n",
+    tests: changes,
+  },
+  {
+    name: "loop-ledger-not-a-ledger",
+    breaks: "docs/dev-loop.md isn't a ledger, so two loop fixes landing at once stop the push's rebase, as #2472's twice and #2608's did",
+    file,
+    find: '    paths: ["docs/dev-loop.md"],\n',
+    replace: "    paths: [],\n",
+    tests: loop,
+  },
+  {
+    name: "index-not-a-ledger",
+    breaks: "the decisions' index isn't a ledger, so two decisions landing at once in one group stop the push",
+    file,
+    find: '    paths: ["docs/decisions/README.md"],\n',
+    replace: "    paths: [],\n",
+    tests: index,
+  },
+  {
+    name: "lists-not-ledgers",
+    breaks: "a mutation list isn't a ledger, so two changes appending a mutation to one list stop the push, as library.ts' and clones.ts' did (2026-11-22, 2026-11-27)",
+    file,
+    find: '    paths: ["scripts/mutations/**/*.ts"],\n',
+    replace: "    paths: [],\n",
+    tests: list,
+  },
+  {
+    name: "decisions-not-ledgers",
+    breaks: "a decision isn't a ledger, so two amendments appended to one at once stop the push, as ADR 1150's did twice (2026-11-18)",
+    file,
+    find: '    paths: ["docs/decisions/[0-9]*-*.md"],\n',
+    replace: "    paths: [],\n",
+    tests: decision,
+  },
+  {
+    name: "lists-left-out-of-patches",
+    breaks: "a mutation list a rebase merged is left out of the round's patches, so push run again carries on from a round whose mutation jobs judged the list as it was",
+    file,
+    find: "    patched: true,\n",
+    replace: "",
+    tests: ["test/push.test.ts", "-t", "a refused rebase names --resolve for each ledger"],
+  },
+  {
+    name: "changes-log-driver-merges-nothing",
+    breaks: "git's driver leaves every conflict of a ledger's entries to a hand, so a relay's cherry-pick stops on TESTS.md's lines as nearly every one did (#2587)",
+    file,
+    find: "    writeFileSync(ours, merged);\n    return 0;\n",
+    replace: "    writeFileSync(ours, merged);\n    return 1;\n",
+    tests: driver,
+  },
+  {
+    name: "ledger-driver-ignores-its-path",
+    breaks: "git's driver merges a file by no ledger, the path git gives it, `%P`, unread, so every relay's ledger conflict stops it",
+    file,
+    find: "  const merged = mergedLedger(path, b, o, t);\n",
+    replace: '  const merged = mergedLedger("", b, o, t);\n',
+    tests: driver,
+  },
+  {
+    name: "ledger-driver-writes-no-markers",
+    breaks: "git's driver, refusing a conflict, leaves ours as it was, so a conflict in TESTS.md's table looks merged, main's side kept and the change's lost",
+    file,
+    find: "  writeFileSync(ours, plain.text);\n",
+    replace: "",
+    tests: driver,
+  },
+  {
+    name: "ledger-resolve-unadded",
+    breaks: "`--resolve` writes a ledger merged but leaves it unmerged in git's index, so the cherry-pick or rebase can't go on",
+    file,
+    find: '  const added = spawnSync("git", ["add", "--", file], { cwd: root, encoding: "utf8" });\n',
+    replace: '  const added = spawnSync("git", ["status"], { cwd: root, encoding: "utf8" });\n',
+    tests: driver,
+  },
+  {
+    name: "ledger-resolve-refusal-unsaid",
+    breaks: "`--resolve` of a conflict it can't merge says nothing of why, so its author can't tell a frame's conflict from an entry both changed",
+    file,
+    find: "  if (merged === undefined) return { refused: `the conflict in ${file} is ${of.refused.replace(/, aborted$/, \"\")}: it's yours to merge` };\n",
+    replace: "  if (merged === undefined) return { refused: \"\" };\n",
+    tests: driver,
+  },
+];

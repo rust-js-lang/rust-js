@@ -23,6 +23,7 @@ import { nearest, said, staleFinds } from "../scripts/stale-finds";
 import { listedTests, movedTo, namesATest, testNamesOf } from "./test-names";
 import type { Verdict } from "../scripts/crate-corpus";
 import { compilerRustFiles, crateOf, isCompilerSource } from "../scripts/compiler-crates";
+import { listParts } from "../scripts/ledgers";
 
 // What the crate includes from beyond `src/`, `include_str!("../../../test/
 // vec-collect-ways.txt")`, is in the crate the mutations build, or its unit
@@ -695,6 +696,24 @@ test("each mutation list names one existing source file", () => {
     expect(new Set(list.mutations.map(m => m.file)).size).toBe(list.mutations.length ? 1 : 0);
     for (const m of list.mutations) expect(existsSync(join(root, m.file))).toBe(true);
   }
+});
+
+// Each list is a ledger, merged mutation by mutation where two changes
+// each add one at its end (scripts/ledgers.ts, #2642), so each mutation
+// ends its own line and the list's `]` is on a line of its own: 24 lists
+// glued two onto one line, `},  {`, `[  {` or `},];`, which a merge by
+// mutations can't cut. Each list cuts into the mutations it loads, and
+// joins back to its bytes.
+test("each mutation list cuts into the mutations it loads, each on lines of its own", () => {
+  const wrong: string[] = [];
+  for (const list of lists) {
+    const text = readFileSync(join(root, "scripts", "mutations", list.path), "utf8");
+    const parts = listParts(text);
+    if (parts === undefined) wrong.push(`${list.path}: a mutation shares a line with another, or with the list's \`[\` or \`]\``);
+    else if (parts.flatMap((part) => part.lines).join("\n") !== text) wrong.push(`${list.path}: cut, it doesn't join back`);
+    else if (parts.filter((part) => part.entry).length !== list.mutations.length) wrong.push(`${list.path}: cut into ${parts.filter((part) => part.entry).length}, where it loads ${list.mutations.length}`);
+  }
+  expect(wrong).toEqual([]);
 });
 
 // A mutation is built and judged by its name, so two of one name, in one

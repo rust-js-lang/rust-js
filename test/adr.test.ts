@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 
 import { addedSharing, AMENDED_MOST, amendments, decisionNumber, mostAmended, nextNumber, numberBranch, numbered, numberingPlan, numbers, ownerRows, sharedNumbers, unnumbered, unnumberedIn, unnumberedRefusals } from "../scripts/adr";
-import { fixture } from "./support";
+import { fixture, root } from "./support";
 
 // An unnumbered decision's name, made here so this file names none: the
 // architecture test refuses one on the tree.
@@ -114,7 +114,9 @@ test("a branch's commits are made again numbered, each tree and message, past th
   };
   const [a, b] = [u("alpha"), u("beta-of-alpha")];
   git(["init", "-q", "-b", "main"]);
-  write({ ".gitattributes": "docs/decisions/README.md merge=union\n", "docs/decisions/1211-x.md": "# 1211. X\n", "docs/decisions/1212-y.md": "# 1212. Y\n\nStatus: accepted.\n", "docs/decisions/README.md": "- [1211 X](1211-x.md)\n- [1212 Y](1212-y.md)\n", "TESTS.md": "Changed on 2026-11-28 (#1): x.\n", "src/a.ts": "// A rule, #1213's.\nexport const a = 1;\n" });
+  // The index a ledger, merged by git's driver as `bun install` names it.
+  git(["config", "merge.ledger.driver", `"${process.execPath}" "${join(root, "scripts/ledgers.ts")}" %O %A %B %P`]);
+  write({ ".gitattributes": "docs/decisions/README.md merge=ledger\n", "docs/decisions/1211-x.md": "# 1211. X\n", "docs/decisions/1212-y.md": "# 1212. Y\n\nStatus: accepted.\n", "docs/decisions/README.md": "- [1211 X](1211-x.md)\n- [1212 Y](1212-y.md)\n", "TESTS.md": "Changed on 2026-11-28 (#1): x.\n", "src/a.ts": "// A rule, #1213's.\nexport const a = 1;\n" });
   commit("base");
   const base = git(["rev-parse", "HEAD"]).trim();
   git(["switch", "-q", "-c", "change"]);

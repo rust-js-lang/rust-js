@@ -836,17 +836,23 @@ checked:
   `docs/readability.txt` with `BLESS=1 bun test test/readability.test.ts`
   (its shares are compared over the files it lists, so a case added is no
   reason to bless: it's counted once anything else is blessed),
-  corpus snapshots with `bun run bless`; the decision index merges by
-  union, and the architecture test names a line left twice. A blessed
+  corpus snapshots with `bun run bless`. A blessed
   baseline of totals, `docs/readability.txt` and the coverage lists, is
   `merge=binary` (`.gitattributes`): two commits that each bless it
   conflict on rebase, and it's blessed again from the rebased tree, never
   merged line by line, which once kept a stale row and turned `main` red
-  (66d8e6b2b). TESTS.md's `Changed on` lines are merged by git itself,
-  both sides' kept, newest first, in a cherry-pick, a `git am -3` and a
-  rebase alike: its driver `changes-log` (scripts/merge-changes.ts,
-  .gitattributes), which `bun install` names in git's config; a conflict
-  in its table or prose still stops, yours to merge (#2587). std/'s
+  (66d8e6b2b). A ledger, a file nearly every change adds an entry to,
+  is merged entry by entry by git itself, in a cherry-pick, a `git am -3`
+  and a rebase alike: docs/dev-loop.md's rows, a mutation list's
+  mutations, TESTS.md's `Changed on` lines, the decisions' index, a
+  decision's amendments and the known lists, each new entry kept, the
+  newest first in dev-loop.md and TESTS.md and main's first elsewhere.
+  Its driver `ledger` (scripts/ledgers.ts' `ledgers`, the one catalog,
+  which .gitattributes' `merge=ledger` lines are held to) is named in
+  git's config by `bun install`. A conflict in a ledger's prose or
+  frame, or in an entry each side changed, still stops, yours to merge;
+  where git stopped on one without the driver, `bun scripts/ledgers.ts
+  --resolve <file>` merges it as push does (#2587, #2642). std/'s
   generated files (`stdGenerated`, scripts/std.ts, the one rule, which
   .gitattributes marks `-merge`) conflict whenever both sides changed
   one: `bun run push` takes main's side and writes them again itself, but
@@ -932,7 +938,6 @@ checked:
 | Step | What it costs | What would fix it |
 |---|---|---|
 | The first `bun test` in a fresh worktree (2026-11-29, seen on the M1) | About 110 s for a single test file's run, `bun test test/<file>.test.ts -t <name>`, where the same run then takes 0.3 s; seen once per new worktree while working #2608's selector, not yet measured apart from what else the machine ran | Not known yet: likely a cold cache (bun's transpile cache, or a fixture's first build) that each worktree pays anew. Measure which step takes the time, then share that cache between worktrees as sccache shares compiled crates |
-| docs/dev-loop.md's Active table, each row added at its top | Two loop fixes landing at once both add the table's first row, so the later push's rebase stops on a conflict and its whole check runs again: #2472's push, twice in an hour of 2026-11-27 on the M3 Max, the second after its 850 s check had passed | A merge driver for the table, as TESTS.md's `Changed on` lines have (`changes-log`, scripts/merge-changes.ts): both sides' new rows kept, newest first |
 | The corpus's binary build, a third compile of every case (#2455, ADR 1198) | On the 12-core Mac mini (2026-11-24), the whole corpus in 6 parts with every compile run, as a compiler change makes it (`RUST_JS_COMPILE_CACHE_MB=0`), 58–59 s against main's 41–42 s, alternated on one machine: +17 s, +40%, all of it the binary's compile, a crate of its own (the case's file, `--crate-type bin`) that can't share the program and library builds' rustc session (ADR 1182); warm, 5–7 s as before | One session lowering the crate as both the binary and the program's exporting crate, or the program build only where the compiler says its lowering can differ from the binary's (quiet borrows, unwind forms, exports) |
 | The corpus's runs after a change to what every case's run shares, `std/runtime.js` | On the 12-core Mac mini (2026-11-17), the corpus in check:fast's 12 parts, compiles cold: a part's median 55 s with its runs kept, 125 s with every run verified again (`RUST_JS_NATIVE_RECHECK=1`, as a runtime change makes them), 142 s beside the browsers' files; warm, 4–6 s. A run's key holds the whole shared runtime (`shared()`, test/corpus.test.ts), so any change to it runs all ~2,800 cases' plain and minified runs again, some 70 core-seconds a part. The browsers' files beside the corpus cost it 14–30%, less than running them after it | Key the minified run by its bundle, which keeps only the helpers it uses and every side effect, so a case reruns only where its bundle changed; the plain run, which loads the whole runtime, keeps the whole key: at best half the cost, to be designed |
 | `test/docs.test.ts`'s guide fences, `scripts/docs.ts --check` | 151 s of a push's test shard (check 43771429035); on the Mac mini 53.7 s, 175 CPU-s for 413 examples, the Next.js and app examples 7–13 s each under the pool's load and nextjs.md's nine 5.8 s alone. Already in parallel, each compile kept by the compile cache, the apps sharing one target | Less CPU per example: the apps' Cargo builds are most of it. CPU in a CPU-bound shard, and the test shards aren't the check's longest leg while the `wasm` job is (ioCI, 2026-11-16) |
@@ -1030,8 +1035,8 @@ checked:
   the rebased tree, which carries on from the round before where the
   branch's commits are patch for patch those it checked, the files a rebase
   resolves mechanically (std/'s generated files, a blessed baseline, a
-  ratchet, an ADR's amendments, a line set, TESTS.md's `Changed on` lines)
-  left out; where they differ otherwise, it runs the same sanity pass with
+  ratchet, a ledger but a mutation list, whose merge changes what the
+  round's mutations judged) left out; where they differ otherwise, it runs the same sanity pass with
   nothing of the round reused, and only a round of another base or a tree
   changed is checked whole. Each round past the first says which on the
   line, `sanity carried …` or `… refused (<why>) …`. Its line of times names which
@@ -1058,13 +1063,11 @@ checked:
   blesses it again from the rebased tree, printing what changed and
   amending the top commit; one in a ratchet that only falls (`ratchets`:
   test/sig-binders.txt and test/type-parameter-reads.txt) takes the lower count of each, which holds of the
-  rebased tree as each side only removed what's counted; one in an ADR
-  both sides only appended an amendment to keeps both, main's first; one
-  in a line set (`lineSet`: each `test/*-known.txt`, each issue's file of
-  `test/known/<list>/` (ADR 1180) and the rustc suite's three lists) is
-  merged as a set, a line either side took off gone and
-  one either added kept, where a line each side changed still stops it
-  (test/push.test.ts); any other conflict, hand-written code's too, stops
+  rebased tree as each side only removed what's counted; one in a
+  ledger (scripts/ledgers.ts, the paragraph above) is merged entry by
+  entry, an entry either side took off gone and one either added kept,
+  where an entry each side changed or the frame still stops it, and the
+  push's line says `[ledgers merged: <files>]`; any other conflict, hand-written code's too, stops
   the push, which names it as yours to merge apart from the files it
   resolves itself, with how to finish each by hand, and the commit it
   stopped at (`conflictRefusal`). `--bless-readability` blesses `docs/readability.txt`

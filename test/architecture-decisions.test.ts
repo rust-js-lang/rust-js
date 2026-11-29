@@ -12,9 +12,9 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 // Each decision is in the index, once, and one superseded or replaced,
 // wholly or in part, says so there: 64 weren't in it, and five didn't say
-// so (the third architecture audit). Git merges the index by keeping both
-// sides' lines (.gitattributes), so a line two changes each edited is in it
-// twice until one's removed.
+// so (the third architecture audit). The index is a ledger
+// (scripts/ledgers.ts), each decision's line an entry, so a line two
+// changes each edited stops their merge as a conflict.
 test("each decision is in the index once, a superseded one marked", () => {
   const index = read("docs/decisions/README.md");
   const decisions = readdirSync(join(root, "docs/decisions")).filter(name => /^\d{4}-.*\.md$/.test(name));

@@ -4,9 +4,9 @@
 //
 //   rebase    onto origin/main; a conflict stops it, the rebase aborted, but
 //             one each side's change merges mechanically: a blessed baseline,
-//             a ratchet, an ADR's two amendments, a line set (`remakeable`),
-//             and std/'s generated files (scripts/std.ts' `stdGenerated`),
-//             taken as main's, a deletion too, and written again by `bun run
+//             a ratchet, a ledger's entries (scripts/ledgers.ts, said on the
+//             line, `[ledgers merged: ..]`) (`remakeable`), and std/'s
+//             generated files (scripts/std.ts' `stdGenerated`), taken as main's, a deletion too, and written again by `bun run
 //             std` once the round has built, its compiler built again of
 //             them (`remadeStd`, #2259, #2640); any other conflict named
 //             apart from these, with how to finish it by hand
@@ -102,7 +102,7 @@ import { selectionFile } from "./select";
 import { devTimes, ownsTimes } from "./devTimes";
 import { PORT_DOES_NOT_COMPILE, touchesPort } from "./iteratorSlice";
 import { refusal, undone } from "./push-guard";
-import { mergedChanges } from "./merge-changes";
+import { ledger, mergedLedger } from "./ledgers";
 import { stdGenerated } from "./std";
 import { join } from "node:path";
 import { addedSharing, decisionsAt, numberBranch, type Numbering, unnumberedIn, unnumberedRefusals } from "./adr";
@@ -220,10 +220,11 @@ export type Round = { checked: string; base: string; react?: string };
  * resolved as main's, `remade`, which the run again makes again from the
  * rebased tree, std/'s generated files and blessed baselines: its own
  * rebase finds nothing left to resolve, and std/ stayed main's, a helper
- * the change added gone (#2417); and the branch as it was before the push,
+ * the change added gone (#2417); the branch as it was before the push,
  * `original`, which a round that numbers starts from, and the run again
- * puts back where it doesn't land (`putBack`). */
-export function againEnv(env: NodeJS.ProcessEnv, round?: Round, before?: Before, remade: string[] = [], original?: string): NodeJS.ProcessEnv {
+ * puts back where it doesn't land (`putBack`); and the ledgers its rebase
+ * merged, `merged`, which the run again's line names (#2642). */
+export function againEnv(env: NodeJS.ProcessEnv, round?: Round, before?: Before, remade: string[] = [], original?: string, merged: string[] = []): NodeJS.ProcessEnv {
   const again = { ...env };
   delete again.RUST_JS_TIMED_BY;
   delete again.RUST_JS_TIMED_OTHERS;
@@ -231,11 +232,27 @@ export function againEnv(env: NodeJS.ProcessEnv, round?: Round, before?: Before,
   delete again.RUST_JS_PUSH_BEFORE;
   delete again.RUST_JS_PUSH_REMADE;
   delete again.RUST_JS_PUSH_ORIGINAL;
+  delete again.RUST_JS_PUSH_MERGED;
   if (round) again.RUST_JS_PUSH_ROUND = [round.checked, round.base, round.react ?? ""].join(":");
   if (before) again.RUST_JS_PUSH_BEFORE = JSON.stringify(before);
   if (remade.length > 0) again.RUST_JS_PUSH_REMADE = remade.join("\n");
   if (original !== undefined) again.RUST_JS_PUSH_ORIGINAL = original;
+  if (merged.length > 0) again.RUST_JS_PUSH_MERGED = merged.join("\n");
   return again;
+}
+
+/** The ledgers the rebase of the push that ran this one again merged
+ * (`againEnv`), none of a push's first process. */
+export function givenMerged(env: NodeJS.ProcessEnv): string[] {
+  return (env.RUST_JS_PUSH_MERGED ?? "").split("\n").filter(Boolean);
+}
+
+/** The push's line's selection, `selection`, with the ledgers its rebases
+ * merged entry by entry after it, `[ledgers merged: <files>]`, where they
+ * merged any: what a push saved that once ran its whole check again
+ * (#2642). */
+export function mergedSaid(selection: string, merged: string[]): string {
+  return merged.length === 0 ? selection : `${selection} [ledgers merged: ${merged.join(", ")}]`;
 }
 
 /** The branch as it was before the push that ran this one again
@@ -370,7 +387,7 @@ export function withoutRemade(log: string): string {
       if (line.startsWith("commit ")) dropped = false;
       else if (line.startsWith("diff --git ")) {
         const file = line.match(/^diff --git a\/(\S+) b\/\S+$/)?.[1];
-        dropped = file !== undefined && remakeable([file]);
+        dropped = file !== undefined && remakeable([file]) && ledger(file)?.patched !== true;
       }
       return !dropped;
     })
@@ -562,6 +579,9 @@ async function main() {
   // Each round's selection, said on the line in turn, the check's and each
   // sanity pass's (#2258).
   const rounds: string[] = [];
+  // The ledgers a rebase merged entry by entry, of any round and of the
+  // push before that ran this one again, said on the line (#2642).
+  const ledgersMerged = new Set(givenMerged(process.env));
   // How the next round past a rebase came by its round before: `carried`, a
   // round of this process or the one push run again was given, or
   // `refused (<why>)`, said on its line (#2484); none of the first round.
@@ -578,7 +598,7 @@ async function main() {
   const writeLine = () => {
     if (written) return;
     written = true;
-    devTimes("push", { started: started - before.seconds * 1000, phases: [...before.phases, ...timed], selection, ok, note });
+    devTimes("push", { started: started - before.seconds * 1000, phases: [...before.phases, ...timed], selection: mergedSaid(selection, [...ledgersMerged]), ok, note });
   };
   // The round's React regen, where one runs beside its check.
   let regen: Beside | undefined;
@@ -657,7 +677,7 @@ async function main() {
       if (numbering && git("rev-parse", "HEAD").out.trim() !== original && git("reset", "-q", "--keep", original).code !== 0) {
         throw new Refused("the branch couldn't be put back as it was before the push to number it again: its tree has a change");
       }
-      const remade = [...new Set([...rebase(), ...carried])];
+      const remade = [...new Set([...rebase(ledgersMerged), ...carried])];
       carried = [];
       noteHead();
       phase("rebase");
@@ -682,7 +702,7 @@ async function main() {
         const round = checked === "" ? given : { checked, base: checkedBase, react: reactBase };
         const took = { seconds: before.seconds + (performance.now() - started) / 1000, phases: [...before.phases, ...turnPhase(), ...timed] };
         handedOn = true;
-        const again = spawnSync(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], { stdio: "inherit", env: againEnv(process.env, round, took, remade, original) });
+        const again = spawnSync(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], { stdio: "inherit", env: againEnv(process.env, round, took, remade, original, [...ledgersMerged]) });
         process.exit(again.status ?? 1);
       }
       // Each new decision given its number, the next of the main it's
@@ -1168,110 +1188,12 @@ export function lowerRatchets(text: string): string | undefined {
   return out.join("\n");
 }
 
-/** A list of lines a change adds to or takes from, each line standing for
- * itself, its order the list's: a known list, `test/<net>-known.txt`, an
- * issue's file of one kept as a directory, `test/known/<list>/<issue>.txt`
- * (#2260), and the rustc suite's three (ADR 0089). Two changes that each
- * took a line off one conflict on rebase where the lines are neighbours:
- * worker-02 agent's #2054 and worker-03 agent's #2056 off the metamorphic net's list
- * stopped a push (2026-11-18). */
-export const lineSet = (file: string) =>
-  /^test\/[\w-]+-known\.txt$/.test(file) ||
-  /^test\/known\/[\w-]+\/[\w-]+\.txt$/.test(file) ||
-  ["test/rustc-known-failures.txt", "test/rustc-native-failures.txt", "test/rustc-out-of-scope.txt"].includes(file);
-
-/** `text`, a line set's merged with git's diff3 conflict markers (`git
- * merge-file --diff3`), each conflict resolved as a set: a line either
- * side took off the base's is gone, one either side added is kept, once
- * where both did, in ours' order, theirs' after the line before it in
- * theirs. Undefined where a conflict has no base section, or where each
- * side both added and took off lines, a line each side changed, which a
- * set can't tell from two lines (an id list of an iterator matrix issue's
- * file edited by both), which stays the change's author's to merge. */
-export function mergedLineSet(text: string): string | undefined {
-  const out: string[] = [];
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i]!.startsWith("<<<<<<< ")) {
-      out.push(lines[i]!);
-      continue;
-    }
-    const sides: [string[], string[], string[]] = [[], [], []];
-    let side: 0 | 1 | 2 = 0;
-    let based = false;
-    for (i++; i < lines.length && !lines[i]!.startsWith(">>>>>>> "); i++) {
-      const line = lines[i]!;
-      if (line.startsWith("||||||| ")) (side = 1), (based = true);
-      else if (line === "=======") side = 2;
-      else sides[side].push(line);
-    }
-    if (!based) return undefined;
-    const [ours, base, theirs] = sides;
-    const count = (of: string[]) => of.reduce((counts, line) => counts.set(line, (counts.get(line) ?? 0) + 1), new Map<string, number>());
-    const [o, b, t] = [count(ours), count(base), count(theirs)];
-    const edits = (side: Map<string, number>) => {
-      const keys = new Set([...side.keys(), ...b.keys()]);
-      const at = (line: string) => (side.get(line) ?? 0) - (b.get(line) ?? 0);
-      return { adds: [...keys].some((line) => at(line) > 0), takes: [...keys].some((line) => at(line) < 0) };
-    };
-    const [mine, yours] = [edits(o), edits(t)];
-    if (mine.adds && mine.takes && yours.adds && yours.takes) return undefined;
-    const left = new Map<string, number>();
-    for (const line of new Set([...o.keys(), ...t.keys()])) {
-      const [n, m] = [o.get(line) ?? 0, t.get(line) ?? 0];
-      left.set(line, Math.min(Math.max(n + m - (b.get(line) ?? 0), 0), Math.max(n, m)));
-    }
-    const merged: string[] = [];
-    for (const line of ours) {
-      if (left.get(line)! === 0) continue;
-      left.set(line, left.get(line)! - 1);
-      merged.push(line);
-    }
-    let after = -1;
-    for (const line of theirs) {
-      const found = merged.indexOf(line, after + 1);
-      if (found >= 0) after = found;
-      else if (left.get(line)! > 0) {
-        left.set(line, left.get(line)! - 1);
-        merged.splice(++after, 0, line);
-      }
-    }
-    out.push(...merged);
-  }
-  return out.join("\n");
-}
-
-/** TESTS.md, whose top a change adds a `Changed on ..` line to, which
- * almost every two pushes at once both do (a dozen PR merges by hand,
- * 2026-11-18). */
-const changesLog = (file: string) => file === "TESTS.md";
-
 /** Whether a rebase's `conflicts` are each a blessed baseline's, which it
- * resolves by making them again, a ratchet's, by the lower count, an
- * ADR's, by both sides' amendments (`appendedBoth`), a line set's, as
- * a set (`mergedLineSet`), or TESTS.md's `Changed on` lines, both sides'
- * (`mergedChanges`); any other, hand-written code's too, stops it. */
+ * resolves by making them again, a ratchet's, by the lower count, or a
+ * ledger's, entry by entry (scripts/ledgers.ts' `mergedLedger`, #2642);
+ * any other, hand-written code's too, stops it. */
 export function remakeable(conflicts: string[]): boolean {
-  return conflicts.every((file) => file in regenerated || stdGenerated(file) || ratchets.includes(file) || decision(file) || lineSet(file) || changesLog(file));
-}
-
-
-/** An ADR, docs/decisions/<n>-<name>.md, which a change amends by
- * appending to its end. */
-const decision = (file: string) => /^docs\/decisions\/\d+-[^/]+\.md$/.test(file);
-
-/** An ADR both sides only appended to, each its amendment at the end of
- * `base`, the text they shared: `base`, then `ours`' amendment, the commit
- * the rebase is onto, then `theirs`, the one replayed, each whole, as two
- * pushes amending ADR 1150 at once stopped katniss agent's twice (2026-11-18).
- * Undefined where either side changed `base` itself, which stays the
- * change's author's to merge. */
-export function appendedBoth(base: string, ours: string, theirs: string): string | undefined {
-  if (!ours.startsWith(base) || !theirs.startsWith(base)) return undefined;
-  const mine = ours.slice(base.length);
-  const yours = theirs.slice(base.length);
-  const joined = mine.endsWith("\n") || mine === "" ? mine : `${mine}\n`;
-  return base + joined + yours;
+  return conflicts.every((file) => file in regenerated || stdGenerated(file) || ratchets.includes(file) || ledger(file) !== undefined);
 }
 
 /** Why a rebase is refused where a step's `conflicts` aren't each one it
@@ -1288,7 +1210,9 @@ export function conflictRefusal(conflicts: string[], at: string): string {
       ? "take either side, and once the rebase is done, `bun run std` and commit"
       : file in regenerated
         ? `take either side, and once the rebase is done, \`BLESS=1 bun test ${regenerated[file]}\` and commit`
-        : "merge it as push does (scripts/push.ts' `remakeable`)";
+        : ledger(file) !== undefined
+          ? "merge each as push does, `bun scripts/ledgers.ts --resolve <file>`, as the step stops on it"
+          : "merge it as push does (scripts/push.ts' `remakeable`)";
   const theirs = [...new Set(push.map(how))].map((said) => `${push.filter((file) => how(file) === said).join(", ")}, which push resolves where they're a step's only conflicts: ${said}`);
   return `the rebase stopped on a conflict at ${at}, aborted: ${[`${yours.join(", ")}, yours to merge`, ...theirs].join("; ")}`;
 }
@@ -1296,9 +1220,11 @@ export function conflictRefusal(conflicts: string[], at: string): string {
 /** Onto origin/main. A conflict in a blessed baseline alone (`regenerated`)
  * is resolved as main's, and made again from the rebased tree: two pushes
  * that each blessed one stopped the second's rebase (2 of katniss agent's 5
- * failed pushes of 2026-11-17). Any other conflict aborts it, hand-written
- * code's too. The baselines it resolved so. */
-export function rebase(): string[] {
+ * failed pushes of 2026-11-17); one in a ledger is merged entry by entry
+ * (scripts/ledgers.ts, #2642). Any other conflict aborts it, hand-written
+ * code's too. The files it resolved as main's; each ledger it merged
+ * added to `merged`, which the push's line names. */
+export function rebase(merged = new Set<string>()): string[] {
   git("fetch", "-q", "origin");
   const started = git("rebase", "origin/main");
   if (started.code === 0) return [];
@@ -1321,34 +1247,18 @@ export function rebase(): string[] {
       throw new Refused(conflictRefusal(conflicts, at));
     }
     for (const file of conflicts) {
-      if (decision(file)) {
-        const merged = appendedBoth(git("show", `:1:${file}`).out, git("show", `:2:${file}`).out, git("show", `:3:${file}`).out);
-        if (merged === undefined) {
+      const of = ledger(file);
+      if (of !== undefined) {
+        const stage = (n: number) => spawnSync("git", ["show", `:${n}:${file}`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+        const [base, ours, theirs] = [stage(1), stage(2), stage(3)];
+        const text = base.status === 0 && ours.status === 0 && theirs.status === 0 ? mergedLedger(file, base.stdout, ours.stdout, theirs.stdout) : undefined;
+        if (text === undefined) {
           git("rebase", "--abort");
-          throw new Refused(`the rebase stopped on a conflict in ${file} that isn't two amendments appended to its end, aborted`);
+          throw new Refused(`the rebase stopped on a conflict in ${file} ${of.refused}`);
         }
-        writeFileSync(file, merged);
+        writeFileSync(file, text);
         git("add", file);
-        continue;
-      }
-      if (lineSet(file)) {
-        const merged = mergedLineSet(spawnSync("git", ["merge-file", "-p", "--diff3", "--object-id", `:2:${file}`, `:1:${file}`, `:3:${file}`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout);
-        if (merged === undefined) {
-          git("rebase", "--abort");
-          throw new Refused(`the rebase stopped on a conflict in ${file} where each side changed a line, aborted`);
-        }
-        writeFileSync(file, merged);
-        git("add", file);
-        continue;
-      }
-      if (changesLog(file)) {
-        const merged = mergedChanges(spawnSync("git", ["merge-file", "-p", "--diff3", "--object-id", `:2:${file}`, `:1:${file}`, `:3:${file}`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).stdout);
-        if (merged === undefined) {
-          git("rebase", "--abort");
-          throw new Refused(`the rebase stopped on a conflict in ${file} beyond its \`Changed on\` lines, aborted`);
-        }
-        writeFileSync(file, merged);
-        git("add", file);
+        merged.add(file);
         continue;
       }
       if (ratchets.includes(file)) {

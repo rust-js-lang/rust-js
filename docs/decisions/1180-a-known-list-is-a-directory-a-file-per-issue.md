@@ -68,3 +68,11 @@ their own, and they rarely conflict. rustc's list is rewritten by
 - Rejected: per-area files, since an issue is what a fix takes off, and
   areas overlap. Also rejected: keeping one file and leaning on the
   line-set merge, which can't merge a line both sides changed.
+
+## Amended (2026-11-29, #2642): a known list is a ledger, ADR 1214
+
+`lineSet` is gone. Each known list, each issue's file of one, and the
+rustc suite's three lists are the catalog's "a known list" in
+scripts/ledgers.ts, each line an entry, merged as a set as before, by
+push's rebase, by git's driver `ledger` and by `bun scripts/ledgers.ts
+--resolve <file>` alike.

@@ -1,12 +1,20 @@
-# The index of decisions is a list two changes may each add to at once:
-# merged by keeping both sides' lines (docs/decisions/README.md).
-docs/decisions/README.md merge=union
-
-# TESTS.md's top, a `Changed on ..` line each change adds: two changes'
-# lines kept, newest first, by a cherry-pick, a `git am -3` and a rebase
-# alike (scripts/merge-changes.ts, the driver `bun install` names, #2587);
-# a conflict in its table or prose still stops, its author's to merge.
-TESTS.md merge=changes-log
+# The ledgers, files nearly every change adds an entry to: each conflict
+# of their entries alone merged entry by entry, both sides' new ones kept,
+# by a cherry-pick, a `git am -3` and a rebase alike (scripts/ledgers.ts'
+# `ledgers`, the one catalog, which test/ledgers.test.ts holds these lines
+# to; the driver `ledger`, which `bun install` names, #2642). Unnamed, git
+# merges them as its own, and `bun run push` merges what that leaves; a
+# conflict in a ledger's frame or an entry both sides changed still stops.
+test/*-known.txt merge=ledger
+test/known/*/*.txt merge=ledger
+test/rustc-known-failures.txt merge=ledger
+test/rustc-native-failures.txt merge=ledger
+test/rustc-out-of-scope.txt merge=ledger
+TESTS.md merge=ledger
+docs/dev-loop.md merge=ledger
+docs/decisions/[0-9]*-*.md merge=ledger
+docs/decisions/README.md merge=ledger
+scripts/mutations/**/*.ts merge=ledger
 
 # A blessed baseline whose lines depend on each other, a total over its
 # rows: never merged line by line, which keeps two blesses' rows and one's

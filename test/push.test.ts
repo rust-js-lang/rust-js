@@ -6,9 +6,8 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, appendedBoth, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, lineSet, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, mergedLineSet, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, givenOriginal, judgedCarry, numberingRefs, numberRefusal, putBack, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, givenMerged, mergedSaid, conflictRefusal, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, givenOriginal, judgedCarry, numberingRefs, numberRefusal, putBack, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
 import { finishStd, stdGenerated, stdWritten } from "../scripts/std";
-import { mergedChanges } from "../scripts/merge-changes";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
 import { underLoad } from "../scripts/timing";
 import { numberBranch } from "../scripts/adr";
@@ -56,150 +55,6 @@ test("a rebase's conflict in a ratchet is resolved by the lower count, anything 
   expect(lowerRatchets(conflict(["const WORD_WALKS = 161;"], ["const WORD_WALKS = 137;"]))).toBe(["# a ratchet", "const WORD_WALKS = 137;", "src/z.rs\t1", ""].join("\n"));
   expect(lowerRatchets(conflict(["const WORD_WALKS = 161;", "  const free = [\"mentions_in\"];"], ["const WORD_WALKS = 137;"]))).toBeUndefined();
   for (const file of ratchets) expect([file, existsSync(join(root, file))]).toEqual([file, true]);
-});
-
-// Two pushes amending one ADR at once each append to its end: katniss agent's
-// stopped twice on ADR 1150 (2026-11-18). Both kept, main's first, each
-// whole; a change to the text they share still stops.
-test("a rebase's conflict in an ADR both sides only appended to keeps both amendments, any other stops", () => {
-  const base = "# ADR 1150\n\nThe decision.\n";
-  const ours = `${base}\n### Amended: one (m3-max)\n\nIts text.\n`;
-  const theirs = `${base}\n### Amended: another (ioCP)\n\nIts text.\n`;
-  expect(appendedBoth(base, ours, theirs)).toBe(`${base}\n### Amended: one (m3-max)\n\nIts text.\n\n### Amended: another (ioCP)\n\nIts text.\n`);
-  // One with no newline at its end is ended before the other's.
-  expect(appendedBoth(base, `${base}X`, `${base}Y\n`)).toBe(`${base}X\nY\n`);
-  expect(appendedBoth(base, ours.replace("The decision.", "The decision, amended."), theirs)).toBeUndefined();
-  expect(appendedBoth(base, ours, theirs.replace("# ADR 1150", "# ADR 1150, renamed"))).toBeUndefined();
-  expect(remakeable(["docs/decisions/1150-names-are-ids.md", "test/sig-binders.txt"])).toBe(true);
-  expect(remakeable(["docs/decisions/README.md"])).toBe(false);
-  expect(remakeable(["docs/guide/README.md"])).toBe(false);
-});
-
-// TESTS.md's top, a `Changed on ..` line each change adds, conflicts on
-// almost every two pushes at once (a dozen PR merges by hand, 2026-11-18):
-// merged as git merges it (`git merge-file --diff3`), each conflict of
-// those lines alone keeping both sides' new lines, the replayed change's
-// first, newest; one in the table still stops.
-test("a rebase's conflict in TESTS.md's `Changed on` lines keeps both sides' new lines, newest first", () => {
-  const dir = fixture("push-tests-md");
-  const merged = (base: string[], ours: string[], theirs: string[]) => {
-    const files = Object.entries({ ours, base, theirs }).map(([name, lines]) => {
-      writeFileSync(join(dir, name), [...lines, ""].join("\n"));
-      return join(dir, name);
-    });
-    const p = spawnSync("git", ["merge-file", "-p", "--diff3", ...files], { encoding: "utf8" });
-    expect(p.status).toBeGreaterThan(0);
-    return mergedChanges(p.stdout)?.split("\n").slice(0, -1);
-  };
-  const head = ["# Tests at a glance", ""];
-  const base = [...head, "Changed on 1: a", "", "| Suite | Tests |", "| corpus | 2 |"];
-  // Two pushes each added its line.
-  expect(merged(base, [...head, "Changed on 2: main's", "", ...base.slice(2)], [...head, "Changed on 2: mine", "", ...base.slice(2)])).toEqual([
-    ...head,
-    "Changed on 2: mine",
-    "",
-    "Changed on 2: main's",
-    "",
-    ...base.slice(2),
-  ]);
-  // Main rewrote a line, a count raised, that the replayed change kept and
-  // added its own before: its own, then main's rewrite, never the old line.
-  expect(merged(base, [...head, "Changed on 1: a, raised", "", ...base.slice(4)], [...head, "Changed on 2: mine", "", ...base.slice(2)])).toEqual([
-    ...head,
-    "Changed on 2: mine",
-    "",
-    "Changed on 1: a, raised",
-    "",
-    ...base.slice(4),
-  ]);
-  // A conflict in the table is its author's to merge.
-  expect(merged(base, [...base.slice(0, 5), "| corpus | 3 |"], [...base.slice(0, 5), "| corpus | 4 |"])).toBeUndefined();
-  expect(remakeable(["TESTS.md"])).toBe(true);
-});
-
-// And by git itself, its driver `changes-log` (.gitattributes, named by
-// `bun install`): a relay's cherry-pick, where nearly every one stopped
-// on these lines, a minute by hand each (#2587), keeps both; a conflict
-// in the table still stops it, as git's own.
-test("a cherry-pick's conflict in TESTS.md's `Changed on` lines is merged by git's driver; one in its table stops it", () => {
-  expect(readFileSync(join(root, ".gitattributes"), "utf8")).toContain("\nTESTS.md merge=changes-log\n");
-  const prepare = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts.prepare!;
-  expect(prepare).toContain('git config merge.changes-log.driver \"bun scripts/merge-changes.ts %O %A %B\"');
-  const dir = fixture("push-tests-md-driver");
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
-  const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, env, encoding: "utf8" });
-  const commit = (text: string, message: string) => {
-    writeFileSync(join(dir, "TESTS.md"), text);
-    git("add", "TESTS.md");
-    expect(git("commit", "-q", "-m", message).status).toBe(0);
-  };
-  git("init", "-q", "-b", "main");
-  git("config", "merge.changes-log.driver", `"${process.execPath}" "${join(root, "scripts/merge-changes.ts")}" %O %A %B`);
-  writeFileSync(join(dir, ".gitattributes"), "TESTS.md merge=changes-log\n");
-  git("add", ".gitattributes");
-  const head = "# Tests at a glance\n\n";
-  const table = "| Suite | Tests |\n| corpus | 2 |\n";
-  commit(`${head}Changed on 1: a\n\n${table}`, "base");
-  git("checkout", "-q", "-b", "relay");
-  commit(`${head}Changed on 2: the relay's\n\nChanged on 1: a\n\n${table}`, "relay");
-  git("checkout", "-q", "main");
-  commit(`${head}Changed on 2: main's\n\nChanged on 1: a\n\n${table}`, "main");
-  expect(git("cherry-pick", "relay").status).toBe(0);
-  expect(readFileSync(join(dir, "TESTS.md"), "utf8")).toBe(`${head}Changed on 2: the relay's\n\nChanged on 2: main's\n\nChanged on 1: a\n\n${table}`);
-  git("checkout", "-q", "-b", "counted", "relay");
-  commit(`${head}Changed on 2: the relay's\n\nChanged on 1: a\n\n| Suite | Tests |\n| corpus | 3 |\n`, "counted");
-  git("checkout", "-q", "main");
-  commit(`${head}Changed on 3: main's\n\nChanged on 2: the relay's\n\nChanged on 2: main's\n\nChanged on 1: a\n\n| Suite | Tests |\n| corpus | 4 |\n`, "main again");
-  expect(git("cherry-pick", "counted").status).not.toBe(0);
-  expect(readFileSync(join(dir, "TESTS.md"), "utf8")).toContain("<<<<<<< ");
-  git("cherry-pick", "--abort");
-});
-
-// Two changes that each took a line off a known list conflict where the
-// lines are neighbours: worker-02 agent's #2054 and worker-03 agent's #2056 off the
-// metamorphic net's list stopped a push (2026-11-18). A line set's
-// conflict is merged as a set, of git's own merge (`git merge-file
-// --diff3`, as the rebase's stages give it): what either side took off is
-// gone, what either added is kept; a line each side changed still stops.
-test("a rebase's conflict in a line set keeps what neither side took off and what either added, a line both changed stops", () => {
-  const dir = fixture("push-line-sets");
-  const merged = (base: string[], ours: string[], theirs: string[]) => {
-    const files = Object.entries({ ours, base, theirs }).map(([name, lines]) => {
-      writeFileSync(join(dir, name), [...lines, ""].join("\n"));
-      return join(dir, name);
-    });
-    const p = spawnSync("git", ["merge-file", "-p", "--diff3", ...files], { encoding: "utf8" });
-    expect(p.status).toBeGreaterThan(0);
-    const text = mergedLineSet(p.stdout);
-    return text?.split("\n").slice(0, -1);
-  };
-  const base = ["// the list", "", "#2054 P0: one", "plain std generic a.rs", "", "#2056 P0: another", "plain loud-drop b.rs", "", "#1022 P2: a third", "plain std c.rs"];
-  // Each took its issue's lines off.
-  expect(merged(base, [...base.slice(0, 2), ...base.slice(5)], [...base.slice(0, 5), ...base.slice(8)])).toEqual(["// the list", "", "#1022 P2: a third", "plain std c.rs"]);
-  // One took a line off, the other added one beside it.
-  expect(merged(base, base.filter((line) => line !== "plain std generic a.rs"), base.toSpliced(4, 0, "std generic a.rs"))).toEqual(base.toSpliced(3, 1, "std generic a.rs"));
-  // Both took the same line off, one adding another; both added one line, kept once.
-  expect(merged(base, base.toSpliced(3, 1), base.toSpliced(3, 1, "plain field e.rs"))).toEqual(base.toSpliced(3, 1, "plain field e.rs"));
-  expect(merged(base, base.toSpliced(4, 0, "plain fact d.rs"), base.toSpliced(4, 0, "plain fact d.rs", "plain field e.rs"))).toEqual(base.toSpliced(4, 0, "plain fact d.rs", "plain field e.rs"));
-  // A line each side changed: no set says which is the list's.
-  expect(merged(base, base.toSpliced(3, 1, "plain a.rs"), base.toSpliced(3, 1, "std a.rs"))).toBeUndefined();
-  // Git's markers without a base section can't be merged as a set.
-  expect(mergedLineSet(["<<<<<<< ours", "a", "=======", "b", ">>>>>>> theirs", ""].join("\n"))).toBeUndefined();
-  // Every known list is a line set, and the rustc suite's lists.
-  const known = readdirSync(join(root, "test")).filter((name) => name.endsWith("-known.txt"));
-  expect(known.length).toBeGreaterThan(3);
-  for (const name of [...known, "rustc-known-failures.txt", "rustc-native-failures.txt", "rustc-out-of-scope.txt"]) expect([name, lineSet(`test/${name}`) && existsSync(join(root, "test", name))]).toEqual([name, true]);
-  // And each issue's file of a known list kept as a directory (#2260).
-  for (const list of ["metamorphic", "iterator-matrix", "neighbours"]) {
-    const files = readdirSync(join(root, "test", "known", list)).filter((name) => name.endsWith(".txt"));
-    expect(files.length).toBeGreaterThan(1);
-    for (const name of files) expect([name, lineSet(`test/known/${list}/${name}`)]).toEqual([name, true]);
-  }
-  expect(remakeable(["test/known/metamorphic/1022.txt", "test/sig-binders.txt"])).toBe(true);
-  expect(remakeable(["test/metamorphic.test.ts"])).toBe(false);
-  expect(lineSet("docs/readability.txt")).toBe(false);
 });
 
 test("what runs beside a round's check, stopped, leaves nothing it started running", async () => {
@@ -341,7 +196,7 @@ test("a round refuses what it can cheaply first, and starts its React regen befo
   expect(numbering).toBeLessThan(at("const stray = onlyPushedFiles("));
   expect(numbering).toBeLessThan(at("const shared = numberRefusal(mainIs, git);"));
   expect(numbering).toBeLessThan(at("const refused = roundRefused(given, mainIs, git);"));
-  expect(at('if (numbering && git("rev-parse", "HEAD").out.trim() !== original && git("reset", "-q", "--keep", original).code !== 0) {')).toBeLessThan(at("const remade = [...new Set([...rebase(), ...carried])];"));
+  expect(at('if (numbering && git("rev-parse", "HEAD").out.trim() !== original && git("reset", "-q", "--keep", original).code !== 0) {')).toBeLessThan(at("const remade = [...new Set([...rebase(ledgersMerged), ...carried])];"));
   expect(at("    if (!ok) unnumber();")).toBeGreaterThan(pushedAt());
   expect(at("if (shared !== undefined) throw new Refused(shared);")).toBeLessThan(build);
   const regen = at("regen = beside(cmd, reactLog, env);");
@@ -662,6 +517,91 @@ test("a rebase that conflicts in a file written by hand beside std/ is aborted, 
   }
 });
 
+// Two changes that each add a ledger's entry at one place conflicted on
+// every concurrent pair, and a conflicted rebase ran the whole check again:
+// dev-loop.md's Active table (#2472's push twice, #2608's), a mutation
+// list's end (library.ts' and clones.ts', 2026-11-22 and 2026-11-27).
+// The rebase merges each by its ledger (scripts/ledgers.ts) where git's
+// driver isn't named, as in a fresh clone, and says which it merged.
+test("a rebase of two changes that each add a ledger's entry at one place lands both, as main has them landed one after the other", () => {
+  const dir = fixture("push-ledger-conflict");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (cwd: string, ...args: string[]) => {
+    const p = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    if (p.status !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr}`);
+    return p.stdout;
+  };
+  const write = (cwd: string, files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      writeFileSync(join(cwd, file), text);
+    }
+  };
+  const was = process.cwd();
+  const identity = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+  const before = identity.map((key) => process.env[key]);
+  for (const key of identity) process.env[key] = env[key];
+  const loop = (...rows: string[]) => `## Active\n\n| Speed-up | Before | After | How | Where |\n|---|---|---|---|---|\n${rows.map((row) => `${row}\n`).join("")}| older | a | b | c | d |\n`;
+  const entry = (name: string) => `  {\n    name: "${name}",\n    breaks: "",\n    file: "crates/a.rs",\n    find: "a",\n    replace: "b",\n    tests: ["test/a.test.ts"],\n  },\n`;
+  const list = (...names: string[]) => `import type { Mutation } from "../mutations";\nexport const mutations: Mutation[] = [\n${names.map(entry).join("")}];\n`;
+  const setUp = (name: string, base: Record<string, string>, main: Record<string, string>, change: Record<string, string>) => {
+    const origin = join(dir, `${name}.git`);
+    const [ahead, work] = [join(dir, `${name}-main`), join(dir, `${name}-work`)];
+    git(dir, "init", "-q", "--bare", "-b", "main", origin);
+    git(dir, "clone", "-q", origin, ahead);
+    write(ahead, { ".gitattributes": readFileSync(join(root, ".gitattributes"), "utf8"), ...base });
+    git(ahead, "add", "-A");
+    git(ahead, "commit", "-q", "-m", "base");
+    git(ahead, "push", "-q", "origin", "HEAD:main");
+    git(dir, "clone", "-q", origin, work);
+    write(ahead, main);
+    git(ahead, "commit", "-q", "-am", "main");
+    git(ahead, "push", "-q", "origin", "HEAD:main");
+    write(work, change);
+    git(work, "commit", "-q", "-am", "change");
+    return work;
+  };
+  try {
+    const files = { "docs/dev-loop.md": loop(), "scripts/mutations/a.ts": list("first") };
+    const work = setUp("ledgers", files, { "docs/dev-loop.md": loop("| main's | a | b | c | d |"), "scripts/mutations/a.ts": list("first", "main's") }, { "docs/dev-loop.md": loop("| mine | a | b | c | d |"), "scripts/mutations/a.ts": list("first", "mine") });
+    process.chdir(work);
+    const merged = new Set<string>();
+    expect(rebase(merged)).toEqual([]);
+    expect([...merged].sort()).toEqual(["docs/dev-loop.md", "scripts/mutations/a.ts"]);
+    expect(existsSync(join(work, ".git", "rebase-merge"))).toBe(false);
+    expect(readFileSync(join(work, "docs/dev-loop.md"), "utf8")).toBe(loop("| mine | a | b | c | d |", "| main's | a | b | c | d |"));
+    expect(readFileSync(join(work, "scripts/mutations/a.ts"), "utf8")).toBe(list("first", "main's", "mine"));
+    expect(git(work, "log", "--format=%s").trim().split("\n")).toEqual(["change", "main", "base"]);
+    // A row each side changed is the change's author's, named so.
+    const both = setUp("both", files, { "docs/dev-loop.md": loop().replace("| older | a", "| older | A") }, { "docs/dev-loop.md": loop().replace("| older | a", "| older | á") });
+    process.chdir(both);
+    expect(() => rebase()).toThrow("the rebase stopped on a conflict in docs/dev-loop.md beyond its tables' rows, or in a row each side changed, aborted");
+    expect(existsSync(join(both, ".git", "rebase-merge"))).toBe(false);
+  } finally {
+    process.chdir(was);
+    identity.forEach((key, at) => (before[at] === undefined ? delete process.env[key] : (process.env[key] = before[at])));
+  }
+});
+
+// A refused rebase names how to finish each ledger by hand, and a push's
+// line names the ledgers its rebases merged (#2642). A round past a merged
+// mutation list isn't carried on from with the list left out of its
+// patches: the merge changed what the round's mutations judged.
+test("a refused rebase names --resolve for each ledger, a push's line names those it merged, and a merged mutation list isn't left out of a round's patches", () => {
+  expect(conflictRefusal(["docs/guide/page.md", "docs/dev-loop.md", "TESTS.md"], "abc1234 two")).toBe(
+    "the rebase stopped on a conflict at abc1234 two, aborted: docs/guide/page.md, yours to merge; docs/dev-loop.md, TESTS.md, which push resolves where they're a step's only conflicts: merge each as push does, `bun scripts/ledgers.ts --resolve <file>`, as the step stops on it",
+  );
+  expect(mergedSaid("some (3 files, 2 cases)", [])).toBe("some (3 files, 2 cases)");
+  expect(mergedSaid("some (3 files, 2 cases)", ["docs/dev-loop.md", "TESTS.md"])).toBe("some (3 files, 2 cases) [ledgers merged: docs/dev-loop.md, TESTS.md]");
+  expect(givenMerged(againEnv({}, undefined, undefined, [], undefined, ["docs/dev-loop.md", "TESTS.md"]))).toEqual(["docs/dev-loop.md", "TESTS.md"]);
+  expect(givenMerged({})).toEqual([]);
+  const section = (file: string) => [`diff --git a/${file} b/${file}`, "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-a", "+b"];
+  const log = ["commit 1", "", ...section("docs/dev-loop.md"), ...section("scripts/mutations/a.ts"), ...section("TESTS.md"), ...section("src/a.ts")].join("\n");
+  expect(withoutRemade(log)).toBe(["commit 1", "", ...section("scripts/mutations/a.ts"), ...section("src/a.ts")].join("\n"));
+});
+
 // A rebase that stops with no conflict to resolve, a step git can't
 // commit, is refused and aborted, never returned as done: it left a rebase
 // stopped, and the push pushed `origin/main` as it was (2026-11-21).
@@ -718,7 +658,7 @@ test("a rebase that changes what push has loaded runs it again, its line its own
   expect(againEnv({ RUST_JS_TIMED_BY: "push", RUST_JS_TIMED_OTHERS: "1", RUST_JS_AGENT: "a" })).toEqual({ RUST_JS_AGENT: "a" });
   // Asked right after each rebase, before anything it runs reads a module.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
-  const at = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
+  const at = source.indexOf('      const remade = [...new Set([...rebase(ledgersMerged), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
   expect(at).toBeGreaterThan(0);
   expect(source.indexOf("staleModules(", at)).toBeLessThan(source.indexOf("fastAgain(since, named)", at));
 });
@@ -780,7 +720,7 @@ test("push run again carries on from its round only where the round is its own",
   // round is a sanity pass.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
   const taken = source.indexOf("({ checked, base: checkedBase, react: reactBase, said: carry } = carryOn(given, refused));");
-  const rebased = source.indexOf('      const remade = [...new Set([...rebase(), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
+  const rebased = source.indexOf('      const remade = [...new Set([...rebase(ledgersMerged), ...carried])];\n      carried = [];\n      noteHead();\n      phase("rebase");\n');
   expect(rebased).toBeGreaterThan(0);
   expect(taken).toBeGreaterThan(source.indexOf('phase("number");'));
   expect(taken).toBeLessThan(source.indexOf("const since = checkedBase"));
@@ -874,8 +814,8 @@ test("push run again makes again what its rebase resolved as main's", () => {
   // And push carries it: its first round makes them again with its own
   // rebase's, and the run again is given them.
   const source = readFileSync(join(root, "scripts/push.ts"), "utf8");
-  expect(source).toContain("const remade = [...new Set([...rebase(), ...carried])];");
-  expect(source).toContain("againEnv(process.env, round, took, remade, original)");
+  expect(source).toContain("const remade = [...new Set([...rebase(ledgersMerged), ...carried])];");
+  expect(source).toContain("againEnv(process.env, round, took, remade, original, [...ledgersMerged])");
 });
 
 // Push run again writes the one line of the push, its parent's time and
@@ -950,7 +890,7 @@ test("a push refuses to start with an untracked file its check would read", () =
     "untracked test/corpus/new_case.rs, notes.txt would be tested but not pushed; commit it, delete it, or move it under target/",
   );
   const push = readFileSync(join(root, "scripts/push.ts"), "utf8");
-  expect(push.indexOf("untrackedRefusal([...filesWritten(untrackedArgs).keys()])")).toBeLessThan(push.indexOf("const remade = [...new Set([...rebase(), ...carried])];"));
+  expect(push.indexOf("untrackedRefusal([...filesWritten(untrackedArgs).keys()])")).toBeLessThan(push.indexOf("const remade = [...new Set([...rebase(ledgersMerged), ...carried])];"));
 });
 
 
@@ -1070,6 +1010,8 @@ test("a change that adds a decision's number main took meanwhile is refused past
     ok("commit", "-q", "-m", message);
   };
   ok("init", "-q", "-b", "main");
+  // The index a ledger, merged by git's driver as `bun install` names it.
+  ok("config", "merge.ledger.driver", `"${process.execPath}" "${join(root, "scripts/ledgers.ts")}" %O %A %B %P`);
   writeFileSync(join(dir, ".gitattributes"), readFileSync(join(root, ".gitattributes"), "utf8"));
   commit({ "docs/decisions/1208-x.md": "# 1208. X\n", "docs/decisions/README.md": "- [1208 X](1208-x.md)\n" }, "base");
   ok("switch", "-q", "-c", "change");
@@ -1079,7 +1021,7 @@ test("a change that adds a decision's number main took meanwhile is refused past
   ok("switch", "-q", "main");
   commit({ "docs/decisions/1209-a.md": "# 1209. A\n", "docs/decisions/README.md": "- [1208 X](1208-x.md)\n- [1209 A](1209-a.md)\n" }, "another's 1209");
   ok("switch", "-q", "change");
-  // Git sees no conflict.
+  // Git's driver merges the index: no conflict.
   ok("rebase", "-q", "main");
   expect(readFileSync(join(dir, "docs/decisions/README.md"), "utf8")).toBe("- [1208 X](1208-x.md)\n- [1209 A](1209-a.md)\n- [1209 B](1209-b.md)\n");
   expect(numberRefusal("main", git)).toBe(
@@ -1190,7 +1132,7 @@ test("a round past one that numbered numbers again from the branch as it was, pa
   const [main, work] = [join(dir, "main"), join(dir, "work")];
   run(dir, "init", "-q", "--bare", "-b", "main", origin);
   run(dir, "clone", "-q", origin, main);
-  land(main, { ".gitattributes": "docs/decisions/README.md merge=union\n", "docs/decisions/1212-y.md": "# 1212. Y\n", "docs/decisions/README.md": "- [1212 Y](1212-y.md)\n" }, "base");
+  land(main, { ".gitattributes": "docs/decisions/README.md merge=ledger\n", "docs/decisions/1212-y.md": "# 1212. Y\n", "docs/decisions/README.md": "- [1212 Y](1212-y.md)\n" }, "base");
   run(dir, "clone", "-q", origin, work);
   const slug = "alpha";
   const name = ["0000", slug].join("-");

@@ -4,8 +4,8 @@ The index of rust-js's design decisions, each a record of what we decided,
 why, what we rejected, and what it costs, in its group. Each is listed
 once; a superseded or replaced one says so on its line
 (`test/architecture-decisions.test.ts`). Lines are only added or edited, never
-reordered, and git merges this file by keeping both sides' lines
-(`.gitattributes`), so two changes adding decisions at once both land.
+reordered, and this file is a ledger (scripts/ledgers.ts): each decision's
+line is an entry, so two changes adding decisions at once both land.
 
 - [0042 Compiler boundaries and build-tool manifest](0042-compiler-boundaries-and-build-contract.md)
 
@@ -1177,3 +1177,4 @@ a number.
 - [1210 A change's dependants are what the map recorded reaching it](1210-a-changes-dependants-are-what-the-map-recorded-reaching-it.md) *(#2482: the map records each test's loads, its children's too, `paths` and `loads`, v5; scripts/dependants.ts, `dependantsOf`, `readers` moved there; the folder rule's dependants in shadow, `Selection.shadows`; #2608's edges reserved, `defs`, `edges`; supersedes 1101's name search and folder row at each source's switch)*
 - [1212 std/'s generated files are scripts/std.ts's, and a rebase makes them as a clean build does](1212-std-generated-files-are-std-scripts.md) *(#2640: `stdGenerated` moved to scripts/std.ts, `stdWritten`, `finishStd` removes a generated file it no longer writes; .gitattributes' std/ rule, `std/compiled-std.json` among them; a rebase takes main's side whole, a deletion too; `STD_REMADE_BY`, `bun run std`; `conflictRefusal`)*
 - [1213 A decision's number is given by the push that lands it](1213-decision-numbers-are-given-as-they-land.md) *(#2641: `scripts/adr.ts`' `numberBranch`, push's `number` phase, each commit's tree and message numbered past the main it lands on; a round past a rebase numbers again from the branch as it was, a push that doesn't land puts it back; verdicts carried across where numbering changed names alone; `adr:next` and `adr:renumber` removed)*
+- [1214 A ledger merges entry by entry](1214-a-ledger-merges-entry-by-entry.md) *(#2642: scripts/ledgers.ts' `ledgers`, one catalog of the files nearly every change adds to, each conflict of their entries merged entry by entry by push's rebase, git's driver `ledger` and `--resolve` alike; amends 1180 and 1212)*

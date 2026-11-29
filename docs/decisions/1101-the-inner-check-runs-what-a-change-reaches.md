@@ -1370,3 +1370,14 @@ search hadn't met yet.
 Test: test/test-map.test.ts' "two items of one name, met in one chase,
 are each searched for their namers". Mutations
 `test-map-searched-by-bare-name` and `test-map-own-site-by-bare-name`.
+
+## Amended (2026-11-29, #2642): a ledger merges entry by entry, ADR 1214
+
+The mechanical merges of a rebase's conflicts in an ADR's amendments, a
+known list and TESTS.md's `Changed on` lines are now one catalog's,
+scripts/ledgers.ts' `ledgers`, merged entry by entry by one function,
+`mergedLedger`. The catalog also covers docs/dev-loop.md's rows, a
+mutation list's mutations and the decisions' index. `remakeable` asks it
+(`ledger`). git's driver `ledger` replaces `changes-log`. A round past a
+merged mutation list isn't carried on from with the list left out of its
+patches (`withoutRemade`).

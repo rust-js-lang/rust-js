@@ -114,3 +114,14 @@ Reading the rule behind that path found four gaps:
   `push-mixed-refusal-unsplit`, `push-std-remade-unrelinked`,
   `std-generated-catalogue-left-out`, `std-unwritten-kept` and
   `std-catalogue-unwritten`.
+
+## Amended (2026-11-29, #2642): a driver for a ledger, ADR 1214
+
+This decision rejected a merge driver for std/, because a clone without
+it configured gets git's line merge, which can succeed and write a std/ no
+compiler wrote. That objection doesn't hold for a ledger, a file nearly
+every change adds an entry to. There, git's line merge without the driver
+is right where it's clean, since the entries are independent, and it is a
+conflict exactly where the driver would merge, which push's rebase then
+merges by the same function. So the ledgers have a driver, `ledger`, and
+std/'s generated files still don't.
