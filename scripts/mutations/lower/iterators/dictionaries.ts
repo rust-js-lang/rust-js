@@ -370,7 +370,7 @@ export const mutations: Mutation[] = [
     find: "        if props == named(\"$next\", \"$nth\", \"$last\") {\n",
     replace: "        if false && props == named(\"$next\", \"$nth\", \"$last\") {\n",
     snapshots: true,
-    tests: ["test/corpus.test.ts", "-t", "^associated_iterator_given_as_it_is.rs$"],
+    tests: ["test/corpus.test.ts", "-t", "^lazy_range_nth_given_to_generic_code.rs$"],
   },
   {
     name: "js-iterator-some-dictionary-inline",

@@ -570,11 +570,13 @@ export const mutations: Mutation[] = [
   },
   {
     name: "knowing-form-made-again",
-    breaks: "a value whose form knows its back already, `$mapEnds` of an array's, isn't taken as it is but made knowing it again, which refuses what no arm makes (#851)",
+    breaks:
+      "a value whose form knows its back already isn't taken as it is but made knowing it again: `it.by_ref().rev()` of a held `v.iter().map(..)` is `$knowing($lent($knowing(it, ..)), ..)`, its lent value wrapped in a second `$knowing` of the same steps (#851)",
     file: "crates/rust-js-lower/src/iterators/knowing.rs",
     find: "        if self.knows_its_back_of(&value, ty) {\n",
     replace: "        if false {\n",
     tests: ["test/corpus.test.ts", "-t", "^(backs_given_behind_impls|held_adapters_by_ref|zip_from_its_back).rs$"],
+    snapshots: true,
   },
 
   {
@@ -692,7 +694,7 @@ export const mutations: Mutation[] = [
     file: "crates/rust-js-lower/src/iterators/knowing.rs",
     find: "        if self.recognition().never_double_ended(ty) {\n",
     replace: "        if false {\n",
-    tests: ["test/corpus.test.ts", "-t", "^copied_given_len.rs$"],
+    tests: ["test/corpus.test.ts", "-t", "^vec_collect_as_its_caller_knows.rs$"],
     snapshots: true,
   },
   {

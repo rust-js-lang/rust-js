@@ -136,14 +136,6 @@ export const mutations: Mutation[] = [
     tests: ["test/std-package.test.ts"],
   },
   {
-    name: "impl-fmt-into-options-by-callers",
-    breaks: "a dictionary's `fmtInto` gives its writer options by whether its callers' writers take them, not as its own `fmt` entry does (#1712)",
-    file: "crates/rust-js-lower/src/display/fmt_into.rs",
-    find: "                self.compiled_writer_takes_options(instance.def_id()),\n",
-    replace: "                self.takes_options(instance.def_id()),\n",
-    tests: ["test/std-package.test.ts"],
-  },
-  {
     name: "printing-impl-without-fmt-into",
     breaks: "a printing type's dictionary carries no `fmtInto` where a generic writer is framed, so its prints land inside `{:#?}`'s indent (#1712)",
     file: "crates/rust-js-lower/src/display/fmt_into.rs",
