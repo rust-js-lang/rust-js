@@ -454,3 +454,25 @@ key appears only where it keys no parameter. Corpus
 `default_copied_reads_its_own_params` runs impls of no, one and two type
 parameters against native Rust. It covers a `Some(None)`, a comparison, a
 `rev()`, a `len()` and a call of a function JS calls too.
+
+## Amendment: what a copied default's THIR terms decide since #2490's flip (2026-11-30, #2607)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): none for results. Only
+the tests that hold this ADR's first amendment moved. #1109 held
+`thir_args` and `thir_ty` with a guard held while a copied default drops
+`self`. #2490's flip made `CellForms` the one decider of whether a borrow
+is counted. The THIR walk no longer decides that, so both mutations,
+`thir-args-of-no-copied-default` and `thir-types-in-trait-terms`,
+survived their two cases.
+
+The impl's terms still decide one thing: what the THIR walk refuses of a
+closure that holds a value with a destructor (`closure_checked`,
+`drops/facts.rs`). In the trait's terms a copied default's `Self` drops
+nothing. So a closure in it that holds `self`, called by `&` and then by
+`FnOnce`, compiled where a plain function's is refused, and `Loud`'s
+destructor never ran. Native Rust prints `drop called first`. Both
+mutations now run
+`fn_closure_holding_self_in_a_copied_default_called_once_refused.rs`,
+which shows that wrong answer, and
+`closure_in_a_wrappers_copied_default_holding_its_items.rs`, which
+compiles under either mutation where it's refused.

@@ -99,11 +99,15 @@ export const mutations: Mutation[] = [
   {
     name: "thir-args-of-no-copied-default",
     breaks:
-      "a copied default's THIR, in its trait's terms, is asked what it drops as it's written, `<Self as Iterator>::Item` where its impl's drops are given: a trait's default's `Self`, which drops nothing there, held while a guard of a cell its impl's destructor asks of is, isn't counted, and the destructor's `try_borrow()` is `Ok` (a wrong answer, #828, #1321)",
+      "a copied default's THIR, in its trait's terms, is asked what it drops as it's written, where its impl's drops are given: a closure holding `self`, a trait's default's `Self`, which drops nothing there, called by `&` and then by `FnOnce`, compiles, and its destructor never runs (a wrong answer, #828, #2607); one holding a `Vec<Self::Item>` made in a tuple compiles where it's refused (#1337)",
     file: "crates/rust-js-lower/src/drops.rs",
     find: "            thir_args: (self.copied_default_args())\n",
     replace: "            thir_args: (None::<ty::GenericArgsRef<'tcx>>)\n",
-    tests: ["test/corpus.test.ts", "-t", "^(copied_default_asks_its_drops_in_the_impls_terms|guard_held_while_a_type_parameters_value_drops)\\.rs$"],
+    tests: [
+      "test/corpus.test.ts",
+      "-t",
+      "^(fn_closure_holding_self_in_a_copied_default_called_once_refused|closure_in_a_wrappers_copied_default_holding_its_items)\\.rs$",
+    ],
   },
   {
     name: "closure-captures-dropped-in-a-row",
