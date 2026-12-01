@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-01 (#2660, ADR 1212 amended): test/push.test.ts gains "a round makes std/ again and commits what differs on top, its own commit naming why"; its std/ conflict fixture gains a commit of std/ made again that a later rebase drops as empty, its round's patches a commit of std/ of its own, not an amend, and its line's test `[std/ made again: ..]`; five mutations, two retargeted.
+
 Changed on 2026-11-30 (#2612): three surviving mutations held again, `js-iterator-dictionary-inline` by `lazy_range_nth_given_to_generic_code`, `generic-not-double-ended-refused` by `vec_collect_as_its_caller_knows` and `knowing-form-made-again` by its own cases' snapshots; `impl-fmt-into-options-by-callers` retired.
 
 Changed on 2026-11-30 (#2607, ADR 0495 amended): corpus gains `fn_closure_holding_self_in_a_copied_default_called_once_refused`, a closure in a copied default holding `self`, called by `&` and then by `FnOnce`, refused as a plain function's is; two mutations retargeted.

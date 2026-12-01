@@ -1,8 +1,9 @@
 // Whether std/, `@rust-js/std` as `bun run std` makes it, is what its
 // sources make now: made again in place and compared with what's
 // committed. A runtime change tested against std/ as it was passes against
-// the old code (#1971). The one check of it, which `bun run push`'s std
-// phase and check.yml's lint job run, the path a merge on GitHub takes too.
+// the old code (#1971). The one check of it, which check.yml's lint job
+// runs, the path a merge on GitHub takes too, and `bun run push`'s std
+// phase past its own commit of std/ made again (`madeStd`, #2660).
 //
 //   bun scripts/std-fresh.ts    std/ made again by the compiler built,
 //                               exit 1 naming each file that differs

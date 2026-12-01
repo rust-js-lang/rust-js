@@ -992,7 +992,10 @@ checked:
   new decision its number, the next of that `main` (ADR 1213); refuses, in
   seconds, what would refuse it later (`fast`: push-guard's rule below,
   and the mutation catalog's test file whole, `FAST_TESTS`); rebuilds,
-  makes `std/` again and refuses where it differs from what's committed,
+  makes `std/` again with `bun run std` and, where it differs from what's
+  committed, commits it on top in a commit of its own that says why,
+  `chore(std): std/ made again …`, its line saying `[std/ made again:
+  <commit>]` (#2660),
   type-checks each mutation of a file the change touches, or of a
   mutation list it touches (`bun scripts/mutations.ts --typecheck=<base>`,
   run alone by an agent with `--limit=<s>` in the machine's turn, as every
@@ -1056,8 +1059,8 @@ checked:
   generated files takes main's side of them, a deletion too, and writes
   them again with `bun run std` once the round has built, whose last
   build links the manifest and catalogue it wrote into the compiler the
-  round's std check and React gate run, amending the top commit (#2259,
-  #2640); one whose conflicts are
+  round's std check and React gate run, committed on top as a stale
+  std/ is (#2259, #2640, #2660); one whose conflicts are
   each a blessed baseline's, a file .gitattributes merges as
   `merge=binary` (`regenerated` in scripts/push.ts), takes main's and
   blesses it again from the rebased tree, printing what changed and
@@ -1262,9 +1265,12 @@ the workflow's 2 machines; `--shards=4` splits it across four.
   hold them to what the compiler writes. Left stale, every iterator
   matrix run fails with "does not provide an export". And each push checks
   it whatever its selection, `bun scripts/std-fresh.ts`: std/ made again
-  and compared with what's committed, by `bun run push`'s std phase and by
-  check.yml's lint job, the path a merge on GitHub takes (#1971); where it
-  differs, it names the files and the fix, `bun run std`, then commit std/.
+  and compared with what's committed, by check.yml's lint job, the path a
+  merge on GitHub takes (#1971), where it differs naming the files and the
+  fix, `bun run std`, then commit std/. `bun run push`'s std phase runs
+  that fix itself: it makes std/ again and commits what differs in a
+  commit of its own, then runs std-fresh, so what it pushes is what a
+  clean build makes (#2660).
 
 ## Workflows
 

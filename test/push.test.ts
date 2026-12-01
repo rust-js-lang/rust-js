@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, givenMerged, mergedSaid, conflictRefusal, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, givenOriginal, judgedCarry, numberingRefs, numberRefusal, putBack, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY } from "../scripts/push";
+import { changedWhileChecked, judgingFrom, untrackedRefusal, movedWhilePushed, againEnv, compileGate, gateRebase, givenRemade, beside, checkBeside, checkedRefusal, FAST_TESTS, fastAgain, givenBefore, givenRound, givenMerged, mergedSaid, conflictRefusal, carryOn, roundSaid, withoutRemade, loadedModules, lowerRatchets, phases, portRegen, ratchets, rebase, regenerated, remakeable, mutantsAgain, givenOriginal, judgedCarry, numberingRefs, numberRefusal, putBack, roundRefused, sanitySkipped, staleModules, STD_REMADE_BY, madeStd, stdMessage, stdWhy } from "../scripts/push";
 import { finishStd, stdGenerated, stdWritten } from "../scripts/std";
 import { PORT_DOES_NOT_COMPILE } from "../scripts/iteratorSlice";
 import { underLoad } from "../scripts/timing";
@@ -371,6 +371,58 @@ test("std/ is made again past a rebase by `bun run std`, whose last step builds 
   expect(scripts.std!.endsWith("bun scripts/std.ts && cargo build")).toBe(true);
 });
 
+// std/ made again each round, and where it differs from what's committed,
+// a rebase's resolution as main's or the change's own left stale,
+// committed on top in a commit of its own that says why: a push refused a
+// stale std/, naming `bun run std`, which it could run itself (#2660).
+test("a round makes std/ again and commits what differs on top, its own commit naming why", () => {
+  const dir = fixture("push-std-made");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "std"), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, env, encoding: "utf8" }).stdout.trim();
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "std", "runtime.js"), "old\n");
+  writeFileSync(join(dir, "std", "old.js"), "old\n");
+  writeFileSync(join(dir, "own.txt"), "own\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "change");
+  const change = git("rev-parse", "HEAD");
+  // A recipe that writes std/ as its sources make it: one file changed,
+  // one new, one gone.
+  const recipe = ["sh", "-c", "printf 'new\\n' > std/runtime.js && printf 'x\\n' > std/iter.js && rm -f std/old.js"];
+  const was = { ...process.env };
+  Object.assign(process.env, env);
+  try {
+    const why = stdWhy(["docs/x.md"]);
+    expect(why).toBe("the change's std/ wasn't what its sources make");
+    expect(stdWhy(["std/runtime.js", "test/x.txt", "std/iter.js"])).toBe("the rebase took main's side of std/runtime.js, std/iter.js");
+    const made = madeStd(why, dir, recipe)!;
+    expect(made.files).toEqual(["std/iter.js", "std/old.js", "std/runtime.js"]);
+    expect(made.commit).toBe(git("rev-parse", "HEAD"));
+    // Its own commit, on top of the change's, which it leaves as it was.
+    expect(git("rev-parse", "HEAD~1")).toBe(change);
+    expect(git("log", "-1", "--format=%B")).toBe(stdMessage(why, made.files).trim());
+    expect(stdMessage(why, made.files).split("\n")[0]).toBe("chore(std): std/ made again by `bun run std`, as the pushed tree's sources make it");
+    expect(stdMessage(why, made.files)).toContain(`Written by \`bun run push\`: ${why}. Made again: ${made.files.join(", ")}.`);
+    expect(git("show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual(["std/iter.js", "std/old.js", "std/runtime.js"]);
+    expect(git("status", "--porcelain")).toBe("");
+    // std/ as its sources make it: nothing to commit, no commit.
+    expect(madeStd(why, dir, recipe)).toBeUndefined();
+    expect(git("rev-parse", "HEAD")).toBe(made.commit);
+    // A recipe that fails refuses the push, saying why it ran.
+    expect(() => madeStd(why, dir, ["sh", "-c", "echo broken >&2; exit 3"])).toThrow(`std/ couldn't be made again (${why}):\nbroken`);
+  } finally {
+    for (const key of Object.keys(env)) if (!(key in was)) delete process.env[key];
+  }
+  // Each round's std phase makes it, not only one past a rebase that
+  // resolved std/ as main's, and says why from what the rebase resolved.
+  const push = readFileSync(join(root, "scripts/push.ts"), "utf8");
+  expect(push).toContain("        const made = madeStd(stdWhy(remade));\n");
+  expect(push.indexOf("const made = madeStd(stdWhy(remade));")).toBeGreaterThan(push.indexOf('run("build", ["cargo", "build", "--quiet"]);'));
+  expect(push.indexOf("const made = madeStd(stdWhy(remade));")).toBeLessThan(push.indexOf('phase("std");'));
+});
+
 // A constructed conflict: main and the change each write std/runtime.js
 // and std/iter.js, and the change a file of its own; the rebase takes
 // main's std/, which the round makes again after its build, and goes on,
@@ -448,6 +500,17 @@ test("a rebase with std/'s generated files in conflict goes on, main's taken; on
     process.chdir(dropped);
     expect(rebase()).toEqual(["std/old.js"]);
     expect(readFileSync(join(dropped, "std/old.js"), "utf8")).toBe("main\n");
+    // The commit of std/ a round made again (`madeStd`), on top: a later
+    // rebase that takes main's side of each of its files drops it as
+    // empty and goes on, and the round makes it again.
+    const made = setUp("made", ["std/runtime.js"]);
+    write(made, "std/runtime.js", "made\n");
+    git(made, "commit", "-q", "-am", "std made again");
+    process.chdir(made);
+    expect(rebase()).toEqual(["std/runtime.js"]);
+    expect(existsSync(join(made, ".git", "rebase-merge"))).toBe(false);
+    expect(git(made, "log", "--format=%s").trim().split("\n")).toEqual(["change", "main", "base"]);
+    expect(readFileSync(join(made, "std/runtime.js"), "utf8")).toBe("main\n");
     const crate = setUp("crate", ["std/lib.rs"]);
     process.chdir(crate);
     const at = git(crate, "log", "-1", "--format=%h %s").trim();
@@ -595,6 +658,8 @@ test("a refused rebase names --resolve for each ledger, a push's line names thos
   );
   expect(mergedSaid("some (3 files, 2 cases)", [])).toBe("some (3 files, 2 cases)");
   expect(mergedSaid("some (3 files, 2 cases)", ["docs/dev-loop.md", "TESTS.md"])).toBe("some (3 files, 2 cases) [ledgers merged: docs/dev-loop.md, TESTS.md]");
+  expect(mergedSaid("some (3 files, 2 cases)", [], ["abc123456"])).toBe("some (3 files, 2 cases) [std/ made again: abc123456]");
+  expect(mergedSaid("none", ["TESTS.md"], ["abc123456"])).toBe("none [ledgers merged: TESTS.md] [std/ made again: abc123456]");
   expect(givenMerged(againEnv({}, undefined, undefined, [], undefined, ["docs/dev-loop.md", "TESTS.md"]))).toEqual(["docs/dev-loop.md", "TESTS.md"]);
   expect(givenMerged({})).toEqual([]);
   const section = (file: string) => [`diff --git a/${file} b/${file}`, "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-a", "+b"];
@@ -768,9 +833,10 @@ test("push run again carries on past a rebase's mechanical merge, and a refused 
   ok("switch", "-q", "-c", "rebased");
   commit({ "src/a.rs": changed }, "change");
   expect(roundRefused({ checked: h1, base: b1 }, b2, git)).toBeUndefined();
-  // And after push's own write: std/ made again, amended in.
+  // And after push's own write: std/ made again, a commit of its own on
+  // top (`madeStd`), which holds nothing else, so its patch is none.
   writeFileSync(join(dir, "std/runtime.js"), "const one = 1;\nconst three = 3;\nconst two = 2;\n");
-  ok("commit", "-q", "-a", "--amend", "--no-edit");
+  ok("commit", "-q", "-a", "-m", "std made again");
   expect(roundRefused({ checked: h1, base: b1 }, b2, git)).toBeUndefined();
   // The sections left out are those files' alone, whole.
   const log = withoutRemade(git("log", "-p", "--no-renames", "--format=commit %H", `${b1}..${h1}`).out);
@@ -871,10 +937,11 @@ test("a push refuses a tree written while it was checked, though put back", () =
   expect(settles).toBeGreaterThan(-1);
   expect(settles).toBeLessThan(push.indexOf('run("build", ["cargo", "build", "--quiet"]);'));
   expect(push.indexOf("the tree changed while it was checked; nothing pushed")).toBeLessThan(push.indexOf('git("push", "-q", "origin", "HEAD:main")'));
-  // Its own write of std/ after the build, `remadeStd`'s amend of what a
-  // rebase resolved as main's, settles the tree again: no refusal of it,
-  // where #2447's red fix was refused twice of its own `std/runtime.js`.
-  const remakes = push.indexOf("remadeStd()) settled = { at: Date.now()");
+  // Its own write of std/ after the build, `madeStd`'s commit of what a
+  // rebase resolved as main's or the change left stale, settles the tree
+  // again: no refusal of it, where #2447's red fix was refused twice of
+  // its own `std/runtime.js`.
+  const remakes = push.indexOf("stdMade.add(made.commit.slice(0, 9));\n          // Its own write of std/ isn't a change meanwhile: the tree settles\n          // again past it, as it does past the amends before the build (both\n          // pushes of #2447's red fix refused their own `std/runtime.js`).\n          settled = { at: Date.now(), untracked: settled.untracked };");
   expect(remakes).toBeGreaterThan(push.indexOf('run("build", ["cargo", "build", "--quiet"]);'));
   const resettled = { ...settled, at: 1500 };
   expect(changedWhileChecked(settled, new Map([["std/runtime.js", 1400]]), new Map([["notes.txt", 950]]))).toEqual(["std/runtime.js"]);

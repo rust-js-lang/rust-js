@@ -125,3 +125,39 @@ is right where it's clean, since the entries are independent, and it is a
 conflict exactly where the driver would merge, which push's rebase then
 merges by the same function. So the ledgers have a driver, `ledger`, and
 std/'s generated files still don't.
+
+## Amended (2026-12-01, #2660): a stale std/ is made again, in a commit of its own
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): none, as above.
+
+A push refused a change whose std/ wasn't what its sources make, naming
+the fix, `bun run std`, then commit std/. That fix is mechanical and std/
+has one owner, the recipe a rebase's conflict already runs. So the
+refusal only cost the author a round.
+
+- **Each round's std phase makes std/ again** by `bun run std`
+  (`STD_REMADE_BY`), past a rebase or not (`madeStd` in scripts/push.ts).
+  Where std/ then differs from what's committed (std-fresh's `staleStd`),
+  it is committed on top in a commit of its own,
+  `chore(std): std/ made again by \`bun run std\`, …`, whose body names
+  why (`stdWhy`): the rebase took main's side of the named files, or the
+  change's std/ wasn't what its sources make. std-fresh then runs, so
+  std/ as pushed is what the round's rebuilt compiler makes, a clean
+  build's, or the push refuses. The push's line says `[std/ made again:
+  <commit>]`.
+- **One form, past a rebase too.** The rebase's case was amended into the
+  top commit; it is now that same commit on top. A commit of push's own
+  reads as push's, not the author's. A later rebase that takes main's
+  side of each of its files drops it as empty, and the round makes it
+  again.
+- **Kept refusing (rejected).** Refusing kept a stale std/ visible to its
+  author. The commit on top still shows it, in its subject and on the
+  push's line, and CI's lint job still refuses a stale std/ that reaches
+  `main` some other way.
+- Tests: test/push.test.ts' "a round makes std/ again and commits what
+  differs on top, its own commit naming why", the std/ conflict fixture's
+  commit of std/ made again dropped by a later rebase, and the line's
+  `[std/ made again: ..]`. Mutations: `push-std-stale-refused`,
+  `push-std-made-amended`, `push-std-made-unstaged`,
+  `push-std-why-unnamed`, `push-std-made-unsaid`, and
+  `push-own-std-write-refused` and `push-ledgers-merged-unsaid` retargeted.

@@ -6,9 +6,9 @@
 //             one each side's change merges mechanically: a blessed baseline,
 //             a ratchet, a ledger's entries (scripts/ledgers.ts, said on the
 //             line, `[ledgers merged: ..]`) (`remakeable`), and std/'s
-//             generated files (scripts/std.ts' `stdGenerated`), taken as main's, a deletion too, and written again by `bun run
-//             std` once the round has built, its compiler built again of
-//             them (`remadeStd`, #2259, #2640); any other conflict named
+//             generated files (scripts/std.ts' `stdGenerated`), taken as
+//             main's, a deletion too, and written again in the std phase
+//             (`madeStd`, #2259, #2640); any other conflict named
 //             apart from these, with how to finish it by hand
 //             (`conflictRefusal`);
 //             then, before any build or test, a push of nothing of its own,
@@ -31,9 +31,11 @@
 //             rebase, only where its commits touch what they read
 //             (`fastAgain`, #2258)
 //   build     the compiler
-//   std       std/ made again (`bun run std`), refused where it differs from
-//             what's committed; then the React regen started beside the
-//             rest of the round (`react`, below)
+//   std       std/ made again (`bun run std`, its compiler built again of
+//             it) and, where it differs from what's committed, committed
+//             on top in a commit of its own naming why, said on the line,
+//             `[std/ made again: ..]` (`madeStd`, #2660); then the React
+//             regen started beside the rest of the round (`react`, below)
 //   mutants   each mutation of a file the change touches, or of a list it
 //             touches, type-checked (`mutations.ts --typecheck`): a
 //             `replace` written against what the change changed, which
@@ -104,6 +106,7 @@ import { PORT_DOES_NOT_COMPILE, touchesPort } from "./iteratorSlice";
 import { refusal, undone } from "./push-guard";
 import { ledger, mergedLedger } from "./ledgers";
 import { stdGenerated } from "./std";
+import { staleStd } from "./std-fresh";
 import { join } from "node:path";
 import { addedSharing, decisionsAt, numberBranch, type Numbering, unnumberedIn, unnumberedRefusals } from "./adr";
 
@@ -247,12 +250,15 @@ export function givenMerged(env: NodeJS.ProcessEnv): string[] {
   return (env.RUST_JS_PUSH_MERGED ?? "").split("\n").filter(Boolean);
 }
 
-/** The push's line's selection, `selection`, with the ledgers its rebases
- * merged entry by entry after it, `[ledgers merged: <files>]`, where they
- * merged any: what a push saved that once ran its whole check again
- * (#2642). */
-export function mergedSaid(selection: string, merged: string[]): string {
-  return merged.length === 0 ? selection : `${selection} [ledgers merged: ${merged.join(", ")}]`;
+/** The push's line's selection, `selection`, with what the push wrote of
+ * its own after it: the ledgers its rebases merged entry by entry,
+ * `[ledgers merged: <files>]`, what a push saved that once ran its whole
+ * check again (#2642); and the commits of std/ it made again (`madeStd`),
+ * `[std/ made again: <commits>]` (#2660). */
+export function mergedSaid(selection: string, merged: string[], stdMade: string[] = []): string {
+  const ledgers = merged.length === 0 ? "" : ` [ledgers merged: ${merged.join(", ")}]`;
+  const std = stdMade.length === 0 ? "" : ` [std/ made again: ${stdMade.join(", ")}]`;
+  return `${selection}${ledgers}${std}`;
 }
 
 /** The branch as it was before the push that ran this one again
@@ -582,6 +588,9 @@ async function main() {
   // The ledgers a rebase merged entry by entry, of any round and of the
   // push before that ran this one again, said on the line (#2642).
   const ledgersMerged = new Set(givenMerged(process.env));
+  // The commits of std/ a round made again (`madeStd`), said on the line
+  // (#2660).
+  const stdMade = new Set<string>();
   // How the next round past a rebase came by its round before: `carried`, a
   // round of this process or the one push run again was given, or
   // `refused (<why>)`, said on its line (#2484); none of the first round.
@@ -598,7 +607,7 @@ async function main() {
   const writeLine = () => {
     if (written) return;
     written = true;
-    devTimes("push", { started: started - before.seconds * 1000, phases: [...before.phases, ...timed], selection: mergedSaid(selection, [...ledgersMerged]), ok, note });
+    devTimes("push", { started: started - before.seconds * 1000, phases: [...before.phases, ...timed], selection: mergedSaid(selection, [...ledgersMerged], [...stdMade]), ok, note });
   };
   // The round's React regen, where one runs beside its check.
   let regen: Beside | undefined;
@@ -797,16 +806,26 @@ async function main() {
         settled = { at: Date.now(), untracked: new Set(filesWritten(untrackedArgs).keys()) };
         run("build", ["cargo", "build", "--quiet"]);
         phase("build");
-        // std/'s generated files the rebase resolved as main's, written
-        // again by this tree's compiler (#2259).
-        // Its own write of std/ isn't a change meanwhile: the tree settles
-        // again past it, as it does past the amends before the build (both
-        // pushes of #2447's red fix refused their own `std/runtime.js`).
-        if (remade.some(stdGenerated) && remadeStd()) settled = { at: Date.now(), untracked: settled.untracked };
-        noteHead();
-        // std/ made again and compared, the one check of it, CI's lint's too
-        // (scripts/std-fresh.ts), which names the fix where it differs.
-        run("std", ["bun", "scripts/std-fresh.ts"]);
+        // std/ made again by this tree's compiler each round, and committed
+        // where it differs from what's committed: std/'s generated files
+        // the rebase resolved as main's (#2259), or the change's own left
+        // stale, which a push refused, naming the command it could run
+        // itself (#2660).
+        const made = madeStd(stdWhy(remade));
+        if (made !== undefined) {
+          console.log(`push: ${made.why}: std/ made again and committed, ${made.commit.slice(0, 9)}: ${made.files.join(", ")}`);
+          stdMade.add(made.commit.slice(0, 9));
+          // Its own write of std/ isn't a change meanwhile: the tree settles
+          // again past it, as it does past the amends before the build (both
+          // pushes of #2447's red fix refused their own `std/runtime.js`).
+          settled = { at: Date.now(), untracked: settled.untracked };
+          noteHead();
+          // What it wrote, made again by the compiler it built of it and
+          // compared, CI's lint's check (scripts/std-fresh.ts): std/ as a
+          // clean build of the tree makes it, or refused (#2640). Where it
+          // wrote nothing, its own run was that check.
+          run("std", ["bun", "scripts/std-fresh.ts"]);
+        }
         phase("std");
         // The React gate, beside the rest of the round, started once std/
         // is as it's pushed, as all it needs is the round's build: neither
@@ -1293,20 +1312,39 @@ export function rebase(merged = new Set<string>()): string[] {
  * built in (#2640). */
 export const STD_REMADE_BY = ["bun", "run", "std"];
 
-/** std/'s generated files written again by `bun run std` from the rebased
- * tree, just built, after a rebase resolved them as main's (`stdGenerated`),
- * a module it no longer writes removed (`finishStd`), its diff's files
- * printed, and the top commit amended with them where they changed, which
- * it says; refused only where the writing fails (#2259, #2640). */
-function remadeStd(): boolean {
-  const made = spawnSync(STD_REMADE_BY[0]!, STD_REMADE_BY.slice(1), { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (made.status !== 0) throw new Refused(`std/ couldn't be made again after the rebase resolved it as main's:\n${(made.stdout + made.stderr).slice(-2000)}`);
-  const changed = lines(git("diff", "--name-only", "--", "std").out);
-  if (changed.length === 0) return false;
-  console.log(`push: std/ made again after the rebase: ${changed.join(", ")}`);
-  git("add", "std");
-  git("commit", "-q", "--amend", "--no-edit");
-  return true;
+/** Why a round's std/ is made again, as its commit and the push's line
+ * say it: `remade`'s std/ files, those the round's rebase resolved as
+ * main's (`stdGenerated`), where there are any; else the change's own. */
+export function stdWhy(remade: string[]): string {
+  const taken = remade.filter(stdGenerated);
+  return taken.length > 0 ? `the rebase took main's side of ${taken.join(", ")}` : "the change's std/ wasn't what its sources make";
+}
+
+/** The message of the commit `madeStd` makes: what it is, and `why`. */
+export function stdMessage(why: string, files: string[]): string {
+  return `chore(std): std/ made again by \`bun run std\`, as the pushed tree's sources make it\n\nWritten by \`bun run push\`: ${why}. Made again: ${files.join(", ")}.\n`;
+}
+
+/** std/ made again in `cwd` by `recipe`, the package's (`STD_REMADE_BY`),
+ * once the round has built, a module it no longer writes removed
+ * (`finishStd`), and, where it then differs from what's committed
+ * (scripts/std-fresh.ts' `staleStd`), committed on top in a commit of its
+ * own (`stdMessage`): the commit, why and its files, or `undefined` where
+ * std/ is what's committed. Past a rebase that resolved std/ as main's
+ * (#2259, #2640), and of a change whose std/ is stale, which a push
+ * refused (#2660). A later rebase that takes main's side of each of its
+ * files drops the commit as empty, and the round makes it again. Refused
+ * only where the writing fails. */
+export function madeStd(why: string, cwd = process.cwd(), recipe = STD_REMADE_BY): { commit: string; why: string; files: string[] } | undefined {
+  const made = spawnSync(recipe[0]!, recipe.slice(1), { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (made.status !== 0) throw new Refused(`std/ couldn't be made again (${why}):\n${(made.stdout + made.stderr).slice(-2000)}`);
+  const files = staleStd(cwd).map((line) => line.slice(3)).sort();
+  if (files.length === 0) return undefined;
+  const at = (...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" });
+  const added = at("add", "-A", "--", "std");
+  const committed = added.status === 0 ? at("commit", "-q", "-m", stdMessage(why, files)) : added;
+  if (committed.status !== 0) throw new Refused(`std/ made again couldn't be committed:\n${committed.stderr}`);
+  return { commit: at("rev-parse", "HEAD").stdout.trim(), why, files };
 }
 
 /** `file`, a blessed baseline, made again from this tree by its test's
