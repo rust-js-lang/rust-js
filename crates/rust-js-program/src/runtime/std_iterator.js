@@ -62,6 +62,13 @@ function $stdIterator(struct, steps, knows) {
     nth: steps.nth && ((k) => step(steps.nth(it, k))),
     last: steps.last && (() => step(taking("last", () => steps.last(it, globalThis[$infiniteAtKey])))),
   });
+  // The provided methods its impl writes itself, std's compiled bodies,
+  // `Fuse::find`, each called of it, as `$iterator`'s own are, for generic
+  // code's `$provided`: they forward them to what it holds (#2653).
+  for (const key of steps.provided === undefined ? [] : Object.keys(steps.provided)) {
+    it[key] = (...args) => steps.provided[key](it, ...args);
+  }
+  if (steps.provided !== undefined) it.ownProvided = Object.keys(steps.provided);
   if (steps.nth !== undefined) $owns(it, "nth");
   if (steps.last !== undefined) $owns(it, "last");
   // Its `count`, std's body, a flatten's of each inner iterator's own, which

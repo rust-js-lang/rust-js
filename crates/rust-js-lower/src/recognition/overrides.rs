@@ -63,13 +63,30 @@ fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
         && (tcx.lookup_stability(provided)).is_some_and(|stability| stability.is_stable())
 }
 
+/// The provided method of `DoubleEndedIterator` or `Iterator` std's `Rev`
+/// runs of what it holds as its own `provided`: `Rev::find` is its source's
+/// `rfind`, `Rev::rfind` its `find` (core's `iter/adapters/rev.rs`), so a
+/// `rev()`'s form carries the one as the other (#2653). `None` of one `Rev`
+/// doesn't write, which runs std's default over its steps.
+pub(crate) fn reversed_provided(tcx: TyCtxt<'_>, provided: DefId) -> Option<DefId> {
+    let iterator = super::std_item(tcx, super::StdItem::Iterator);
+    let double_ended = super::std_item(tcx, super::StdItem::DoubleEndedIterator);
+    match (tcx.trait_of_assoc(provided)?, tcx.item_name(provided).as_str()) {
+        (of, "find") if of == iterator => Some(super::trait_method(tcx, double_ended, "rfind")),
+        (of, "rfind") if of == double_ended => Some(super::trait_method(tcx, iterator, "find")),
+        _ => None,
+    }
+}
+
 /// Whose impls' own provided methods an override walk counts
 /// (`reaches_an_override`): any not std's, a library's or the crate's, for
-/// a library's export compiled before the impl was in its reach (#2414);
-/// or the crate's alone, for std's bodies, which no form of rust-js's runs
-/// through to one (`forwarded_override`, #2653). A library's own, either's
-/// `Either` forwarding `rfind` to what it holds, is left as it was there:
-/// refusing it refused either and itertools, which the crate corpus runs.
+/// a library's export compiled before the impl was in its reach (#2414),
+/// and for a call of std's body its adapter's value carries, which
+/// dispatches (`forwarded_override`, #2653); or the crate's alone, for one
+/// rust-js's forms don't carry yet, refused. A library's own there,
+/// either's `Either` forwarding `find` to what it holds, is left as it was:
+/// refusing it refused itertools' `chain()` of its generic `I`, which the
+/// crate corpus runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Writers {
     NotStd,
@@ -86,15 +103,16 @@ impl Writers {
     }
 }
 
-/// Whether an impl of the crate's writes its own of any provided method of
-/// `Iterator` or `DoubleEndedIterator` that's `dispatchable`: where none
-/// does, no std body reaches one, so `forwarded_override` needn't walk any.
-fn any_written_by_the_crate(tcx: TyCtxt<'_>) -> bool {
+/// Whether an impl rustc loads, not std's, writes its own of any provided
+/// method of `Iterator` or `DoubleEndedIterator` that's `dispatchable`:
+/// where none does, no std body reaches one, so `forwarded_override`
+/// needn't walk any, whichever `Writers` it counts.
+fn any_written_not_by_std(tcx: TyCtxt<'_>) -> bool {
     *crate::session::caches(tcx).dispatchable_written.get_or_init(|| {
         [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator]
             .into_iter()
             .flat_map(|item| tcx.all_impls(super::std_item(tcx, item)))
-            .filter(|imp| Writers::TheCrate.count(tcx, *imp))
+            .filter(|imp| Writers::NotStd.count(tcx, *imp))
             .any(|imp| (tcx.impl_item_implementor_ids(imp).keys()).any(|provided| dispatchable(tcx, *provided)))
     })
 }
@@ -132,22 +150,23 @@ pub(crate) enum Forwarded<'tcx> {
 /// type `Fuse<C>`, `C(0).fuse().find(p)`'s `Fuse::find`, which forwards
 /// `find` to `C`'s own; or the value it makes, std's type whose impl
 /// writes a provided method that forwards to an override, which generic
-/// code given it dispatches to. Refused
-/// where it's called until each is run as Rust runs it (#2653). Generic
-/// code's dispatched call (`dispatched_call`) is none of them.
+/// code given it dispatches to, but one its value carries, `carried`
+/// (`forms_carry`). Refused where it's called until each is run as Rust
+/// runs it (#2653). Generic code's dispatched call (`dispatched_call`) is
+/// none of them.
 pub(crate) fn forwarded_override<'tcx>(
     tcx: TyCtxt<'tcx>,
     typing_env: rustc_middle::ty::TypingEnv<'tcx>,
     (callee, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
     made: rustc_middle::ty::Ty<'tcx>,
+    (writers, carried): (Writers, impl Fn(rustc_middle::ty::Ty<'tcx>, DefId) -> bool),
 ) -> Option<Forwarded<'tcx>> {
     use rustc_middle::ty;
-    if !any_written_by_the_crate(tcx) {
+    if !any_written_not_by_std(tcx) {
         return None;
     }
     let reached = |call: (DefId, ty::GenericArgsRef<'tcx>)| {
-        may_hold_an_override(tcx, call.1)
-            && reaches_an_override(tcx, typing_env, call, Writers::TheCrate) != OverrideReach::None
+        may_hold_an_override(tcx, call.1) && reaches_an_override(tcx, typing_env, call, writers) != OverrideReach::None
     };
     let self_ty = args.types().next();
     // Generic code's own call, on its type parameter: dispatched where it's
@@ -178,7 +197,11 @@ pub(crate) fn forwarded_override<'tcx>(
             // which no typing environment here can say the type of.
             let own_const = (tcx.generics_of(provided).own_params.iter())
                 .any(|param| matches!(param.kind, ty::GenericParamDefKind::Const { .. }));
-            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !dispatchable(tcx, provided) || own_const {
+            if !matches!(item.kind, ty::AssocKind::Fn { .. })
+                || !dispatchable(tcx, provided)
+                || own_const
+                || carried(made, provided)
+            {
                 continue;
             }
             let given = ty::GenericArgs::for_item(tcx, provided, |param, _| match param.kind {

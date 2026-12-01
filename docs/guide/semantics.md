@@ -2328,6 +2328,10 @@ What JS sees of a crate:
   own compiled bodies dispatch so too, each that calls one on what it
   holds, as `Filter::next` calls its source's `find` and `Rev::find` its
   `rfind`: `@rust-js/std` is compiled once, for every consumer (#2653).
+  std's adapter that forwards one to what it holds carries it on its value
+  too, a `rev()`'s `ownFind`, its source's `rfind`, a `fuse()`'s `ownFind`,
+  so a call of it, `C(0).rev().find(p)`, is `$provided(rev, "ownFind", [p],
+  () => $lent(rev).find(p))` where an impl not std's writes it (#2653).
   Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,

@@ -993,6 +993,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     true => self.own_method(ty, ("nth_back", true), span)?,
                     false => None,
                 },
+                provided: self.reversed_own_provided(ty, through.is_some(), span)?,
                 ..Default::default()
             },
             // Its back's too, which std's adapters stepped from their back

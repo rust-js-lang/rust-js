@@ -6,8 +6,8 @@ export const mutations: Mutation[] = [
     name: "provided-never-dispatched",
     breaks: "generic code's call of `Iterator`'s provided method a crate's iterator writes, `position`, `max`, runs std's, never the impl's own the steps carry (#2421)",
     file: "crates/rust-js-mir/src/dispatch/provided.rs",
-    find: "            && self.provided_dispatches(def_id, self_ty)\n",
-    replace: "            && false\n            && self.provided_dispatches(def_id, self_ty)\n",
+    find: "            && (forwarded || self.provided_dispatches(def_id, self_ty))\n",
+    replace: "            && (forwarded || false && self.provided_dispatches(def_id, self_ty))\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_overrides_std_lowers_itself.rs$"],
   },
   {
@@ -28,10 +28,10 @@ export const mutations: Mutation[] = [
   },
 {
     name: "forwarded-override-unasked",
-    breaks: "a call MIR lowers never asks whether it runs std's body where it reaches an impl's own, so `C(0).fuse().find(p)` runs std's default, `Some(2)` where native runs `C`'s own `find` (#2653)",
+    breaks: "a call MIR lowers never asks whether it runs std's body where it reaches an impl's own, so `C(0).rev().find(p)` runs std's default, `Some(2)` where native runs `C`'s own `rfind`, `Some(44)` (#2653)",
     file: "crates/rust-js-mir/src/dispatch/provided.rs",
-    find: "        self.refuse_forwarded_override((def_id, generic_args), output, span)?;\n",
-    replace: "",
-    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own find"],
+    find: "        let forwarded = self.dispatches_forwarded((def_id, generic_args), output, span)?;\n",
+    replace: "        let forwarded = false;\n",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
   },
 ];

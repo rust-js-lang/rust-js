@@ -46,6 +46,12 @@ function $rev(it) {
     },
   });
   if (it.dropItem !== undefined) rev.dropItem = it.dropItem;
+  // Its own `find` and `rfind`, its source's own `rfind` and `find`, as
+  // std's `Rev::find` and `Rev::rfind` forward them, where its source
+  // carries them (#2653).
+  if (it.ownRfind !== undefined) rev.ownFind = it.ownRfind;
+  if (it.ownFind !== undefined) rev.ownRfind = it.ownFind;
+  rev.ownProvided = ["ownFind", "ownRfind"].filter((key) => rev[key] !== undefined);
   // What its source steps, `$iterator`'s `of`, a range's bounds: what a
   // reversed range's own `count`, `last` and `nth` read, of one made
   // knowing its back, `$rev($iterator(range, $rangeNext, false,

@@ -414,4 +414,12 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^adapter_drops.rs$"],
     snapshots: true,
   },
+  {
+    name: "closing-passes-no-own-provided",
+    breaks: "an iterator closed to drop it, generic code's `it.rev()` of an `I` that drops, passes none of its own provided methods on, so a `rev()` of it runs std's `find`, `Some(3)` where native runs the iterator's own `rfind` (#2653)",
+    file: "crates/rust-js-program/src/runtime/closing.js",
+    find: "  for (const key of it.ownProvided ?? []) closing[key] = it[key];\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
+  },
 ];

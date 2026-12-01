@@ -71,9 +71,9 @@ export const mutations: Mutation[] = [
     name: "forwarded-override-never",
     breaks: "no call is seen to run std's body where it reaches an impl's own, so `C(0).fuse().find(p)` runs std's default, `Some(2)` where native runs `C`'s own `find` (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
-    find: "    if !any_written_by_the_crate(tcx) {\n",
-    replace: "    if true || !any_written_by_the_crate(tcx) {\n",
-    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own find"],
+    find: "    if !any_written_not_by_std(tcx) {\n",
+    replace: "    if true || !any_written_not_by_std(tcx) {\n",
+    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own rfind"],
   },
   {
     name: "forwarded-made-never",
@@ -81,7 +81,7 @@ export const mutations: Mutation[] = [
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
     find: "                return Some(Forwarded::Made(def, made));\n",
     replace: "                return None;\n",
-    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own find"],
+    tests: ["test/diagnostics.test.ts", "-t", "a fuse of an iterator that writes its own rfind"],
   },
   {
     name: "forwarded-called-never",
@@ -97,7 +97,7 @@ export const mutations: Mutation[] = [
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
     find: "    let traits = [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator];\n    let name = tcx.item_name(provided);\n",
     replace: "    let traits = [super::StdItem::Iterator];\n    let name = tcx.item_name(provided);\n",
-    tests: ["test/diagnostics.test.ts", "-t", "a rev of an iterator that writes its own rfind"],
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
   },
   {
     name: "override-shortcut-of-std-types-alone",
@@ -122,5 +122,13 @@ export const mutations: Mutation[] = [
     find: "        && (tcx.lookup_stability(provided)).is_some_and(|stability| stability.is_stable())\n",
     replace: "",
     tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std"],
+  },
+  {
+    name: "reversed-provided-none",
+    breaks: "a `rev()` of the crate's iterator carries neither its own `rfind` as `ownFind` nor its `find` as `ownRfind`, so generic code given `C(0).rev()` runs std's `find`, `Some(2)` where native runs the own `rfind` (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "        (of, \"find\") if of == iterator => Some(super::trait_method(tcx, double_ended, \"rfind\")),\n",
+    replace: "        (of, \"find\") if of == iterator => None,\n",
+    tests: ["test/corpus.test.ts", "-t", "^rev_of_an_iterator_writing_its_own_find_stepped_from_its_back\\.rs$"],
   },
 ];

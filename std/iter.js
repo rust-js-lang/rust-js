@@ -12951,6 +12951,18 @@ export function iterator_fuse(
       dropInner(iterator) {
         dropSelf?.($someValue(iterator.iter));
       },
+      provided: {
+        ownFind: (iterator, predicate, dropP) =>
+          fuseIterator_find(
+            iterator,
+            predicate,
+            SelfIterator,
+            SelfFused,
+            dropSelf,
+            dropP,
+            dropSelfItem,
+          ),
+      },
     },
   );
 }
@@ -13022,6 +13034,27 @@ export function iterator_rev(
       takes: ["fold"],
       close(iterator) {
         dropSelf?.(iterator.iter);
+      },
+      provided: {
+        ownFind: (iterator, predicate, dropP) =>
+          revIterator_find(
+            iterator,
+            predicate,
+            SelfIterator,
+            SelfDoubleEndedIterator,
+            dropSelf,
+            dropP,
+            dropSelfItem,
+          ),
+        ownRfind: (iterator, predicate, dropP) =>
+          revDoubleEndedIterator_rfind(
+            iterator,
+            predicate,
+            SelfIterator,
+            dropSelf,
+            dropP,
+            dropSelfItem,
+          ),
       },
     },
   );
@@ -14085,6 +14118,20 @@ export function iterator_flatMap(
             dropInner(iterator) {
               $someValue(iterator.iter).return();
             },
+            provided: {
+              ownFind: (iterator, predicate, dropP) =>
+                fuseIterator_find(
+                  iterator,
+                  predicate,
+                  { next: $nextSome, fold: $foldOf },
+                  SelfFused,
+                  (map) => {
+                    map.return();
+                  },
+                  dropP,
+                  dropU,
+                ),
+            },
           },
         ),
       },
@@ -14544,6 +14591,19 @@ export function iterator_chain(
           if (iterator.b != null) {
             dropUIntoIter?.($someValue(iterator.b));
           }
+        },
+        provided: {
+          ownFind: (iterator, predicate, dropP) =>
+            chainIterator_find(
+              iterator,
+              predicate,
+              SelfIterator,
+              IntoIterIterator,
+              dropSelf,
+              dropUIntoIter,
+              dropP,
+              dropSelfItem,
+            ),
         },
       },
     );

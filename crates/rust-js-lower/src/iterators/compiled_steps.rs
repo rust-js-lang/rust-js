@@ -134,8 +134,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             rfold: forward.fold,
             nth_back: forward.nth,
             count: None,
-            // A `rev()` passes none of them on, as std's `Rev` doesn't.
-            provided: Vec::new(),
+            // A `rev()` passes none of them on, as std's `Rev` doesn't, but
+            // its own `rfind` and `find`, `Rev::find` and `Rev::rfind`, as
+            // it's made where it isn't stepped from its back
+            // (`own_methods`'s, #2653).
+            provided: self.own_methods(ty, true, span)?.provided,
         };
         Ok(stepped_ends(value, next, boxed, back, len, hint, own))
     }
@@ -287,7 +290,84 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
         }
         props.extend(self.source_iter_steps(ty, span)?);
+        // The provided methods its impl writes itself, std's
+        // compiled bodies, `Fuse::find`, which forward them to what it holds
+        // and so run what that carries: its value carries each, as a crate's
+        // iterator's does, for `$provided` (#2653).
+        let provided = self.std_own_provided(ty, span)?;
+        if !provided.is_empty() {
+            props.push(rust_js_program::js::Prop::Field(
+                "provided".into(),
+                Expr::object(provided),
+            ));
+        }
         Ok(Expr::object(props))
+    }
+
+    /// The crate's iterator `ty` stepped from its back, as `rev()` steps it
+    /// (`own_methods`): its own `rfind` and `find`, std's `Rev`'s `find`
+    /// and `rfind`, which forward them (`reversed_provided`, #2653), by the
+    /// keys they're carried as; none `through` a wrapper, which passes
+    /// neither on.
+    pub(crate) fn reversed_own_provided(
+        &mut self,
+        ty: ty::Ty<'tcx>,
+        through: bool,
+        span: Span,
+    ) -> R<Vec<(String, Expr)>> {
+        if through {
+            return Ok(Vec::new());
+        }
+        Ok((self.own_provided(ty, span)?.into_iter())
+            .filter_map(|(id, own)| {
+                let reversed = crate::recognition::reversed_provided(self.tcx, id)?;
+                Some((crate::iterators::own_provided_key(self.tcx, reversed), own))
+            })
+            .collect())
+    }
+
+    /// Of std's compiled struct `ty`, each provided method of `Iterator` and
+    /// `DoubleEndedIterator` generic code's call of which dispatches
+    /// (`dispatched_override`) that its impl writes itself and `@rust-js/std`
+    /// compiles, `Fuse::find`, by its key, `ownFind`, and its entry, as a
+    /// crate's iterator's (`own_provided`): what its value carries (#2653).
+    /// Of `DoubleEndedIterator`'s, those of a `ty` that's one where it's
+    /// made, `Rev`'s `rfind`; not a `Fuse`'s, whose `next_back` its use
+    /// site gives (`$knowing`), which gives no `rfind` yet (`forms_carry`).
+    fn std_own_provided(&mut self, ty: ty::Ty<'tcx>, span: Span) -> R<Vec<rust_js_program::js::Prop>> {
+        let tcx = self.tcx;
+        let held = crate::recognition::iterator_held(ty);
+        let mut provided = Vec::new();
+        let traits = [StdItem::Iterator, StdItem::DoubleEndedIterator].map(|item| std_item(tcx, item));
+        for item in traits
+            .into_iter()
+            .flat_map(|of| tcx.associated_items(of).in_definition_order())
+        {
+            let id = item.def_id;
+            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !crate::recognition::dispatched_override(tcx, id) {
+                continue;
+            }
+            let args = ty::GenericArgs::for_item(tcx, id, |param, _| match param.kind {
+                ty::GenericParamDefKind::Lifetime => tcx.lifetimes.re_erased.into(),
+                _ if param.index == 0 => held.into(),
+                _ => tcx.mk_param_from_def(param),
+            });
+            let Ok(Some(instance)) = self.resolve_instance(id, args) else {
+                continue;
+            };
+            if instance.def_id() == id
+                || !crate::recognition::is_std_crate(tcx, instance.def_id())
+                || !crate::recognition::compiled_instance(tcx, instance.def_id(), instance.args)
+            {
+                continue;
+            }
+            let entry = self.provided_entry(id, held, span)?;
+            provided.push(rust_js_program::js::Prop::Field(
+                crate::iterators::own_provided_key(tcx, id),
+                entry,
+            ));
+        }
+        Ok(provided)
     }
 
     /// Whether std's struct `ty` is given its `size_hint` where it's made

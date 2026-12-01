@@ -680,8 +680,8 @@ export const mutations: Mutation[] = [
     name: "own-provided-uncarried",
     breaks: "a crate's iterator's own `partition` and `peekable` aren't carried on its value, so generic code runs std's (#2414)",
     file: "crates/rust-js-lower/src/iterators/stepping.rs",
-    find: "                    None => (self.own_provided(ty, span)?.into_iter())\n",
-    replace: "                    None => (Vec::<(DefId, Expr)>::new().into_iter())\n",
+    find: "                    None => (self.own_provided(ty, span)?.into_iter())\n                        .map(|(id, own)| (crate::iterators::own_provided_key(self.tcx, id), own))\n",
+    replace: "                    None => (Vec::<(DefId, Expr)>::new().into_iter())\n                        .map(|(id, own)| (crate::iterators::own_provided_key(self.tcx, id), own))\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_provided_methods_a_type_writes_are_its_own.rs$"],
   },
   {

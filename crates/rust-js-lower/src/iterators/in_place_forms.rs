@@ -313,6 +313,28 @@ pub(crate) fn back_knowing_of(std: &str) -> Option<InPlaceForm> {
     })
 }
 
+/// Whether every form a value of std's adapter `made` is made as carries
+/// its impl's own `provided`, which std's body forwards to what it holds
+/// (`recognition::forwarded_override`, #2653), so a call of it dispatches on
+/// the value (`$provided`) and runs what Rust's does: a `rev()`'s `find`
+/// and `rfind`, the crate's iterator's `$iterator` stepped from its back
+/// (`reversed_provided`), `$rev`'s and std's compiled `Rev`'s; a `fuse()`'s
+/// `find`, std's compiled `Fuse` alone, its `provided` step. Not a
+/// `Fuse`'s `rfind`, which its back's use site would give (`$knowing`),
+/// nor a `chain()`'s, `$lazyChain`'s, which carry none yet: refused there.
+pub(crate) fn forms_carry<'tcx>(tcx: ty::TyCtxt<'tcx>, made: Ty<'tcx>, provided: DefId) -> bool {
+    use crate::recognition::{StdPath, is_std_path};
+    let ty::Adt(adt, _) = made.peel_refs().kind() else {
+        return false;
+    };
+    let name = tcx.item_name(provided);
+    match name.as_str() {
+        "find" | "rfind" if is_std_path(tcx, adt.did(), StdPath::IterRev) => true,
+        "find" => is_std_path(tcx, adt.did(), StdPath::IterFuse),
+        _ => false,
+    }
+}
+
 /// The std type, as std_steps.txt names its row, of an adapter of type
 /// `ty` a maker makes knowing its hint alone (`hint_knowing_of`): a
 /// flatten's `Flatten` or `FlatMap` whatever its items, which

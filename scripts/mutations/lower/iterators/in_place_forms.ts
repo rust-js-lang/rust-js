@@ -183,4 +183,12 @@ export const mutations: Mutation[] = [
     replace: "        \"Filter\" => InPlaceForm::MapEnds,\n        \"Flatten\" | \"FlatMap\" => InPlaceForm::FlattenEnds,\n",
     tests: ["test/corpus.test.ts", "-t", "^(held_revs_of_lazy_sources|rev_lazy_range|rev_of_closed_items|rev_given_to_generic_code)\\.rs$"],
   },
+  {
+    name: "forms-carry-no-rev",
+    breaks: "a `rev()` of an iterator that writes its own `find` or `rfind` is taken to carry neither, so it's refused where it's made, though each of its forms carries them (#2653)",
+    file: "crates/rust-js-lower/src/iterators/in_place_forms.rs",
+    find: "        \"find\" | \"rfind\" if is_std_path(tcx, adt.did(), StdPath::IterRev) => true,\n",
+    replace: "        \"find\" | \"rfind\" if is_std_path(tcx, adt.did(), StdPath::IterRev) => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
+  },
 ];

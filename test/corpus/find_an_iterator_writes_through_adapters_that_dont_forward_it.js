@@ -6,9 +6,9 @@
 // std's adapters that write neither, `peekable()`, `skip()`, `take()`,
 // `enumerate()`, `by_ref()` and a `Box`, as Rust does; generic code given
 // one dispatches to what it writes. std's iterators that hold none of the
-// crate's pass none on. Where std's adapter forwards one to it, `fuse()`,
-// `rev()` and `chain()`, it's refused until rust-js's form carries it
-// (#2653).
+// crate's pass none on. Where std's adapter forwards one to it, `rev()`'s
+// and `fuse()`'s are `find_an_iterator_writes_forwarded_by_rev_and_fuse`'s,
+// and `chain()`'s is refused until rust-js's form carries it (#2653).
 
 import {
   $findBack,

@@ -1417,6 +1417,9 @@ export function $iterator(
       return provided[key].apply(undefined, [iterator].concat(Array.from(arguments)));
     };
   }
+  // Which they are, which what holds it as the same value passes on,
+  // `$closing` (#2653).
+  if (provided !== undefined) it.ownProvided = Object.keys(provided);
   if (nextBack !== undefined) {
     it.back = () => step(nextBack(iterator));
   }
@@ -6103,6 +6106,11 @@ export function $closing(it, drop, slices = true) {
     closing.dropItem = drop?.each ?? it.dropItem;
   }
   closing.back = () => it.back();
+  // The provided methods its iterator carries of its own, `ownFind`, a
+  // `rev()`'s of the crate's iterator: the same value's, which closing it
+  // to drop it changes nothing of (#2653).
+  for (const key of it.ownProvided ?? []) closing[key] = it[key];
+  closing.ownProvided = it.ownProvided;
   // Its length, its iterator's, where it knows it: what an `enumerate`
   // stepped from its back counts by (#211).
   if (it.len !== undefined) closing.len = () => it.len();
@@ -21421,6 +21429,13 @@ export function $stdIterator(struct, steps, knows) {
     nth: steps.nth && ((k) => step(steps.nth(it, k))),
     last: steps.last && (() => step(taking("last", () => steps.last(it, globalThis[$infiniteAtKey])))),
   });
+  // The provided methods its impl writes itself, std's compiled bodies,
+  // `Fuse::find`, each called of it, as `$iterator`'s own are, for generic
+  // code's `$provided`: they forward them to what it holds (#2653).
+  for (const key of steps.provided === undefined ? [] : Object.keys(steps.provided)) {
+    it[key] = (...args) => steps.provided[key](it, ...args);
+  }
+  if (steps.provided !== undefined) it.ownProvided = Object.keys(steps.provided);
   if (steps.nth !== undefined) $owns(it, "nth");
   if (steps.last !== undefined) $owns(it, "last");
   // Its `count`, std's body, a flatten's of each inner iterator's own, which
@@ -24731,6 +24746,12 @@ export function $rev(it) {
     },
   });
   if (it.dropItem !== undefined) rev.dropItem = it.dropItem;
+  // Its own `find` and `rfind`, its source's own `rfind` and `find`, as
+  // std's `Rev::find` and `Rev::rfind` forward them, where its source
+  // carries them (#2653).
+  if (it.ownRfind !== undefined) rev.ownFind = it.ownRfind;
+  if (it.ownFind !== undefined) rev.ownRfind = it.ownFind;
+  rev.ownProvided = ["ownFind", "ownRfind"].filter((key) => rev[key] !== undefined);
   // What its source steps, `$iterator`'s `of`, a range's bounds: what a
   // reversed range's own `count`, `last` and `nth` read, of one made
   // knowing its back, `$rev($iterator(range, $rangeNext, false,

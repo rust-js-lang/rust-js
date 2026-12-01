@@ -112,6 +112,9 @@ function $iterator(
       return provided[key].apply(undefined, [iterator].concat(Array.from(arguments)));
     };
   }
+  // Which they are, which what holds it as the same value passes on,
+  // `$closing` (#2653).
+  if (provided !== undefined) it.ownProvided = Object.keys(provided);
   if (nextBack !== undefined) {
     it.back = () => step(nextBack(iterator));
   }

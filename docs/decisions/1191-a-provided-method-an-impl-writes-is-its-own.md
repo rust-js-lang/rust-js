@@ -564,3 +564,67 @@ snapshots show the compiled `rfind` (`Some(2)`, `Some(0)`), against native in bo
 mutations `dispatched-override-std-bodies-unseen`,
 `dispatchable-unstable-too`, `owned-carries-nothing` and
 `owned-of-no-js-iterator`.
+
+## Amended: a `rev()` and a `fuse()` carry what they forward (2026-12-01, #2653, (c) and (e) of `Rev` and `Fuse::find`)
+
+With std's bodies dispatching (above), what was left was reaching them: a
+concrete `C(0).rev().find(p)` was JS's own `find` over the adapter's steps,
+and generic code given `C(0).rev()` dispatched on a value that carried
+nothing. A library's iterator, which the stopgap didn't count, gave
+`Some(2)` where native runs its own `rfind`, `Some(44)`, unrefused.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **The value carries what its impl writes, as a crate's iterator's
+  does.** One rule, `own<Name>` on the value, which `$provided` reads, for
+  every form of the adapter:
+  - std's compiled struct (`$stdIterator`, both builds' `Fuse`, the
+    meaning build's `Rev` and `Chain`) carries `steps.provided`, each of
+    `Iterator`'s and `DoubleEndedIterator`'s provided methods its impl
+    writes that `@rust-js/std` compiles, made where std's maker makes it
+    (`std_own_provided`): `iterator_fuse`'s `ownFind`, `iterator_rev`'s
+    `ownFind` and `ownRfind`, `iterator_chain`'s `ownFind`.
+  - The crate's iterator stepped from its back, `rev()`'s `$iterator`,
+    carries its own `rfind` as `ownFind` and its `find` as `ownRfind`
+    (`reversed_provided`, the one table of what `Rev` forwards as what).
+  - `$rev(it)`, of a JS iterator, carries `it.ownRfind` as its `ownFind`
+    and `it.ownFind` as its `ownRfind`.
+  - `$closing(it, drop)`, the same value closed to drop it, passes on what
+    `it` carries: each of these says which it carries, `ownProvided`. The
+    metamorphic net's `loud-drop` rewrite found it: generic code's
+    `it.rev().find(p)` of an `I` that drops ran std's `find`.
+- **The call dispatches on the value.** Where `forwarded_override` says a
+  call runs std's body that reaches an impl's own (`Called`), and every form
+  of that adapter carries it (`forms_carry`: a `Rev`'s `find` and `rfind`,
+  a `Fuse`'s `find`), the call is generic code's dispatch on its value,
+  `$provided(rev, "ownFind", [p], () => $lent(rev).find(p))`: output moves
+  only where an override is reached.
+- **A library's impls count there.** The dispatch counts any impl not
+  std's (`Writers::NotStd`), so `dep::C(0).rev().find(p)` runs the
+  library's own. A refusal, of what the forms don't carry yet, still
+  counts the crate's alone (`Writers::TheCrate`): counting a library's
+  refused itertools' `chain()` of its generic `I`, as either's `Either`
+  writes `find`. So a library's iterator inside a `chain()`, or its own
+  `rfind` inside a `fuse()`, still runs std's default: #2653 stays open
+  for those.
+
+Tree shaking: `iterator_fuse`, `iterator_rev` and `iterator_chain` now
+name their compiled `find` (and `Rev`'s `rfind`), so a bundle that makes
+one carries those bodies, as it carries their `nth`, `last` and `count`
+already. The use site couldn't give them instead: a value made by a
+library's function its consumer only receives would carry none.
+
+Still refused for the crate's own: a `Fuse`'s `rfind`, whose back a use
+site gives (`$knowing`), and the generic code given it by a
+`DoubleEndedIterator` dictionary of `Fuse<C>`, which carries no `provided`;
+and a `chain()`'s, whose in-place form, `$lazyChain`, carries nothing.
+
+Proof: corpus `find_an_iterator_writes_forwarded_by_rev_and_fuse` and
+`rev_of_an_iterator_writing_its_own_find_stepped_from_its_back`, and the
+pair `library_iterator_find_forwarded_by_std_adapters`, each against native
+in both builds (the pair's rows gave `Some(2)` on main); diagnostics rows
+now a `fuse()` of an own `rfind` and a `chain()` of an own `find`; the
+crate corpus's either and itertools run as native; mutations
+`forms-carry-no-rev`, `rev-carries-no-own-find`, `reversed-provided-none`,
+`forwarded-dispatch-the-crates-alone`, `std-struct-carries-no-provided`,
+`rev-knowing-carries-nothing` and `closing-passes-no-own-provided`.

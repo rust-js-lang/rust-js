@@ -109,4 +109,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^rev_range_counted_beside_a_generic_rfold.rs$"],
   },
+  {
+    name: "rev-carries-no-own-find",
+    breaks: "`$rev` of a JS iterator that carries its own `rfind` carries no `ownFind`, so generic code's `it.rev().find(p)` of a crate's iterator runs std's default, `Some(3)` where native runs the own `rfind`, `Some(44)` (#2653)",
+    file: "crates/rust-js-program/src/runtime/rev.js",
+    find: "  if (it.ownRfind !== undefined) rev.ownFind = it.ownRfind;\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
+  },
 ];

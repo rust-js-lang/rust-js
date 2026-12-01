@@ -835,20 +835,36 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         crate::recognition::dispatched_call(self.tcx, id, self_ty)
     }
 
-    /// Refused where the call of `id`, given `args`, which makes a `made`,
-    /// runs std's body as it reaches an impl's own provided method that
-    /// std's JS runs the default of (`recognition::forwarded_override`,
-    /// #2653), of every call MIR lowers.
-    pub fn refuse_forwarded_override(
+    /// Where the call of `id`, given `args`, which makes a `made`, runs std's
+    /// body as it reaches an impl's own provided method that std's JS runs
+    /// the default of (`recognition::forwarded_override`, #2653), of every
+    /// call MIR lowers: `true` where it's that method, `C(0).rev().find(p)`'s
+    /// `Rev::find`, of an adapter whose forms carry it (`forms_carry`), so
+    /// the call is Rust's dispatch on the value, `$provided`; what it makes,
+    /// a `Rev<C>`, carries it too. Refused of another until its forms carry
+    /// it.
+    pub fn dispatches_forwarded(
         &self,
         (id, args): (DefId, ty::GenericArgsRef<'tcx>),
         made: Ty<'tcx>,
         span: Span,
-    ) -> R<()> {
+    ) -> R<bool> {
         use crate::recognition::Forwarded;
-        let Some(forwarded) = crate::recognition::forwarded_override(self.tcx, self.typing_env, (id, args), made)
-        else {
-            return Ok(());
+        use crate::recognition::Writers;
+        let carried = |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided);
+        let found = |writers| {
+            crate::recognition::forwarded_override(self.tcx, self.typing_env, (id, args), made, (writers, carried))
+        };
+        // Any impl's not std's, a library's too, where its value carries it;
+        // refused of the crate's own alone where it doesn't (`Writers`).
+        let forwarded = match found(Writers::NotStd) {
+            None => return Ok(false),
+            Some(Forwarded::Called(_, of)) if carried(of, id) => return Ok(true),
+            Some(_) => match found(Writers::TheCrate) {
+                None => return Ok(false),
+                Some(Forwarded::Called(_, of)) if carried(of, id) => return Ok(true),
+                Some(forwarded) => forwarded,
+            },
         };
         let what = match forwarded {
             Forwarded::Called(body, of) => format!(
@@ -872,6 +888,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// ask it of each step that may dispatch, `Filter::next`'s `find`
     /// (#2653).
     pub fn provided_steps(&self, receiver: Expr, self_ty: Ty<'tcx>) -> Expr {
+        // Std's adapter of a known type whose call dispatches as its forms
+        // carry what it forwards, `C(0).rev().find(p)`'s: its value, a JS
+        // iterator (`dispatches_forwarded`, #2653).
+        if !crate::generic_facts::is_type_parameter(self_ty) {
+            return receiver;
+        }
         let iterator = crate::recognition::std_item(self.tcx, crate::recognition::StdItem::Iterator);
         let Some(dictionary) = self.iterator_evidence(self_ty, iterator) else {
             return receiver;

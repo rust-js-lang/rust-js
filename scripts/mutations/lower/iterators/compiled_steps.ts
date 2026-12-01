@@ -310,4 +310,20 @@ export const mutations: Mutation[] = [
     replace: "                self.impl_call(next, args, given, span)\n",
     tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std's bodies as the compiler compiles them"],
   },
+  {
+    name: "std-struct-carries-no-provided",
+    breaks: "std's compiled `Fuse` and `Rev` carry none of their own `find` and `rfind`, which forward to what they hold, so `F(0).fuse().find(p)` of an iterator that writes `find` runs std's default, `Some(2)` where native runs the own `Some(77)` (#2653)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "        if !provided.is_empty() {\n",
+    replace: "        if false && !provided.is_empty() {\n",
+    tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std"],
+  },
+  {
+    name: "rev-knowing-carries-nothing",
+    breaks: "a `rev()` of the crate's iterator made knowing its back passes none of its own on, so `C(0).rev().rfind(p)` runs std's default, `Some(2)` where native runs the own `find`, `Some(88)` (#2653)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "            provided: self.own_methods(ty, true, span)?.provided,\n",
+    replace: "            provided: Vec::new(),\n",
+    tests: ["test/corpus.test.ts", "-t", "^rev_of_an_iterator_writing_its_own_find_stepped_from_its_back\\.rs$"],
+  },
 ];

@@ -749,4 +749,12 @@ export const mutations: Mutation[] = [
     replace: "                        self.refuse_valued_entry(impl_id, bound, span)?;\n",
     tests: ["test/corpus.test.ts", "-t", "^valued_made_by_an_entry_of_a_trait_parameter\\.rs$"],
   },
+  {
+    name: "forwarded-dispatch-the-crates-alone",
+    breaks: "a call of std's `Rev::find` that reaches a library's iterator's own `rfind` isn't seen, as the crate's impls alone are counted, so `dep::C(0).rev().find(p)` runs std's default, `Some(2)` where native runs the library's own `Some(44)` (#2653)",
+    file: "crates/rust-js-lower/src/traits/calls.rs",
+    find: "        let forwarded = match found(Writers::NotStd) {\n",
+    replace: "        let forwarded = match found(Writers::TheCrate) {\n",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "two crates: library_iterator_find_forwarded_by_std_adapters$"],
+  },
 ];

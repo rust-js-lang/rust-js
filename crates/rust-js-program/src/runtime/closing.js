@@ -49,6 +49,11 @@ function $closing(it, drop, slices = true) {
     closing.dropItem = drop?.each ?? it.dropItem;
   }
   closing.back = () => it.back();
+  // The provided methods its iterator carries of its own, `ownFind`, a
+  // `rev()`'s of the crate's iterator: the same value's, which closing it
+  // to drop it changes nothing of (#2653).
+  for (const key of it.ownProvided ?? []) closing[key] = it[key];
+  closing.ownProvided = it.ownProvided;
   // Its length, its iterator's, where it knows it: what an `enumerate`
   // stepped from its back counts by (#211).
   if (it.len !== undefined) closing.len = () => it.len();
