@@ -1062,32 +1062,34 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         })
     }
 
-    /// The crate's iterator `ty`'s own of `Iterator`'s provided methods
-    /// compiled into `@rust-js/std` that an impl in reach overrides
-    /// (`overridden_in_reach`), each the provided method's id and its
-    /// impl's function, which its value carries, `own<Name>`, and its
+    /// The crate's iterator `ty`'s own of `Iterator`'s and
+    /// `DoubleEndedIterator`'s provided methods that generic code's call
+    /// dispatches (`dispatched_override`), each the provided method's id and
+    /// its impl's function, which its value carries, `own<Name>`, and its
     /// dictionary, by its entry's name, for generic code's `$provided`
-    /// (#2414): each `provided_entry`'s, which gives an impl with type
-    /// parameters of its own their evidence too (#2421).
+    /// (#2414, `rfind` #2653): each `provided_entry`'s, which gives an impl
+    /// with type parameters of its own their evidence too (#2421).
     pub(crate) fn own_provided(&mut self, ty: ty::Ty<'tcx>, span: Span) -> R<Vec<(DefId, Expr)>> {
         let tcx = self.tcx;
-        let iterator = std_item(tcx, StdItem::Iterator);
         let mut provided = Vec::new();
-        for item in tcx.associated_items(iterator).in_definition_order() {
-            let id = item.def_id;
-            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !crate::recognition::dispatched_override(tcx, id) {
-                continue;
+        for (trait_item, of_back) in [(StdItem::Iterator, false), (StdItem::DoubleEndedIterator, true)] {
+            for item in tcx.associated_items(std_item(tcx, trait_item)).in_definition_order() {
+                let id = item.def_id;
+                if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !crate::recognition::dispatched_override(tcx, id) {
+                    continue;
+                }
+                // Its own bounds' evidence the call gives, in what follows
+                // `self` (`$provided`'s entry), not the runtime, which gives
+                // a step none.
+                let name = item.name();
+                let written = match of_back {
+                    true => self.recognition().own_back_method(ty, name.as_str()),
+                    false => self.recognition().own_iterator_method(ty, name.as_str()),
+                };
+                if written.is_some() {
+                    provided.push((id, self.provided_entry(id, ty, span)?));
+                }
             }
-            // Its own bounds' evidence the call gives, in what follows `self`
-            // (`$provided`'s entry), not the runtime, which gives a step none.
-            if self
-                .recognition()
-                .own_iterator_method(ty, item.name().as_str())
-                .is_none()
-            {
-                continue;
-            }
-            provided.push((id, self.provided_entry(id, ty, span)?));
         }
         Ok(provided)
     }

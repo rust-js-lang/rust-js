@@ -449,3 +449,49 @@ builds; mutations `forwarded-override-never`, `forwarded-made-never`,
 `override-shortcut-of-std-types-alone` follows `may_hold_an_override` to
 overrides.rs.
 
+## Amended: `DoubleEndedIterator`'s `rfind` is dispatched (2026-12-01, #2653, (d))
+
+The stopgap above left one wrong answer open: generic code's `it.rfind(p)`
+on `I: DoubleEndedIterator`, given the crate's iterator whose impl of
+`DoubleEndedIterator` writes its own `rfind`, ran std's default,
+`$findBack(it, p)`, `Some(2)` where native runs the own and gives
+`Some(44)`. A library's generic function compiled by its consumer
+(#2414 step 2) did too, as its copy's call didn't dispatch either.
+
+ADR 0262: results change, so Rust's behavior. Part (d) of #2653's design:
+`DoubleEndedIterator`'s provided methods join the dispatch, by the one
+rule that already named them for the walk. `dispatchable` is now
+`Iterator`'s and `DoubleEndedIterator`'s provided methods that aren't a
+JS iterator's own steps (`OwnStep`) or `size_hint`, which is what
+`forwardable` was; `forwardable` is gone, so what a call dispatches, what
+a value carries and what an override walk looks for are one rule.
+Of `DoubleEndedIterator`'s provided methods that leaves `rfind`, and
+`advance_back_by`, which no stable crate writes.
+
+- **The call:** `$provided(it, "ownRfind", [p], () => $findBack(it, p))`,
+  as `find`'s, where an impl not std's writes `rfind`.
+- **The value:** `own_provided` asks the impl of `DoubleEndedIterator`
+  for `DoubleEndedIterator`'s methods (`own_back_method`), so the crate's
+  iterator's `provided` carries `ownRfind` beside `ownFind`, in its
+  `$iterator(..)` and in its `Iterator` dictionary, which `$given` passes
+  on. A `&mut`, a `Box` or a `peekable()` of it passes none on, as std's
+  impls for them write no `rfind`.
+
+Either's `Either`, whose `DoubleEndedIterator` impl writes `rfind`, now
+makes generic code's `rfind` dispatch in a program that loads it, which
+gives what the default does there: the crate corpus's either and
+itertools run as native. std's regeneration doesn't move: std's build
+loads no impl that isn't std's.
+
+Left on #2653: the adapters' forms carrying what they forward, (a)–(c)
+and (e), which lift the stopgap's refusals of `fuse()`, `rev()` and
+`chain()`.
+
+Proof: corpus `rfind_an_iterator_writes_given_to_generic_code`, against
+native in both builds, and the pair
+`library_generic_code_given_an_iterator_writing_its_own`, which gains a
+library's `rfind`, each failing first; mutations
+`dispatched-override-front-only`, `own-provided-back-left-out` and
+`own-provided-back-asked-of-the-front`, and `forwarded-walk-front-only`
+retargeted to `dispatchable`.
+

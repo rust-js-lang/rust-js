@@ -71,7 +71,7 @@ function main() {
   const value$2 = $lent(
     iterator_peekable([0], {
       next: counterIterator_next,
-      provided: { ownFind: counterIterator_find },
+      provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     }),
   ).find((x) => x > 1);
   console.log(`${value$2 == null ? "None" : `Some(${value$2})`}`);
@@ -79,7 +79,7 @@ function main() {
     $knowing(
       iterator_peekable([0], {
         next: counterIterator_next,
-        provided: { ownFind: counterIterator_find },
+        provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
       }),
       (iterator) =>
         peekableDoubleEndedIterator_nextBack(iterator, {
@@ -93,7 +93,10 @@ function main() {
           iterator,
           init,
           f,
-          { next: counterIterator_next, provided: { ownFind: counterIterator_find } },
+          {
+            next: counterIterator_next,
+            provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
+          },
           { next_back: counterDoubleEndedIterator_nextBack },
           $tryOf(broke),
           undefined,
@@ -107,21 +110,21 @@ function main() {
   const value$4 = $lent(
     iterator_skip([0], 1, {
       next: counterIterator_next,
-      provided: { ownFind: counterIterator_find },
+      provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     }),
   ).find((x) => x > 1);
   console.log(`${value$4 == null ? "None" : `Some(${value$4})`}`);
   const value$5 = $lent(
     iterator_take([0], 5, {
       next: counterIterator_next,
-      provided: { ownFind: counterIterator_find },
+      provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     }),
   ).find((x) => x > 1);
   console.log(`${value$5 == null ? "None" : `Some(${value$5})`}`);
   const value$6 = $lent(
     iterator_enumerate([0], {
       next: counterIterator_next,
-      provided: { ownFind: counterIterator_find },
+      provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     }),
   ).find(([, x]) => x > 1);
   console.log(`${value$6 == null ? "None" : `Some((${value$6[0]}, ${value$6[1]}))`}`);
@@ -190,14 +193,14 @@ function main() {
       undefined,
       undefined,
       undefined,
-      { ownFind: counterIterator_find },
+      { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     ),
   );
   console.log(`${value$11 == null ? "None" : `Some(${value$11})`}`);
   const value$12 = firstOverOne(
     iterator_peekable([0], {
       next: counterIterator_next,
-      provided: { ownFind: counterIterator_find },
+      provided: { ownFind: counterIterator_find, ownRfind: counterDoubleEndedIterator_rfind },
     }),
   );
   console.log(`${value$12 == null ? "None" : `Some(${value$12})`}`);

@@ -29,9 +29,9 @@ pub(crate) fn overridden_in_reach(tcx: TyCtxt<'_>, provided: DefId) -> bool {
 }
 
 /// Whether generic code's call of `provided`, a provided method of
-/// `Iterator`, is Rust's dispatch on the steps it holds, `$provided` (#2414,
-/// #2421): it's `dispatchable`, and an impl of the crate's or a library's
-/// writes its own of it. Where none does, every call of it runs std's
+/// `Iterator` or of `DoubleEndedIterator`, is Rust's dispatch on the steps
+/// it holds, `$provided` (#2414, #2421, #2653): it's `dispatchable`, and an
+/// impl of the crate's or a library's writes its own of it. Where none does, every call of it runs std's
 /// default, or std's own impl's, whose body may forward it (#2653). The one
 /// answer of where a call dispatches and of what a crate's iterator carries
 /// (`own_provided`).
@@ -39,31 +39,23 @@ pub(crate) fn dispatched_override(tcx: TyCtxt<'_>, provided: DefId) -> bool {
     dispatchable(tcx, provided) && written_not_by_std(tcx, provided)
 }
 
-/// Whether `provided` is a provided method of `Iterator` generic code's
-/// call of which may dispatch: none of the steps a JS iterator carries of its
-/// own already (`OwnStep`, `ownFold`; `size_hint`, its `hint`), which reach
-/// an impl's own however they're called.
+/// Whether `provided` is a provided method of `Iterator` or of
+/// `DoubleEndedIterator` generic code's call of which may dispatch, and an
+/// impl's own of which std's body may reach where it calls it on what it
+/// holds: `find`, which `Fuse::find` calls, and `rfind`, which `Rev::find`
+/// and `Chain::rfind` call (#2653). None of the steps a JS iterator carries
+/// of its own already (`OwnStep`, `ownFold`; `size_hint`, its `hint`),
+/// which reach an impl's own however they're called. The one rule of what
+/// a call dispatches, what a crate's iterator carries (`own_provided`) and
+/// what an override walk looks for.
 fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
-    let iterator = super::std_item(tcx, super::StdItem::Iterator);
+    let traits = [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator];
     let name = tcx.item_name(provided);
-    tcx.trait_of_assoc(provided) == Some(iterator)
+    tcx.trait_of_assoc(provided)
+        .is_some_and(|trait_id| traits.into_iter().any(|item| super::std_item(tcx, item) == trait_id))
         && tcx.defaultness(provided).has_value()
         && super::OwnStep::of_method(name.as_str()).is_none()
         && name.as_str() != "size_hint"
-}
-
-/// Whether `provided` is a provided method of `Iterator` or of
-/// `DoubleEndedIterator` that an impl's own of may be reached where std's
-/// body calls it on what it holds: `dispatchable`'s, and
-/// `DoubleEndedIterator`'s `rfind`, which `Rev::find` and `Chain::rfind`
-/// call (#2653). Not the steps a JS iterator carries of its own
-/// (`OwnStep`), which reach an impl's own however they're called.
-fn forwardable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
-    let back = super::std_item(tcx, super::StdItem::DoubleEndedIterator);
-    dispatchable(tcx, provided)
-        || (tcx.trait_of_assoc(provided) == Some(back)
-            && tcx.defaultness(provided).has_value()
-            && super::OwnStep::of_method(tcx.item_name(provided).as_str()).is_none())
 }
 
 /// Whose impls' own provided methods an override walk counts
@@ -90,15 +82,15 @@ impl Writers {
 }
 
 /// Whether an impl of the crate's writes its own of any provided method of
-/// `Iterator` or `DoubleEndedIterator` that's `forwardable`: where none
+/// `Iterator` or `DoubleEndedIterator` that's `dispatchable`: where none
 /// does, no std body reaches one, so `forwarded_override` needn't walk any.
 fn any_written_by_the_crate(tcx: TyCtxt<'_>) -> bool {
-    *crate::session::caches(tcx).forwardable_written.get_or_init(|| {
+    *crate::session::caches(tcx).dispatchable_written.get_or_init(|| {
         [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator]
             .into_iter()
             .flat_map(|item| tcx.all_impls(super::std_item(tcx, item)))
             .filter(|imp| Writers::TheCrate.count(tcx, *imp))
-            .any(|imp| (tcx.impl_item_implementor_ids(imp).keys()).any(|provided| forwardable(tcx, *provided)))
+            .any(|imp| (tcx.impl_item_implementor_ids(imp).keys()).any(|provided| dispatchable(tcx, *provided)))
     })
 }
 
@@ -154,10 +146,10 @@ pub(crate) fn forwarded_override<'tcx>(
     };
     let self_ty = args.types().next();
     // Generic code's own call, on its type parameter: dispatched where it's
-    // `dispatchable` (`dispatched_call`). `DoubleEndedIterator`'s `rfind`
-    // isn't yet, which a library forwarding it to what it holds calls,
-    // either's `Either`: left to #2653's dispatch, not refused here.
-    if self_ty.is_some_and(crate::generic_facts::is_type_parameter) && forwardable(tcx, callee) {
+    // `dispatchable` (`dispatched_call`), `DoubleEndedIterator`'s `rfind`
+    // too, which a library forwarding it to what it holds calls, either's
+    // `Either`.
+    if self_ty.is_some_and(crate::generic_facts::is_type_parameter) && dispatchable(tcx, callee) {
         return None;
     }
     if let Ok(Some(instance)) = crate::traits::resolve(tcx, typing_env, callee, args)
@@ -181,7 +173,7 @@ pub(crate) fn forwarded_override<'tcx>(
             // which no typing environment here can say the type of.
             let own_const = (tcx.generics_of(provided).own_params.iter())
                 .any(|param| matches!(param.kind, ty::GenericParamDefKind::Const { .. }));
-            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !forwardable(tcx, provided) || own_const {
+            if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !dispatchable(tcx, provided) || own_const {
                 continue;
             }
             let given = ty::GenericArgs::for_item(tcx, provided, |param, _| match param.kind {
@@ -286,7 +278,7 @@ pub(crate) fn reaches_an_override<'tcx>(
             };
             let resolved = crate::traits::resolve(tcx, typing_env, called, now).ok().flatten();
             // Generic code's own call, on its type parameter.
-            if forwardable(tcx, called)
+            if dispatchable(tcx, called)
                 && called_args
                     .types()
                     .next()

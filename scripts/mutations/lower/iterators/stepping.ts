@@ -555,6 +555,22 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^fuse_holds_its_source_in_generic_code\\.rs$"],
   },
   {
+    name: "own-provided-back-left-out",
+    breaks: "the crate's iterator's value carries its own `Iterator` provided methods alone, not its `DoubleEndedIterator`'s, so generic code's dispatched `rfind` finds no `ownRfind` and runs std's default, `Some(2)` where native runs the own, `Some(44)` (#2653)",
+    file: "crates/rust-js-lower/src/iterators/stepping.rs",
+    find: "        for (trait_item, of_back) in [(StdItem::Iterator, false), (StdItem::DoubleEndedIterator, true)] {\n",
+    replace: "        for (trait_item, of_back) in [(StdItem::Iterator, false)] {\n",
+    tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_given_to_generic_code\\.rs$"],
+  },
+  {
+    name: "own-provided-back-asked-of-the-front",
+    breaks: "a `DoubleEndedIterator` provided method's own is looked for in the impl of `Iterator`, which never writes it, so the value carries no `ownRfind` and generic code's `rfind` runs std's default (#2653)",
+    file: "crates/rust-js-lower/src/iterators/stepping.rs",
+    find: "                    true => self.recognition().own_back_method(ty, name.as_str()),\n",
+    replace: "                    true => self.recognition().own_iterator_method(ty, name.as_str()),\n",
+    tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_given_to_generic_code\\.rs$"],
+  },
+  {
     name: "mut-r-argument-unlent",
     breaks: "a `&mut` of an iterator given for a type parameter by value, `summed(it)` of a `&mut R`, isn't lent, so it folds by the iterator's own `rfold`, `fold` and `count`, where std's `&mut I` folds by its `try_fold`s and counts by std's default (#2104)",
     file: "crates/rust-js-lower/src/iterators/stepping.rs",

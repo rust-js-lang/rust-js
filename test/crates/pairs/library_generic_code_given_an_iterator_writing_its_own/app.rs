@@ -20,6 +20,16 @@ impl Iterator for Counter {
     }
 }
 
+impl DoubleEndedIterator for Counter {
+    fn next_back(&mut self) -> Option<u32> {
+        self.next()
+    }
+    fn rfind<P: FnMut(&u32) -> bool>(&mut self, _p: P) -> Option<u32> {
+        println!("own rfind at {}", self.0);
+        Some(44)
+    }
+}
+
 fn passed_on<I: Iterator<Item = u32>>(it: I) -> Option<usize> {
     dep::at_three(it)
 }
@@ -31,6 +41,8 @@ pub fn main() {
     println!("{:?}", dep::at_two_again(Counter(0)));
     println!("{:?}", passed_on(Counter(0)));
     println!("{:?}", dep::counted(Counter(0)));
+    println!("{:?}", dep::last_over_one(Counter(0)));
+    println!("{:?}", dep::last_over_one(0..4));
     println!("{:?}", dep::halves(0..4));
     println!("{:?}", dep::at_two(vec![5, 2].into_iter()));
 }

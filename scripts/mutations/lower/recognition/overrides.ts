@@ -44,6 +44,14 @@ export const mutations: Mutation[] = [
     snapshots: true,
   },
   {
+    name: "dispatched-override-front-only",
+    breaks: "generic code's `rfind` of an iterator whose impl of `DoubleEndedIterator` writes its own runs std's default, `Some(2)` where native runs the own, `Some(44)`, as `DoubleEndedIterator`'s provided methods are never dispatched (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "    dispatchable(tcx, provided) && written_not_by_std(tcx, provided)\n",
+    replace: "    dispatchable(tcx, provided)\n        && written_not_by_std(tcx, provided)\n        && tcx.trait_of_assoc(provided) == Some(super::std_item(tcx, super::StdItem::Iterator))\n",
+    tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_given_to_generic_code\\.rs$"],
+  },
+  {
     name: "provided-on-a-lent-value",
     breaks: "a `&mut I` of the crate's iterator is asked for its own `position`, where std's `&mut I` passes none on, so generic code given a lend runs the crate's own (#2421)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
@@ -87,8 +95,8 @@ export const mutations: Mutation[] = [
     name: "forwarded-walk-front-only",
     breaks: "the walk asks `Iterator`'s provided methods alone, so `Rev::find`'s call of its iterator's `rfind` is never seen, and `C(0).rev().find(p)` runs std's default where native runs `C`'s own `rfind` (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
-    find: "            if forwardable(tcx, called)\n",
-    replace: "            if dispatchable(tcx, called)\n",
+    find: "    let traits = [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator];\n    let name = tcx.item_name(provided);\n",
+    replace: "    let traits = [super::StdItem::Iterator];\n    let name = tcx.item_name(provided);\n",
     tests: ["test/diagnostics.test.ts", "-t", "a rev of an iterator that writes its own rfind"],
   },
   {
