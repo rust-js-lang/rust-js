@@ -19,6 +19,7 @@ import {
   $lent,
   $main,
   $max,
+  $owned,
   $partition,
   $position,
   $provided,
@@ -139,7 +140,7 @@ function givenEvens(it, IIterator, Into2I) {
   const iter = Into2I.into2(it);
   const arg = (n) => n % 2 === 0;
   return $provided(
-    $given(iter, IIterator),
+    $owned(iter, IIterator),
     "ownPartition",
     [
       arg,

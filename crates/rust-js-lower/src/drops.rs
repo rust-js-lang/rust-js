@@ -38,7 +38,8 @@ mod inlined;
 mod parts;
 pub use parts::{
     aborting_finally, catches_unwind, cleanup, cleanup_drops, dropped_after, dropped_unwinding, each_dropped,
-    emptied_scopes, finally_holds, is_aborting, is_cleanup, live_guarded, may_throw, poisoned_and_released, unseen,
+    emptied_scopes, finally_holds, guarded_cleanups, is_aborting, is_cleanup, live_guarded, may_throw,
+    poisoned_and_released, unseen,
 };
 mod ref_cells;
 mod scopes;

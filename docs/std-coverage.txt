@@ -990,7 +990,7 @@
 + Peekable::size_hint	memory
 + Peekable::try_fold	spec
 + Peekable::try_rfold	spec
-# Fuse 13 of 14; bodies: 6 safe, 8 spec, 0 opaque, 0 memory, 0 none
+# Fuse 14 of 14; bodies: 6 safe, 8 spec, 0 opaque, 0 memory, 0 none
 + Fuse::count	safe
 + Fuse::find	spec
 + Fuse::fold	safe
@@ -1000,7 +1000,7 @@
 + Fuse::next_back	spec
 + Fuse::nth	spec
 + Fuse::nth_back	spec
-- Fuse::rfind	spec
++ Fuse::rfind	spec
 + Fuse::rfold	safe
 + Fuse::size_hint	safe
 + Fuse::try_fold	spec
@@ -1075,7 +1075,7 @@
 + Scan::next	safe
 + Scan::size_hint	safe
 + Scan::try_fold	spec
-# Chain 12 of 13; bodies: 8 safe, 2 spec, 0 opaque, 3 memory, 0 none
+# Chain 13 of 13; bodies: 8 safe, 2 spec, 0 opaque, 3 memory, 0 none
 + Chain::count	safe
 + Chain::find	safe
 + Chain::fold	safe
@@ -1084,7 +1084,7 @@
 + Chain::next_back	safe
 + Chain::nth	memory
 + Chain::nth_back	memory
-- Chain::rfind	safe
++ Chain::rfind	safe
 + Chain::rfold	safe
 + Chain::size_hint	memory
 + Chain::try_fold	spec

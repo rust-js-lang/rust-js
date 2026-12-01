@@ -679,8 +679,8 @@ export const mutations: Mutation[] = [
     name: "provided-dictionary-taken-for-the-value",
     breaks: "a type parameter given a dictionary is asked for its own provided method as the value itself, a struct, which carries none, never the JS iterator its dictionary steps, so std's `partition` runs (#2421)",
     file: "crates/rust-js-lower/src/traits/calls.rs",
-    find: "        self.given_js_iterator(receiver.clone(), self_ty, false, false)\n            .unwrap_or(receiver)\n",
-    replace: "        None::<Expr>.unwrap_or(receiver)\n",
+    find: "        let Some(dictionary) = self.iterator_evidence(self_ty, iterator) else {\n",
+    replace: "        let Some(dictionary) = None::<Expr> else {\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_provided_methods_a_type_writes_are_its_own.rs$"],
   },
   {

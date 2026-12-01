@@ -40,7 +40,7 @@ const UNWOUND: &[&str] = &["names", "in place", "chains"];
 /// pass, which a body `--tidy-until` stops early runs too, as it's what the
 /// JS does, not how it reads.
 pub(super) const GUARDED_CLEANUPS: Pass = pass("guarded cleanups", |b, _| {
-    js::statement_lists(b, &mut |s| unwinds::guarded_cleanups(s))
+    js::statement_lists(b, &mut |s| rust_js_lower::drops::guarded_cleanups(s))
 });
 
 pub(super) const STAGES: &[Stage] = &[

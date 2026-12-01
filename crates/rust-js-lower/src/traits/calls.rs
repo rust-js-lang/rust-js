@@ -865,12 +865,21 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 
     /// The steps generic code holds of `receiver`, of type `self_ty` (a type
     /// parameter), that `$provided` asks for its own, read once there: a JS
-    /// iterator already, given no dictionary (ADR 0061), else the one its
-    /// dictionary steps, `$given(it, IIterator)`, which carries what that
-    /// dictionary does (`provided`, #2421).
+    /// iterator already, given no dictionary (ADR 0061), else what its
+    /// dictionary carries of it, `$owned(it, IIterator)`, the one `$given`
+    /// steps where that dictionary carries its own (`provided`, #2421) or
+    /// it's a JS iterator, else none, made of nothing: std's compiled bodies
+    /// ask it of each step that may dispatch, `Filter::next`'s `find`
+    /// (#2653).
     pub fn provided_steps(&self, receiver: Expr, self_ty: Ty<'tcx>) -> Expr {
-        self.given_js_iterator(receiver.clone(), self_ty, false, false)
-            .unwrap_or(receiver)
+        let iterator = crate::recognition::std_item(self.tcx, crate::recognition::StdItem::Iterator);
+        let Some(dictionary) = self.iterator_evidence(self_ty, iterator) else {
+            return receiver;
+        };
+        let boxed = self.iterator_item(self_ty).is_none_or(|item| self.boxed_payload(item));
+        let mut args = vec![receiver, dictionary];
+        args.extend(boxed.then(|| Expr::bool(true)));
+        Expr::call_helper("$owned", args)
     }
 
     /// Generic code's call of `Iterator`'s provided method `id`, given
@@ -1258,14 +1267,17 @@ pub struct GivenEvidence<'g, 'tcx> {
 /// A provided method's call by Rust's dispatch, `$provided(dictionary, key,
 /// entry, () => default)`: `dictionary`'s entry `key` where its impl writes
 /// one, given `entry`; else `default`, std's, its statements and its value,
-/// made only then (#2414, #2421). The
-/// one form of it, of a dictionary's call and of an iterator's value's.
+/// made only then (#2414, #2421), each of its cleanups guarded, as tidy
+/// guards a body's, which never sees one made here (`guarded_cleanups`,
+/// #2653). The one form of it, of a dictionary's call and of an iterator's
+/// value's.
 pub(crate) fn provided_call(
     dictionary: Expr,
     key: String,
     entry: Vec<Expr>,
     (mut made, default): (Vec<js::Stmt>, Expr),
 ) -> Expr {
+    js::statement_lists(&mut made, &mut |stmts| crate::drops::guarded_cleanups(stmts));
     made.push(js::StmtKind::Return(Some(default)).at(js::Span::NONE));
     let by_default = Expr::arrow(Vec::new(), made);
     Expr::call_helper(

@@ -2323,7 +2323,12 @@ What JS sees of a crate:
   `$provided(it, "ownPosition", [f], () => $position($lent(it), f))`, std's
   only where its impl writes none (#2421). So is its own `rfind` of
   `DoubleEndedIterator`, `ownRfind`, generic code's `it.rfind(p)` of an
-  `I: DoubleEndedIterator` (#2653). Its own `collect` too, given
+  `I: DoubleEndedIterator` (#2653). Of a value its dictionary steps, what's
+  asked is `$owned(it, IIterator)`, what the dictionary carries of it. std's
+  own compiled bodies dispatch so too, each that calls one on what it
+  holds, as `Filter::next` calls its source's `find` and `Rev::find` its
+  `rfind`: `@rust-js/std` is compiled once, for every consumer (#2653).
+  Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,
   IVecCollect))`; a `&mut` of it or a `map` of it runs std's, as std's

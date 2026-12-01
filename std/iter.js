@@ -54,10 +54,12 @@ import {
   $nthSome,
   $optionTry,
   $overflowing,
+  $owned,
   $panic,
   $partiallyOrdered,
   $peekableHint,
   $provided,
+  $referent,
   $rem,
   $rev,
   $sink,
@@ -2456,6 +2458,222 @@ export function fuseIterator_last(fuse, IIterator = { next: $next }, dropI, drop
   }
 }
 
+export function fuseIterator_find(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  IFused,
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  return IFused
+    ? fuseFuseImplIFusedIterator_find(fuse, predicate, IIterator, dropI, dropP, dropIItem)
+    : fuseFuseImplI_find(fuse, predicate, IIterator, dropI, dropP, dropIItem);
+}
+
+export function fuseFuseImplI_find(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  const opt = { value: fuse.iter };
+  try {
+    return andThenOrClear(
+      opt,
+      (iter) => {
+        let value;
+        try {
+          value = $provided(
+            $owned($referent(iter.value), IIterator, true),
+            "ownFind",
+            [predicate, dropP],
+            () =>
+              $findDropping(
+                $lent($given(iter.value, IIterator, true)),
+                (item) => predicate(item),
+                dropIItem,
+                true,
+              ),
+          );
+        } catch (error) {
+          $cleanup(() => {
+            dropP?.(predicate);
+          }, error);
+          throw error;
+        }
+        dropP?.(predicate);
+        return value;
+      },
+      dropI,
+      dropIItem,
+      (value) => {
+        dropP?.(predicate);
+      },
+    );
+  } catch (error) {
+    throw $unwindsOn(error);
+  } finally {
+    if ($live()) {
+      fuse.iter = opt.value;
+    }
+  }
+}
+
+export function fuseFuseImplIFusedIterator_find(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  if (fuse.iter == null) {
+    const result = undefined;
+    dropP?.(predicate);
+    return result;
+  }
+  const iter = $someValue(fuse.iter);
+  let value;
+  try {
+    value = $provided($owned($referent(iter), IIterator, true), "ownFind", [predicate, dropP], () =>
+      $findDropping(
+        $lent($given(iter, IIterator, true)),
+        (item) => predicate(item),
+        dropIItem,
+        true,
+      ),
+    );
+  } catch (error) {
+    $cleanup(() => {
+      dropP?.(predicate);
+    }, error);
+    throw error;
+  }
+  dropP?.(predicate);
+  return value;
+}
+
+export function fuseDoubleEndedIterator_rfind(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  IDoubleEndedIterator = { next_back: $nextBack },
+  IFused,
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  return IFused
+    ? fuseFuseImplIFusedIterator_rfind(
+        fuse,
+        predicate,
+        IIterator,
+        IDoubleEndedIterator,
+        dropI,
+        dropP,
+        dropIItem,
+      )
+    : fuseFuseImplI_rfind(
+        fuse,
+        predicate,
+        IIterator,
+        IDoubleEndedIterator,
+        dropI,
+        dropP,
+        dropIItem,
+      );
+}
+
+export function fuseFuseImplI_rfind(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  IDoubleEndedIterator = { next_back: $nextBack },
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  const opt = { value: fuse.iter };
+  try {
+    return andThenOrClear(
+      opt,
+      (iter) => {
+        let value;
+        try {
+          value = $provided(
+            $owned($referent(iter.value), IIterator, true),
+            "ownRfind",
+            [predicate, dropP],
+            () =>
+              $findBack(
+                $given(iter.value, IIterator, true, IDoubleEndedIterator),
+                predicate,
+                $some,
+                dropIItem,
+              ),
+          );
+        } catch (error) {
+          $cleanup(() => {
+            dropP?.(predicate);
+          }, error);
+          throw error;
+        }
+        dropP?.(predicate);
+        return value;
+      },
+      dropI,
+      dropIItem,
+      (value) => {
+        dropP?.(predicate);
+      },
+    );
+  } catch (error) {
+    throw $unwindsOn(error);
+  } finally {
+    if ($live()) {
+      fuse.iter = opt.value;
+    }
+  }
+}
+
+export function fuseFuseImplIFusedIterator_rfind(
+  fuse,
+  predicate,
+  IIterator = { next: $next },
+  IDoubleEndedIterator = { next_back: $nextBack },
+  dropI,
+  dropP,
+  dropIItem,
+) {
+  if (fuse.iter == null) {
+    const result = undefined;
+    dropP?.(predicate);
+    return result;
+  }
+  const iter = $someValue(fuse.iter);
+  let value;
+  try {
+    value = $provided(
+      $owned($referent(iter), IIterator, true),
+      "ownRfind",
+      [predicate, dropP],
+      () =>
+        $findBack($given(iter, IIterator, true, IDoubleEndedIterator), predicate, $some, dropIItem),
+    );
+  } catch (error) {
+    $cleanup(() => {
+      dropP?.(predicate);
+    }, error);
+    throw error;
+  }
+  dropP?.(predicate);
+  return value;
+}
+
 export function fuseFuseImplI_nth(fuse, n, IIterator = { next: $next }, dropI, dropIItem) {
   const opt = { value: fuse.iter };
   try {
@@ -2646,11 +2864,17 @@ export function revIterator_find(
 ) {
   let value;
   try {
-    value = $findBack(
-      $given(rev.iter, IIterator, true, IDoubleEndedIterator),
-      predicate,
-      $some,
-      dropIItem,
+    value = $provided(
+      $owned($referent(rev.iter), IIterator, true),
+      "ownRfind",
+      [predicate, dropP],
+      () =>
+        $findBack(
+          $given(rev.iter, IIterator, true, IDoubleEndedIterator),
+          predicate,
+          $some,
+          dropIItem,
+        ),
     );
   } catch (error) {
     $cleanup(() => {
@@ -2835,11 +3059,17 @@ export function revDoubleEndedIterator_rfind(
 ) {
   let value;
   try {
-    value = $findDropping(
-      $lent($given(rev.iter, IIterator, true)),
-      (item) => predicate(item),
-      dropIItem,
-      true,
+    value = $provided(
+      $owned($referent(rev.iter), IIterator, true),
+      "ownFind",
+      [predicate, dropP],
+      () =>
+        $findDropping(
+          $lent($given(rev.iter, IIterator, true)),
+          (item) => predicate(item),
+          dropIItem,
+          true,
+        ),
     );
   } catch (error) {
     $cleanup(() => {
@@ -3611,11 +3841,17 @@ export function mapDebug_fmt(map, options, IDebug, dropI, dropF) {
 }
 
 export function filterIterator_next(filter, IIterator = { next: $next }, dropI, dropP, dropIItem) {
-  return $findDropping(
-    $lent($given(filter.iter, IIterator, true)),
-    (item) => filter.predicate(item),
-    dropIItem,
-    true,
+  return $provided(
+    $owned($referent(filter.iter), IIterator, true),
+    "ownFind",
+    [filter.predicate],
+    () =>
+      $findDropping(
+        $lent($given(filter.iter, IIterator, true)),
+        (item) => filter.predicate(item),
+        dropIItem,
+        true,
+      ),
   );
 }
 
@@ -3642,37 +3878,36 @@ export function filterIterator_count(filter, IIterator = { next: $next }, dropI,
     throw error;
   }
   const before = tmp ?? 4294967295;
+  const value = filter.iter;
   const captured = filter.predicate;
-  const value = iterator_map(
-    filter.iter,
-    $dropping(
-      (x) => {
-        let result;
-        try {
-          result = captured(x) ? 1 : 0;
-        } catch (error) {
-          $cleanup(() => {
-            dropIItem?.(x);
-          }, error);
-          throw error;
-        }
-        dropIItem?.(x);
-        return result;
-      },
-      () => {
-        dropP?.(captured);
-      },
-    ),
-    IIterator,
-    dropI,
-    undefined,
-    $dispose,
-    dropIItem,
-  );
-  const iter = value.iter;
-  const captured$1 = (a, b) => (a + b) >>> 0;
-  const captured$2 = value.f;
   const value$1 = $dropping(
+    (x) => {
+      let result;
+      try {
+        result = captured(x) ? 1 : 0;
+      } catch (error) {
+        $cleanup(() => {
+          dropIItem?.(x);
+        }, error);
+        throw error;
+      }
+      dropIItem?.(x);
+      return result;
+    },
+    () => {
+      dropP?.(captured);
+    },
+  );
+  const value$2 = $provided(
+    $owned(value, IIterator, true),
+    "ownMap",
+    [value$1, undefined, $dispose],
+    () => iterator_map(value, value$1, IIterator, dropI, undefined, $dispose, dropIItem),
+  );
+  const iter = value$2.iter;
+  const captured$1 = (a, b) => (a + b) >>> 0;
+  const captured$2 = value$2.f;
+  const value$3 = $dropping(
     (acc, elt) => captured$1(acc, captured$2(elt)),
     () => {
       $dispose(captured$2);
@@ -3680,8 +3915,8 @@ export function filterIterator_count(filter, IIterator = { next: $next }, dropI,
   );
   let result;
   try {
-    result = $consume($given(iter, IIterator, true), "fold", 0, value$1, undefined, () => {
-      $dispose(value$1);
+    result = $consume($given(iter, IIterator, true), "fold", 0, value$3, undefined, () => {
+      $dispose(value$3);
     });
   } catch (error) {
     $cleanup(() => {
@@ -3833,11 +4068,17 @@ export function filterDoubleEndedIterator_nextBack(
   dropP,
   dropIItem,
 ) {
-  return $findBack(
-    $given(filter.iter, IIterator, true, IDoubleEndedIterator),
-    filter.predicate,
-    $some,
-    dropIItem,
+  return $provided(
+    $owned($referent(filter.iter), IIterator, true),
+    "ownRfind",
+    [filter.predicate],
+    () =>
+      $findBack(
+        $given(filter.iter, IIterator, true, IDoubleEndedIterator),
+        filter.predicate,
+        $some,
+        dropIItem,
+      ),
   );
 }
 
@@ -4370,14 +4611,12 @@ export function clonedIterator_fold(
   dropF,
 ) {
   let tmp$1 = true;
+  const arg = (arg0) =>
+    TClone.clone(arg0, $stdSites.source + "/library/core/src/ops/function.rs:166:5");
   let tmp;
   try {
-    tmp = iterator_map(
-      cloned.it,
-      (arg0) => TClone.clone(arg0, $stdSites.source + "/library/core/src/ops/function.rs:166:5"),
-      IIterator,
-      dropI,
-      dropT,
+    tmp = $provided($owned(cloned.it, IIterator, true), "ownMap", [arg, dropT], () =>
+      iterator_map(cloned.it, arg, IIterator, dropI, dropT),
     );
     tmp$1 = false;
   } catch (error) {
@@ -4514,14 +4753,12 @@ export function clonedDoubleEndedIterator_rfold(
   dropF,
 ) {
   let tmp$1 = true;
+  const arg = (arg0) =>
+    TClone.clone(arg0, $stdSites.source + "/library/core/src/ops/function.rs:166:5");
   let tmp;
   try {
-    tmp = iterator_map(
-      cloned.it,
-      (arg0) => TClone.clone(arg0, $stdSites.source + "/library/core/src/ops/function.rs:166:5"),
-      IIterator,
-      dropI,
-      dropT,
+    tmp = $provided($owned(cloned.it, IIterator, true), "ownMap", [arg, dropT], () =>
+      iterator_map(cloned.it, arg, IIterator, dropI, dropT),
     );
     tmp$1 = false;
   } catch (error) {
@@ -4678,9 +4915,15 @@ export function filterMapIterator_next(
   dropF,
   dropIItem,
 ) {
-  return $lent($given(filterMap.iter, IIterator, true))
-    .map(filterMap.f)
-    .find((item) => item != null);
+  return $provided(
+    $owned($referent(filterMap.iter), IIterator, true),
+    "ownFindMap",
+    [filterMap.f, dropB],
+    () =>
+      $lent($given(filterMap.iter, IIterator, true))
+        .map(filterMap.f)
+        .find((item) => item != null),
+  );
 }
 
 export function filterMapIterator_sizeHint(
@@ -5218,19 +5461,17 @@ export function skipWhileIterator_next(
   dropIItem,
 ) {
   const pred = skipWhile.predicate;
-  return $findDropping(
-    $lent($given(skipWhile.iter, IIterator, true)),
-    (x) => {
-      if (!skipWhile.flag) {
-        if (pred(x)) {
-          return false;
-        }
+  function arg(x) {
+    if (!skipWhile.flag) {
+      if (pred(x)) {
+        return false;
       }
-      skipWhile.flag = true;
-      return true;
-    },
-    dropIItem,
-    true,
+    }
+    skipWhile.flag = true;
+    return true;
+  }
+  return $provided($owned($referent(skipWhile.iter), IIterator, true), "ownFind", [arg], () =>
+    $findDropping($lent($given(skipWhile.iter, IIterator, true)), arg, dropIItem, true),
   );
 }
 
@@ -5259,21 +5500,19 @@ export function skipWhileIterator_fold(
   let result;
   if (!skipWhile.flag) {
     const captured = skipWhile.predicate;
+    function arg(x) {
+      if (!skipWhile.flag) {
+        if (captured(x)) {
+          return false;
+        }
+      }
+      skipWhile.flag = true;
+      return true;
+    }
     let tmp;
     try {
-      tmp = $findDropping(
-        $lent($given(skipWhile.iter, IIterator, true)),
-        (x) => {
-          if (!skipWhile.flag) {
-            if (captured(x)) {
-              return false;
-            }
-          }
-          skipWhile.flag = true;
-          return true;
-        },
-        dropIItem,
-        true,
+      tmp = $provided($owned($referent(skipWhile.iter), IIterator, true), "ownFind", [arg], () =>
+        $findDropping($lent($given(skipWhile.iter, IIterator, true)), arg, dropIItem, true),
       );
     } catch (error) {
       $cleanup(() => {
@@ -5364,21 +5603,19 @@ export function skipWhileIterator_tryFold(
   let tmp$1 = true;
   if (!skipWhile.flag) {
     const captured = skipWhile.predicate;
+    function arg(x) {
+      if (!skipWhile.flag) {
+        if (captured(x)) {
+          return false;
+        }
+      }
+      skipWhile.flag = true;
+      return true;
+    }
     let tmp;
     try {
-      tmp = $findDropping(
-        $lent($given(skipWhile.iter, IIterator, true)),
-        (x) => {
-          if (!skipWhile.flag) {
-            if (captured(x)) {
-              return false;
-            }
-          }
-          skipWhile.flag = true;
-          return true;
-        },
-        dropIItem,
-        true,
+      tmp = $provided($owned($referent(skipWhile.iter), IIterator, true), "ownFind", [arg], () =>
+        $findDropping($lent($given(skipWhile.iter, IIterator, true)), arg, dropIItem, true),
       );
     } catch (error) {
       $cleanup(() => {
@@ -9584,6 +9821,84 @@ export function chainIterator_last(
   return result;
 }
 
+export function chainIterator_find(
+  chain,
+  predicate,
+  AIterator = { next: $next },
+  BIterator = { next: $next },
+  dropA,
+  dropB,
+  dropP,
+  dropAItem,
+) {
+  const opt = { value: chain.a };
+  let tmp;
+  try {
+    try {
+      tmp = andThenOrClear$1(
+        opt,
+        (a) =>
+          $provided($owned($referent(a.value), AIterator, true), "ownFind", [predicate], () =>
+            $findDropping(
+              $lent($given(a.value, AIterator, true)),
+              (item) => predicate(item),
+              dropAItem,
+              true,
+            ),
+          ),
+        dropA,
+        dropAItem,
+      );
+    } catch (error) {
+      throw $unwindsOn(error);
+    } finally {
+      if ($live()) {
+        chain.a = opt.value;
+      }
+    }
+  } catch (error) {
+    $cleanup(() => {
+      dropP?.(predicate);
+    }, error);
+    throw error;
+  }
+  function f() {
+    if (chain.b == null) {
+      const result = undefined;
+      dropP?.(predicate);
+      return result;
+    }
+    const iter = $someValue(chain.b);
+    let value;
+    try {
+      value = $provided(
+        $owned($referent(iter), BIterator, true),
+        "ownFind",
+        [predicate, dropP],
+        () =>
+          $findDropping(
+            $lent($given(iter, BIterator, true)),
+            (item) => predicate(item),
+            dropAItem,
+            true,
+          ),
+      );
+    } catch (error) {
+      $cleanup(() => {
+        dropP?.(predicate);
+      }, error);
+      throw error;
+    }
+    dropP?.(predicate);
+    return value;
+  }
+  const result = tmp ?? f();
+  if (tmp != null) {
+    dropP?.(predicate);
+  }
+  return result;
+}
+
 export function chainDoubleEndedIterator_nextBack(
   chain,
   ADoubleEndedIterator = { next_back: $nextBack },
@@ -9899,6 +10214,86 @@ export function chainDoubleEndedIterator_advanceBackBy(
   }
   const value = n === 0 ? undefined : n;
   return value != null ? { TAG: "Err", _0: value } : { TAG: "Ok" };
+}
+
+export function chainDoubleEndedIterator_rfind(
+  chain,
+  predicate,
+  AIterator = { next: $next },
+  ADoubleEndedIterator = { next_back: $nextBack },
+  BIterator = { next: $next },
+  BDoubleEndedIterator = { next_back: $nextBack },
+  dropA,
+  dropB,
+  dropP,
+  dropAItem,
+) {
+  const opt = { value: chain.b };
+  let tmp;
+  try {
+    try {
+      tmp = andThenOrClear$1(
+        opt,
+        (b) =>
+          $provided($owned($referent(b.value), BIterator, true), "ownRfind", [predicate], () =>
+            $findBack(
+              $given(b.value, BIterator, true, BDoubleEndedIterator),
+              predicate,
+              $some,
+              dropAItem,
+            ),
+          ),
+        dropB,
+        dropAItem,
+      );
+    } catch (error) {
+      throw $unwindsOn(error);
+    } finally {
+      if ($live()) {
+        chain.b = opt.value;
+      }
+    }
+  } catch (error) {
+    $cleanup(() => {
+      dropP?.(predicate);
+    }, error);
+    throw error;
+  }
+  function f() {
+    if (chain.a == null) {
+      const result = undefined;
+      dropP?.(predicate);
+      return result;
+    }
+    const iter = $someValue(chain.a);
+    let value;
+    try {
+      value = $provided(
+        $owned($referent(iter), AIterator, true),
+        "ownRfind",
+        [predicate, dropP],
+        () =>
+          $findBack(
+            $given(iter, AIterator, true, ADoubleEndedIterator),
+            predicate,
+            $some,
+            dropAItem,
+          ),
+      );
+    } catch (error) {
+      $cleanup(() => {
+        dropP?.(predicate);
+      }, error);
+      throw error;
+    }
+    dropP?.(predicate);
+    return value;
+  }
+  const result = tmp ?? f();
+  if (tmp != null) {
+    dropP?.(predicate);
+  }
+  return result;
 }
 
 export function chainClone_clone(chain, AClone, BClone, dropA, dropB) {
@@ -13402,7 +13797,13 @@ export function iterator_flatten(
 ) {
   const IntoIterIterator = SelfItemIntoIterator.IntoIterIterator();
   return $stdIterator(
-    { inner: { iter: iterator_fuse(self, SelfIterator, SelfFused, dropSelf, dropSelfItem) } },
+    {
+      inner: {
+        iter: $provided($owned(self, SelfIterator, true), "ownFuse", [], () =>
+          iterator_fuse(self, SelfIterator, SelfFused, dropSelf, dropSelfItem),
+        ),
+      },
+    },
     {
       next(iterator) {
         return flattenIterator_next(
@@ -13570,7 +13971,11 @@ export function iterator_flatMap(
     {
       inner: {
         iter: $stdIterator(
-          { iter: iterator_map(self, f, SelfIterator, dropSelf, dropU, dropF, dropSelfItem) },
+          {
+            iter: $provided($owned(self, SelfIterator, true), "ownMap", [f, dropU, dropF], () =>
+              iterator_map(self, f, SelfIterator, dropSelf, dropU, dropF, dropSelfItem),
+            ),
+          },
           {
             next(iterator) {
               return fuseIterator_next(
@@ -18293,32 +18698,36 @@ export function extendTSpecExtendI_extend(self, iter, ExtendTExtendT, dropExtend
       throw error;
     }
   }
-  try {
-    $consume(
-      Iterator.from(iter),
-      "fold",
-      undefined,
-      (_, x) => {
-        ((item) => {
-          $provided(ExtendTExtendT, "extendOne", [self, item], () =>
-            extend_extendOne(self, item, ExtendTExtendT, dropExtendT, dropT),
-          );
-        })(x);
-      },
-      undefined,
-      () => {},
+  function arg(item) {
+    $provided(ExtendTExtendT, "extendOne", [self, item], () =>
+      extend_extendOne(self, item, ExtendTExtendT, dropExtendT, dropT),
     );
-  } catch (error) {
-    $cleanup(() => {
-      if (!iter.ownFold) {
-        dropI?.(iter);
-      }
-    }, error);
-    throw error;
   }
-  if (!iter.ownFold) {
-    dropI?.(iter);
-  }
+  $provided(iter, "ownForEach", [arg], () => {
+    const iter$1 = iter;
+    try {
+      $consume(
+        Iterator.from(iter$1),
+        "fold",
+        undefined,
+        (_, x) => {
+          arg(x);
+        },
+        undefined,
+        () => {},
+      );
+    } catch (error) {
+      $cleanup(() => {
+        if (!iter$1.ownFold) {
+          dropI?.(iter$1);
+        }
+      }, error);
+      throw error;
+    }
+    if (!iter$1.ownFold) {
+      dropI?.(iter$1);
+    }
+  });
 }
 
 export function andThenOrClear$2(opt, f, dropT, dropU, dropFnOnce) {

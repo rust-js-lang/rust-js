@@ -15,6 +15,7 @@ import {
   $knowing,
   $lent,
   $main,
+  $owned,
   $provided,
   $rangeNext,
   $rangeNextBack,
@@ -58,7 +59,7 @@ function bothOverOne(it) {
 const Held = {
   lastEven(held, IIterator, IDoubleEndedIterator) {
     const arg = (x) => x % 2 === 0;
-    return $provided($given($referent(held[0]), IIterator), "ownRfind", [arg], () =>
+    return $provided($owned($referent(held[0]), IIterator), "ownRfind", [arg], () =>
       $findBack($given(held[0], IIterator, false, IDoubleEndedIterator), arg),
     );
   },

@@ -20,6 +20,7 @@ import {
   $lent,
   $live,
   $main,
+  $owned,
   $panic,
   $partition,
   $peek,
@@ -110,7 +111,7 @@ function givenEvens(it, IIterator, Into2I, dropI) {
   const iter = Into2I.into2(it);
   const arg = (n) => n % 2 === 0;
   return $provided(
-    $given(iter, IIterator),
+    $owned(iter, IIterator),
     "ownPartition",
     [
       arg,
@@ -134,9 +135,11 @@ function givenEvens(it, IIterator, Into2I, dropI) {
       try {
         result = $partition($given(iter, IIterator), arg);
       } catch (error) {
-        if (!$took(IIterator.fold, iter)) {
-          dropI?.(iter);
-        }
+        $cleanup(() => {
+          if (!$took(IIterator.fold, iter)) {
+            dropI?.(iter);
+          }
+        }, error);
         throw error;
       }
       if (!$took(IIterator.fold, iter)) {
@@ -150,7 +153,7 @@ function givenEvens(it, IIterator, Into2I, dropI) {
 function givenPeeked(it, IIterator, Into2I, dropI) {
   const iter = $held(Into2I.into2(it));
   const peekable = $held(
-    $provided($given(iter, IIterator), "ownPeekable", [], () =>
+    $provided($owned(iter, IIterator), "ownPeekable", [], () =>
       iterator_peekable(iter, IIterator, dropI),
     ),
   );
@@ -194,9 +197,11 @@ function evens(it, dropI) {
       try {
         result = $partition(Iterator.from(it), arg);
       } catch (error) {
-        if (!it.ownFold) {
-          dropI?.(it);
-        }
+        $cleanup(() => {
+          if (!it.ownFold) {
+            dropI?.(it);
+          }
+        }, error);
         throw error;
       }
       if (!it.ownFold) {

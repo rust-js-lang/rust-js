@@ -19,6 +19,7 @@ import {
   $iterator,
   $main,
   $next,
+  $owned,
   $partition,
   $provided,
   $rangeNext,
@@ -33,7 +34,7 @@ function wIterator_next(w, LIterator) {
 }
 function wIterator_partition(w, f, LIterator, BDefault, BExtendU32) {
   console.log("own partition of W");
-  return $provided($given(w[0], LIterator), "ownPartition", [f, BDefault, BExtendU32], () =>
+  return $provided($owned(w[0], LIterator), "ownPartition", [f, BDefault, BExtendU32], () =>
     iterator_partition($given(w[0], LIterator), f, BDefault, BExtendU32),
   );
 }
@@ -44,7 +45,7 @@ function spelledIterator_next(spelled, LIterator) {
 function spelledIterator_partition(spelled, f, LIterator, BDefault, BExtendSpelledItem) {
   console.log("own partition of Spelled");
   return $provided(
-    $given(spelled[0], LIterator),
+    $owned(spelled[0], LIterator),
     "ownPartition",
     [f, BDefault, BExtendSpelledItem],
     () => iterator_partition($given(spelled[0], LIterator), f, BDefault, BExtendSpelledItem),

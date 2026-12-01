@@ -7,10 +7,8 @@
 import {
   $cleanup,
   $collectDropping,
-  $findBack,
   $held,
   $iter,
-  $knowing,
   $main,
   $next,
   $nextBack,
@@ -20,11 +18,8 @@ import {
   $rangeNthBack,
   $roomForHint,
   $sizeHint,
-  $tryOf,
-  chainDoubleEndedIterator_advanceBackBy,
-  chainDoubleEndedIterator_nextBack,
   chainDoubleEndedIterator_nthBack,
-  chainDoubleEndedIterator_tryRfold,
+  chainDoubleEndedIterator_rfind,
   iterator_chain,
 } from "@rust-js/std";
 
@@ -93,52 +88,13 @@ function main() {
     { intoIter: (items) => items, IntoIterIterator: () => ({ next: $rangeNext }) },
   );
   const hint = $sizeHint(held);
-  const rfind = $findBack(
-    $knowing(
-      held,
-      (iterator) =>
-        chainDoubleEndedIterator_nextBack(
-          iterator,
-          { next_back: $nextBack },
-          { next_back: $rangeNextBack, nthBack: $rangeNthBack },
-        ),
-      undefined,
-      undefined,
-      (iterator, k) =>
-        chainDoubleEndedIterator_nthBack(
-          iterator,
-          k,
-          { next: $next },
-          { next_back: $nextBack },
-          { next: $rangeNext },
-          { next_back: $rangeNextBack, nthBack: $rangeNthBack },
-        ),
-      (iterator, init, f, broke, unwind, ends) =>
-        chainDoubleEndedIterator_tryRfold(
-          iterator,
-          init,
-          f,
-          { next: $next },
-          { next_back: $nextBack },
-          { next: $rangeNext },
-          { next_back: $rangeNextBack, nthBack: $rangeNthBack },
-          $tryOf(broke),
-          undefined,
-          undefined,
-          unwind,
-          ends,
-        ),
-      (iterator, n) =>
-        chainDoubleEndedIterator_advanceBackBy(
-          iterator,
-          n,
-          { next: $next },
-          { next_back: $nextBack },
-          { next: $rangeNext },
-          { next_back: $rangeNextBack, nthBack: $rangeNthBack },
-        ),
-    ),
+  const rfind = chainDoubleEndedIterator_rfind(
+    held,
     (x) => x % 2 === 0,
+    { next: $next },
+    { next_back: $nextBack },
+    { next: $rangeNext },
+    { next_back: $rangeNextBack, nthBack: $rangeNthBack },
   );
   const arg = chainDoubleEndedIterator_nthBack(
     held,

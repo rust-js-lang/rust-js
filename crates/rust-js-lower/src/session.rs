@@ -83,6 +83,10 @@ pub struct Caches {
     pub rows: OnceCell<Rc<crate::recognition::Rows>>,
     /// That this session builds std's structs as their meaning (ADR 0932).
     pub meaning: Cell<bool>,
+    /// That this session lowers std's own bodies, `@rust-js/std`'s build,
+    /// whose consumers it can't see (`recognition::dispatched_override`,
+    /// #2653).
+    pub std_bodies: bool,
     /// That every struct outside the crate is one JS may make (ADR 1105).
     pub every_outside_struct: Cell<bool>,
     /// The types of std's adapters compiled as their meaning alone whose
@@ -230,6 +234,8 @@ fn gcx_of(tcx: TyCtxt<'_>) -> usize {
 #[derive(Clone, Default)]
 pub struct Flags {
     pub meaning: bool,
+    /// `--std-bodies`: std's own bodies lowered, `@rust-js/std`'s build.
+    pub std_bodies: bool,
     pub every_outside_struct: bool,
     /// The std paths of the functions whose recognisers are left out.
     pub without_recognizers: Vec<String>,
@@ -304,6 +310,7 @@ fn start_keyed(gcx: usize, flags: Flags, hooks: &'static dyn MirHooks) -> Sessio
             std_visible_parents: OnceCell::new(),
             rows: OnceCell::new(),
             meaning: Cell::new(flags.meaning),
+            std_bodies: flags.std_bodies,
             every_outside_struct: Cell::new(flags.every_outside_struct),
             debug_shown: OnceCell::new(),
             without_recognizers: flags.without_recognizers.into_iter().collect(),

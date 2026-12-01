@@ -545,32 +545,6 @@ fn finally_holds(drop: &Stmt) -> bool {
     rust_js_lower::drops::finally_holds(std::slice::from_ref(drop))
 }
 
-/// `stmts`, each `catch` that throws on what it caught, a cleanup, whose
-/// drops may throw: those drops `$cleanup(() => { .. })`'s, where a throw,
-/// a drop's panic while the panic unwinds, aborts, as Rust's does (#847,
-/// `drops::cleanup`). Run last, once no pass reads a cleanup's drops.
-pub(super) fn guarded_cleanups(stmts: &mut [Stmt]) {
-    for stmt in stmts.iter_mut() {
-        // A scope's `finally` of what a program sees, aborted before as a
-        // stack overflow unwinds (#1193).
-        rust_js_lower::drops::aborting_finally(stmt);
-        let span = stmt.span;
-        let StmtKind::TryCatch(_, Some(error), handler) = &mut stmt.kind else {
-            continue;
-        };
-        let rethrown = handler
-            .last()
-            .is_some_and(|last| rethrows(std::slice::from_ref(last), error));
-        if !rethrown || handler.len() == 1 || rust_js_lower::drops::is_cleanup(&handler[..handler.len() - 1]) {
-            continue;
-        }
-        let last = handler.pop().expect("rethrown");
-        let drops = std::mem::take(handler);
-        *handler = rust_js_lower::drops::cleanup(drops, Some(error), span);
-        handler.push(last);
-    }
-}
-
 fn rethrows(handler: &[Stmt], error: &js::Name) -> bool {
     matches!(handler, [Stmt { kind: StmtKind::Throw(Expr { kind: ExprKind::Var(v), .. }), .. }] if v == error)
 }

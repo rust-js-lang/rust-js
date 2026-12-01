@@ -20,6 +20,7 @@ import {
   $iterator,
   $main,
   $next,
+  $owned,
   $provided,
   $rangeNext,
   $sortedKeys,
@@ -43,7 +44,7 @@ function iTools(IIterator, IVecCollect, IItemSize, IItemAlign) {
   return $traitImpl($iTools, [IIterator, IVecCollect, IItemSize, IItemAlign], () => ({
     all: (self) =>
       $provided(
-        $given(self, IIterator, true),
+        $owned(self, IIterator, true),
         "ownCollect",
         [
           {

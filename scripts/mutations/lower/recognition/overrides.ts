@@ -47,8 +47,8 @@ export const mutations: Mutation[] = [
     name: "dispatched-override-front-only",
     breaks: "generic code's `rfind` of an iterator whose impl of `DoubleEndedIterator` writes its own runs std's default, `Some(2)` where native runs the own, `Some(44)`, as `DoubleEndedIterator`'s provided methods are never dispatched (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
-    find: "    dispatchable(tcx, provided) && written_not_by_std(tcx, provided)\n",
-    replace: "    dispatchable(tcx, provided)\n        && written_not_by_std(tcx, provided)\n        && tcx.trait_of_assoc(provided) == Some(super::std_item(tcx, super::StdItem::Iterator))\n",
+    find: "    dispatchable(tcx, provided) && (crate::session::caches(tcx).std_bodies || written_not_by_std(tcx, provided))\n",
+    replace: "    dispatchable(tcx, provided)\n        && (crate::session::caches(tcx).std_bodies || written_not_by_std(tcx, provided))\n        && tcx.trait_of_assoc(provided) == Some(super::std_item(tcx, super::StdItem::Iterator))\n",
     tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_given_to_generic_code\\.rs$"],
   },
   {
@@ -106,5 +106,21 @@ export const mutations: Mutation[] = [
     find: "if !super::is_std_crate(tcx, adt.did()));\n",
     replace: "if false);\n",
     tests: ["test/crates-pairs-2.test.ts", "-t", "two crates: library_generic_code_given_an_iterator_writing_its_own$"],
+  },
+  {
+    name: "dispatched-override-std-bodies-unseen",
+    breaks: "`@rust-js/std`'s build dispatches only what an impl it sees writes, none, so std's compiled `Filter::next` runs std's `find` over its source's `next` though its consumer's source writes its own (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "    dispatchable(tcx, provided) && (crate::session::caches(tcx).std_bodies || written_not_by_std(tcx, provided))\n",
+    replace: "    dispatchable(tcx, provided) && written_not_by_std(tcx, provided)\n",
+    tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std"],
+  },
+  {
+    name: "dispatchable-unstable-too",
+    breaks: "a provided method no impl a stable toolchain compiles writes, `advance_by`, is dispatched too, so `@rust-js/std`'s compiled bodies ask `ownAdvanceBy` of what they hold, which nothing carries (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "        && (tcx.lookup_stability(provided)).is_some_and(|stability| stability.is_stable())\n",
+    replace: "",
+    tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std"],
   },
 ];

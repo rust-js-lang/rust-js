@@ -6,7 +6,6 @@
 // `rposition` (#184).
 
 import {
-  $findBack,
   $foldOf,
   $iter,
   $iterator,
@@ -24,6 +23,7 @@ import {
   chainDoubleEndedIterator_advanceBackBy,
   chainDoubleEndedIterator_nextBack,
   chainDoubleEndedIterator_nthBack,
+  chainDoubleEndedIterator_rfind,
   chainDoubleEndedIterator_tryRfold,
   filterDoubleEndedIterator_nextBack,
   filterDoubleEndedIterator_rfold,
@@ -209,32 +209,7 @@ function main() {
   console.log(
     `[${Array.from($rev($knowing(chained(), chainDoubleEndedIterator_nextBack, undefined, undefined, chainDoubleEndedIterator_nthBack, (iterator, init, f, broke, unwind, ends) => chainDoubleEndedIterator_tryRfold(iterator, init, f, { next: $next }, { next_back: $nextBack }, { next: $next }, { next_back: $nextBack }, $tryOf(broke), undefined, undefined, unwind, ends), chainDoubleEndedIterator_advanceBackBy)).take(3)).join(", ")}]`,
   );
-  const value$1 = $findBack(
-    $knowing(
-      chained(),
-      chainDoubleEndedIterator_nextBack,
-      undefined,
-      undefined,
-      chainDoubleEndedIterator_nthBack,
-      (iterator, init, f, broke, unwind, ends) =>
-        chainDoubleEndedIterator_tryRfold(
-          iterator,
-          init,
-          f,
-          { next: $next },
-          { next_back: $nextBack },
-          { next: $next },
-          { next_back: $nextBack },
-          $tryOf(broke),
-          undefined,
-          undefined,
-          unwind,
-          ends,
-        ),
-      chainDoubleEndedIterator_advanceBackBy,
-    ),
-    (x) => x % 3 === 0,
-  );
+  const value$1 = chainDoubleEndedIterator_rfind(chained(), (x) => x % 3 === 0);
   console.log(`${value$1 == null ? "None" : `Some(${value$1})`}`);
   console.log(`${filterDoubleEndedIterator_rfold(evens(), 0, (a, x) => (((a * 10) | 0) + x) | 0)}`);
   const value$2 = $rposition(

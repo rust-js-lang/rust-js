@@ -424,14 +424,6 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^drop_replace_panics.rs$"],
   },
   {
-    name: "cleanups-left-unguarded",
-    breaks: "a `catch` that throws on runs its drops unguarded, so a drop's panic there replaces the panic where Rust aborts (#847)",
-    file: "crates/rust-js-mir/src/tidy/unwinds.rs",
-    find: "        *handler = rust_js_lower::drops::cleanup(drops, Some(error), span);\n",
-    replace: "        *handler = drops;\n",
-    tests: ["test/corpus.test.ts", "-t", "^unwinding_drop_aborts_locals.rs$"],
-  },
-  {
     name: "tested-unwrap-drops-unguarded",
     breaks: "an `unwrap()`'s panic runs its drops unguarded, so a drop's panic there replaces it where Rust aborts (#847)",
     file: "crates/rust-js-mir/src/tidy/unwinds.rs",

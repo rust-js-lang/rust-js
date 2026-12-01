@@ -413,6 +413,7 @@ impl RustJs {
     fn session_flags(&mut self, tcx: TyCtxt<'_>) -> rust_js_lower::session::Flags {
         rust_js_lower::session::Flags {
             meaning: self.std_bodies || self.std_iterators,
+            std_bodies: self.std_bodies,
             every_outside_struct: self.js_made_all,
             without_recognizers: std::mem::take(&mut self.without_recognizers),
             without_mutated: std::mem::take(&mut self.without_mutated),

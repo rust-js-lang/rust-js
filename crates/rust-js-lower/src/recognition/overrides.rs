@@ -32,11 +32,14 @@ pub(crate) fn overridden_in_reach(tcx: TyCtxt<'_>, provided: DefId) -> bool {
 /// `Iterator` or of `DoubleEndedIterator`, is Rust's dispatch on the steps
 /// it holds, `$provided` (#2414, #2421, #2653): it's `dispatchable`, and an
 /// impl of the crate's or a library's writes its own of it. Where none does, every call of it runs std's
-/// default, or std's own impl's, whose body may forward it (#2653). The one
+/// default, or std's own impl's, whose body may forward it (#2653). In
+/// `@rust-js/std`'s build, whose consumers' impls it can't see, every
+/// `dispatchable` one: std's bodies that forward it to what they hold,
+/// `Fuse::find`'s `I::find`, run what that carries (#2653). The one
 /// answer of where a call dispatches and of what a crate's iterator carries
 /// (`own_provided`).
 pub(crate) fn dispatched_override(tcx: TyCtxt<'_>, provided: DefId) -> bool {
-    dispatchable(tcx, provided) && written_not_by_std(tcx, provided)
+    dispatchable(tcx, provided) && (crate::session::caches(tcx).std_bodies || written_not_by_std(tcx, provided))
 }
 
 /// Whether `provided` is a provided method of `Iterator` or of
@@ -45,9 +48,10 @@ pub(crate) fn dispatched_override(tcx: TyCtxt<'_>, provided: DefId) -> bool {
 /// holds: `find`, which `Fuse::find` calls, and `rfind`, which `Rev::find`
 /// and `Chain::rfind` call (#2653). None of the steps a JS iterator carries
 /// of its own already (`OwnStep`, `ownFold`; `size_hint`, its `hint`),
-/// which reach an impl's own however they're called. The one rule of what
-/// a call dispatches, what a crate's iterator carries (`own_provided`) and
-/// what an override walk looks for.
+/// which reach an impl's own however they're called. Nor one that isn't
+/// stable, `advance_by`, which no impl a stable toolchain compiles writes.
+/// The one rule of what a call dispatches, what a crate's iterator carries
+/// (`own_provided`) and what an override walk looks for.
 fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
     let traits = [super::StdItem::Iterator, super::StdItem::DoubleEndedIterator];
     let name = tcx.item_name(provided);
@@ -56,6 +60,7 @@ fn dispatchable(tcx: TyCtxt<'_>, provided: DefId) -> bool {
         && tcx.defaultness(provided).has_value()
         && super::OwnStep::of_method(name.as_str()).is_none()
         && name.as_str() != "size_hint"
+        && (tcx.lookup_stability(provided)).is_some_and(|stability| stability.is_stable())
 }
 
 /// Whose impls' own provided methods an override walk counts

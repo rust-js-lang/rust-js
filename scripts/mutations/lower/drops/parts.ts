@@ -392,4 +392,12 @@ export const mutations: Mutation[] = [
     tests: ["test/metamorphic.test.ts", "-t", "^range_steps_by_std_in_both_builds.rs, rewritten"],
     env: { METAMORPHIC: "all", METAMORPHIC_REWRITES: "outline" },
   },
+  {
+    name: "cleanups-left-unguarded",
+    breaks: "a `catch` that throws on runs its drops unguarded, so a drop's panic there replaces the panic where Rust aborts (#847); and a dispatched call's default in std's `Vec::extend`, whose drop no tidy guards (#2653)",
+    file: "crates/rust-js-lower/src/drops/parts.rs",
+    find: "        *handler = cleanup(drops, Some(error), span);\n",
+    replace: "        *handler = drops;\n",
+    tests: ["test/corpus.test.ts", "-t", "^unwinding_drop_aborts_locals.rs$"],
+  },
 ];

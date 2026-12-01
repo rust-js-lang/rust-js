@@ -602,6 +602,33 @@ pub fn cleanup(cleanup: Vec<Stmt>, error: Option<&js::Name>, js_span: js::Span) 
     vec![StmtKind::Expr(Expr::call_helper("$cleanup", args)).at(js_span)]
 }
 
+/// `stmts`, each `catch` that throws on what it caught, a cleanup, whose
+/// drops may throw: those drops `$cleanup(() => { .. })`'s, where a throw,
+/// a drop's panic while the panic unwinds, aborts, as Rust's does (#847,
+/// `cleanup`). Run last, once no pass reads a cleanup's drops: tidy's last
+/// pass of a body, and of the statements of a body no tidy sees, a
+/// dispatched call's default (`provided_on_steps`, #2653).
+pub fn guarded_cleanups(stmts: &mut [Stmt]) {
+    for stmt in stmts.iter_mut() {
+        // A scope's `finally` of what a program sees, aborted before as a
+        // stack overflow unwinds (#1193).
+        aborting_finally(stmt);
+        let span = stmt.span;
+        let StmtKind::TryCatch(_, Some(error), handler) = &mut stmt.kind else {
+            continue;
+        };
+        let rethrown = matches!(handler.last(),
+            Some(Stmt { kind: StmtKind::Throw(Expr { kind: js::ExprKind::Var(v), .. }), .. }) if v == error);
+        if !rethrown || handler.len() == 1 || is_cleanup(&handler[..handler.len() - 1]) {
+            continue;
+        }
+        let last = handler.pop().expect("rethrown");
+        let drops = std::mem::take(handler);
+        *handler = cleanup(drops, Some(error), span);
+        handler.push(last);
+    }
+}
+
 /// Of `stmt`, a scope's `try { body } finally { dropped }` whose drops run
 /// what a program sees (`unseen`), its body thrown on through `$unwindsOn`,
 /// `try { body } catch (error) { throw $unwindsOn(error); } finally {

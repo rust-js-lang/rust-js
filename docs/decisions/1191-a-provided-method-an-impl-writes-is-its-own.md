@@ -495,3 +495,72 @@ library's `rfind`, each failing first; mutations
 `own-provided-back-asked-of-the-front`, and `forwarded-walk-front-only`
 retargeted to `dispatchable`.
 
+
+## Amended: std's own bodies dispatch what they call on what they hold (2026-12-01, #2653, (a) and (b))
+
+`@rust-js/std` is compiled once, by a build that loads no impl but std's,
+so `dispatched_override` there said no call dispatches: every compiled
+body that calls a provided method on what it holds ran std's default.
+Their premise was that std's own impls give what the default does. They
+don't: `Filter::next` is its source's `find`, `SkipWhile::next` too,
+`FilterMap::next` its `find_map`, `Filter::next_back` its `rfind`,
+`Fuse::find` its source's `find`, `Rev::find` its `rfind`, `Chain::find`
+each side's. Generic code's `it.next()` of `Counter(0).filter(p)`, given
+std's compiled `Filter`, gave `Some(2)` where native runs the counter's
+own `find`, `Some(88)`; nothing refused it.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **(a) std's build dispatches every one it may.** In the build of std's
+  bodies (`--std-bodies`, the session's `std_bodies`), whose consumers'
+  impls it can't see, `dispatched_override` is `dispatchable` alone: each
+  such call is `$provided(.., "ownFind", [..], () => default)` of what it
+  holds. `dispatchable` now leaves out a provided method that isn't
+  stable, `advance_by`, `advance_back_by`: no impl a stable toolchain
+  compiles writes one, so asking for it is dead output (it moved fifteen
+  `advance_by` calls and nine `advance_back_by` ones before; none of a
+  crate's build moves, as none was dispatched there). std/iter.js moved
+  in fifteen calls of fourteen bodies: `find` in `Filter::next` and
+  `SkipWhile`'s `next`, `fold` and `try_fold` (its own `next` inlined),
+  and in `Rev::rfind`; `rfind` in `Filter::next_back` and `Rev::find`;
+  `find_map` in `FilterMap::next`; `for_each`, twice, in `Vec`'s
+  `SpecExtend::extend`; and `map` and `fuse` where `Cloned`'s `fold` and
+  `rfold`, `Filter::count` and `flatten`/`flat_map` make their adapters
+  of what they hold. Restricting it to the three adapters' forwarding
+  bodies, as #2653's design first said to where others moved, would have
+  left `Filter::next`'s wrong answer above in place: each moved call is
+  one Rust dispatches.
+- **What's asked, made of nothing where it carries none.** `$provided`
+  asked what the dictionary steps, `$given(it, IIterator)`, which makes a
+  JS iterator of a crate's value: once a step in `Filter::next` it made a
+  held filter's loop 65% slower (968 ms to 1,600 ms over three million
+  items, `--std-iterators`). It asks `$owned(it, IIterator)`, `$given`'s
+  where the dictionary carries the impl's own (`provided`) or `it` is a
+  JS iterator, which carries its own; else `undefined`, which `$provided`
+  reads as none, so it runs the default. Generic code's dispatch asks the
+  same, one form: `$provided($owned(it, IIterator), "ownRfind", ..)`.
+- **The default's cleanups guarded.** The default is an arrow no tidy
+  pass sees, so a `catch` in it that drops and rethrows, `Vec::extend`'s
+  inlined `for_each`, ran its drop unguarded, where a drop's panic as a
+  panic unwinds must abort (#847). `guarded_cleanups`, tidy's last pass,
+  moves to the drops' owner (`drops/parts.rs`) and guards the default's
+  statements too (`provided_call`).
+- **(b) The forwarding bodies are compiled.** `COMPILED_STD` gains
+  `Fuse`'s and `FuseImpl`'s `find` and `rfind`, and `Chain`'s `find` and
+  `rfind` (`Rev`'s were). A `rfind` of std's compiled `Chain` a crate
+  holds, `chained().rfind(p)`, is its compiled body,
+  `chainDoubleEndedIterator_rfind(..)`, where it was `$findBack($knowing(..), p)`
+  over its back's steps, as a call is where std compiles its impl's own;
+  tree shaking leaves the rest out of a bundle that doesn't call them.
+
+Still open on #2653: the concrete calls and the adapter values of
+`fuse()`, `rev()` and `chain()` reach these bodies, (c) and (e), which
+lift the stopgap's refusals and a library's iterator's wrong answer.
+
+Proof: corpus `next_of_an_adapter_given_to_generic_code_runs_its_sources_own_find`,
+failing first; `returned_impl_ends` and `generic_chain_of_into`, whose
+snapshots show the compiled `rfind` (`Some(2)`, `Some(0)`), against native in both builds;
+`test/std-package.test.ts` holds std/ to what the compiler writes;
+mutations `dispatched-override-std-bodies-unseen`,
+`dispatchable-unstable-too`, `owned-carries-nothing` and
+`owned-of-no-js-iterator`.

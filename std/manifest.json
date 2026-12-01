@@ -759,6 +759,49 @@
         ]
       },
       {
+        "key": "core::iter::adapters::chain::{impl#2}::rfind",
+        "rust_path": "rust_js_std::<core::iter::Chain<A, B> as core::iter::DoubleEndedIterator>::rfind",
+        "module": [
+          "iter"
+        ],
+        "export": "chainDoubleEndedIterator_rfind",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::double_ended::DoubleEndedIterator",
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::double_ended::DoubleEndedIterator",
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 3,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
         "key": "core::iter::adapters::chain::{impl#2}::rfold",
         "rust_path": "rust_js_std::<core::iter::Chain<A, B> as core::iter::DoubleEndedIterator>::rfold",
         "module": [
@@ -926,6 +969,47 @@
           },
           {
             "index": 2,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::iter::adapters::chain::{impl#1}::find",
+        "rust_path": "rust_js_std::<core::iter::Chain<A, B> as core::iter::Iterator>::find",
+        "module": [
+          "iter"
+        ],
+        "export": "chainIterator_find",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 3,
             "marks": [
               "drop"
             ]
@@ -5044,6 +5128,42 @@
         ]
       },
       {
+        "key": "core::iter::adapters::fuse::{impl#4}::rfind",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::DoubleEndedIterator>::rfind",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseDoubleEndedIterator_rfind",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "facts": [
+              "Fused"
+            ],
+            "stepped": [
+              "core::iter::traits::double_ended::DoubleEndedIterator",
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
         "key": "core::iter::adapters::fuse::{impl#4}::rfold",
         "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::DoubleEndedIterator>::rfold",
         "module": [
@@ -5231,6 +5351,41 @@
           },
           {
             "index": 1,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::iter::adapters::fuse::{impl#3}::find",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::Iterator>::find",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseIterator_find",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "facts": [
+              "Fused"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
             "marks": [
               "drop"
             ]
@@ -5485,6 +5640,70 @@
         ]
       },
       {
+        "key": "core::iter::adapters::fuse::{impl#10}::find",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::adapters::fuse::FuseImpl<I>>::find",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseFuseImplI_find",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::iter::adapters::fuse::{impl#11}::find",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::adapters::fuse::FuseImpl<I>>::find",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseFuseImplIFusedIterator_find",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
         "key": "core::iter::adapters::fuse::{impl#10}::next",
         "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::adapters::fuse::FuseImpl<I>>::next",
         "module": [
@@ -5688,6 +5907,72 @@
           },
           {
             "index": 1,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::iter::adapters::fuse::{impl#10}::rfind",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::adapters::fuse::FuseImpl<I>>::rfind",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseFuseImplI_rfind",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::double_ended::DoubleEndedIterator",
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::iter::adapters::fuse::{impl#11}::rfind",
+        "rust_path": "rust_js_std::<core::iter::Fuse<I> as core::iter::adapters::fuse::FuseImpl<I>>::rfind",
+        "module": [
+          "iter"
+        ],
+        "export": "fuseFuseImplIFusedIterator_rfind",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::double_ended::DoubleEndedIterator",
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          },
+          {
+            "index": 2,
             "marks": [
               "drop"
             ]
@@ -19153,6 +19438,12 @@
         "fuseFuseImplIFusedIterator_next",
         "fuseIterator_nth",
         "fuseIterator_last",
+        "fuseIterator_find",
+        "fuseFuseImplI_find",
+        "fuseFuseImplIFusedIterator_find",
+        "fuseDoubleEndedIterator_rfind",
+        "fuseFuseImplI_rfind",
+        "fuseFuseImplIFusedIterator_rfind",
         "fuseFuseImplI_nth",
         "fuseFuseImplIFusedIterator_nth",
         "fuseFuseImplI_nextBack",
@@ -19363,11 +19654,13 @@
         "chainIterator_advanceBy",
         "chainIterator_nth",
         "chainIterator_last",
+        "chainIterator_find",
         "chainDoubleEndedIterator_nextBack",
         "chainDoubleEndedIterator_nthBack",
         "chainDoubleEndedIterator_rfold",
         "chainDoubleEndedIterator_tryRfold",
         "chainDoubleEndedIterator_advanceBackBy",
+        "chainDoubleEndedIterator_rfind",
         "chainClone_clone",
         "chainABDebug_fmt",
         "zipIterator_next",
@@ -19707,8 +20000,8 @@
           "file": "ops.js"
         },
         {
-          "start": 1493,
-          "end": 1505,
+          "start": 1516,
+          "end": 1528,
           "file": "runtime.js"
         }
       ],
@@ -19924,7 +20217,7 @@
   "artifacts": [
     {
       "file": "iter.js",
-      "hash": "558bd2d5a93494da"
+      "hash": "17397a5b01c8eaef"
     },
     {
       "file": "iter.js.map",
