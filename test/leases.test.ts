@@ -959,13 +959,21 @@ else await until("end");
 `,
   );
   const env = { ...process.env, RUST_JS_LEASED: "", RUST_JS_LANE: "", RUST_JS_DEV_TIMES: log, RUST_JS_MACHINE: "m", RUST_JS_AGENT: "a" };
+  // Of `mode` "piped", its run as a caller that reads its output does,
+  // Python's `communicate()`: read through a pipe and the run reaped only
+  // once that ends, then printed.
   const start = (name: string, kind: string, { limit = 0, mode = "end", lane = false, leased = "" } = {}) =>
-    Bun.spawn(["bun", child, name, kind, store, marks, String(limit), mode], {
-      cwd: root,
-      stdout: "inherit",
-      stderr: "pipe",
-      env: { ...env, RUST_JS_LANE: lane ? "1" : "", RUST_JS_LEASED: leased },
-    });
+    Bun.spawn(
+      mode === "piped"
+        ? ["python3", "-I", "-c", "import subprocess, sys\nrun = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)\nsys.stdout.write(run.communicate()[0].decode())", "bun", child, name, kind, store, marks, String(limit), "end"]
+        : ["bun", child, name, kind, store, marks, String(limit), mode],
+      {
+        cwd: root,
+        stdout: mode === "piped" ? "pipe" : "inherit",
+        stderr: "pipe",
+        env: { ...env, RUST_JS_LANE: lane ? "1" : "", RUST_JS_LEASED: leased },
+      },
+    );
   const has = (file: string) => existsSync(join(marks, file));
   const until = async (file: string) => {
     for (let i = 0; i < 400 && !has(file); i++) await Bun.sleep(25);
@@ -1040,6 +1048,28 @@ test("a run past its limit once it has the turn is stopped, with what it started
   }
   expect(gone).toBe(true);
   expect(liveLeases(store)).toEqual([]);
+  expect(lockState(turnLock(store))).not.toBe("held");
+}, underLoad(60_000));
+
+// A caller that reads a run's output through a pipe, `communicate()`, reaps it
+// only once the pipe ends: its limit's watcher, which shares the run's
+// stderr, ends once the run has, a zombie too, so the caller goes on at
+// once, not at the limit, with no "past its limit" line (#2667).
+test("a run whose caller reads its output through a pipe and reaps it after the pipe ends ends with it, not at its limit", async () => {
+  const { store, marks, start, mark } = limitFixture("leases-limit-piped");
+  const run = start("run", "mutations", { limit: 60, mode: "piped" });
+  for (let i = 0; i < 400 && !existsSync(join(marks, "run.held")); i++) await Bun.sleep(25);
+  expect(existsSync(join(marks, "run.held"))).toBe(true);
+  mark("run.end");
+  const asked = Date.now();
+  const ended = await Promise.race([run.exited, Bun.sleep(15_000).then(() => "never")]);
+  try {
+    expect(ended).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(underLoad(3_000));
+    expect(await new Response(run.stdout).text()).not.toContain("past its limit");
+  } finally {
+    run.kill("SIGKILL");
+  }
   expect(lockState(turnLock(store))).not.toBe("held");
 }, underLoad(60_000));
 

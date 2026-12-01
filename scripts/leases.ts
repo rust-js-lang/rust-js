@@ -106,15 +106,20 @@ export function liveWaiters(store = leaseStore): Waiter[] {
   return waiters;
 }
 
-/** Whether `pid` is a live process. */
+/** Whether `pid` is a live process: not one that's ended, nor a zombie,
+ * ended and not yet reaped. A run's caller that reads its output through a
+ * pipe, Python's `communicate()`, reaps it only once that pipe ends, which
+ * its limit's watcher, sharing its stderr, held open as long as it took the
+ * zombie for a run: a 17 s build held its caller to its 900 s limit (#2667). */
 export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     // Another user's, which this one may not signal, lives.
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
+  return !state.stdout.toString().trim().startsWith("Z");
 }
 
 /** The live leases of `store`, each whose process is gone taken away. */

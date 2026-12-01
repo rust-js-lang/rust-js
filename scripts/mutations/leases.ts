@@ -1,7 +1,8 @@
 // Leases and locks (scripts/leases.ts): whether a lock is held, which
 // `acquire` waits on and the pruner leaves a mutation run's store alone
 // by (#2272), and who lets it go or removes it (#2613); and a check's job
-// paused on its check's turn for a push (#2585).
+// paused on its check's turn for a push (#2585); a zombie run ended
+// (#2667).
 import type { Mutation } from "../mutations";
 
 export const mutations: Mutation[] = [
@@ -284,5 +285,13 @@ export const mutations: Mutation[] = [
     find: "  return () => now() - began - (yielded - before);\n",
     replace: "  return () => now() - began;\n",
     tests: ["test/leases.test.ts", "-t", "deadline leaves out the time"],
+  },
+  {
+    name: "zombie-run-alive",
+    breaks: "a run ended but not yet reaped, a zombie, counts as alive, so its limit's watcher, holding the run's stderr open, keeps a caller that reads that pipe before it reaps waiting until the limit fires: a 17 s build held for 900 s (#2667)",
+    file: "scripts/leases.ts",
+    find: "  return !state.stdout.toString().trim().startsWith(\"Z\");\n",
+    replace: "  return state !== undefined;\n",
+    tests: ["test/leases.test.ts", "-t", "reads its output through a pipe"],
   },
 ];
