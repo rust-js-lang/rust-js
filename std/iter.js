@@ -2484,30 +2484,30 @@ export function fuseFuseImplI_find(
   try {
     return andThenOrClear(
       opt,
-      (iter) => {
-        let value;
-        try {
-          value = $provided(
-            $owned($referent(iter.value), IIterator, true),
-            "ownFind",
-            [predicate, dropP],
-            () =>
-              $findDropping(
+      (iter) =>
+        $provided(
+          $owned($referent(iter.value), IIterator, true),
+          "ownFind",
+          [predicate, dropP],
+          () => {
+            let value;
+            try {
+              value = $findDropping(
                 $lent($given(iter.value, IIterator, true)),
                 (item) => predicate(item),
                 dropIItem,
                 true,
-              ),
-          );
-        } catch (error) {
-          $cleanup(() => {
+              );
+            } catch (error) {
+              $cleanup(() => {
+                dropP?.(predicate);
+              }, error);
+              throw error;
+            }
             dropP?.(predicate);
-          }, error);
-          throw error;
-        }
-        dropP?.(predicate);
-        return value;
-      },
+            return value;
+          },
+        ),
       dropI,
       dropIItem,
       (value) => {
@@ -2537,24 +2537,24 @@ export function fuseFuseImplIFusedIterator_find(
     return result;
   }
   const iter = $someValue(fuse.iter);
-  let value;
-  try {
-    value = $provided($owned($referent(iter), IIterator, true), "ownFind", [predicate, dropP], () =>
-      $findDropping(
+  return $provided($owned($referent(iter), IIterator, true), "ownFind", [predicate, dropP], () => {
+    let value;
+    try {
+      value = $findDropping(
         $lent($given(iter, IIterator, true)),
         (item) => predicate(item),
         dropIItem,
         true,
-      ),
-    );
-  } catch (error) {
-    $cleanup(() => {
-      dropP?.(predicate);
-    }, error);
-    throw error;
-  }
-  dropP?.(predicate);
-  return value;
+      );
+    } catch (error) {
+      $cleanup(() => {
+        dropP?.(predicate);
+      }, error);
+      throw error;
+    }
+    dropP?.(predicate);
+    return value;
+  });
 }
 
 export function fuseDoubleEndedIterator_rfind(
@@ -2601,30 +2601,30 @@ export function fuseFuseImplI_rfind(
   try {
     return andThenOrClear(
       opt,
-      (iter) => {
-        let value;
-        try {
-          value = $provided(
-            $owned($referent(iter.value), IIterator, true),
-            "ownRfind",
-            [predicate, dropP],
-            () =>
-              $findBack(
+      (iter) =>
+        $provided(
+          $owned($referent(iter.value), IIterator, true),
+          "ownRfind",
+          [predicate, dropP],
+          () => {
+            let value;
+            try {
+              value = $findBack(
                 $given(iter.value, IIterator, true, IDoubleEndedIterator),
                 predicate,
                 $some,
                 dropIItem,
-              ),
-          );
-        } catch (error) {
-          $cleanup(() => {
+              );
+            } catch (error) {
+              $cleanup(() => {
+                dropP?.(predicate);
+              }, error);
+              throw error;
+            }
             dropP?.(predicate);
-          }, error);
-          throw error;
-        }
-        dropP?.(predicate);
-        return value;
-      },
+            return value;
+          },
+        ),
       dropI,
       dropIItem,
       (value) => {
@@ -2655,23 +2655,24 @@ export function fuseFuseImplIFusedIterator_rfind(
     return result;
   }
   const iter = $someValue(fuse.iter);
-  let value;
-  try {
-    value = $provided(
-      $owned($referent(iter), IIterator, true),
-      "ownRfind",
-      [predicate, dropP],
-      () =>
-        $findBack($given(iter, IIterator, true, IDoubleEndedIterator), predicate, $some, dropIItem),
-    );
-  } catch (error) {
-    $cleanup(() => {
-      dropP?.(predicate);
-    }, error);
-    throw error;
-  }
-  dropP?.(predicate);
-  return value;
+  return $provided($owned($referent(iter), IIterator, true), "ownRfind", [predicate, dropP], () => {
+    let value;
+    try {
+      value = $findBack(
+        $given(iter, IIterator, true, IDoubleEndedIterator),
+        predicate,
+        $some,
+        dropIItem,
+      );
+    } catch (error) {
+      $cleanup(() => {
+        dropP?.(predicate);
+      }, error);
+      throw error;
+    }
+    dropP?.(predicate);
+    return value;
+  });
 }
 
 export function fuseFuseImplI_nth(fuse, n, IIterator = { next: $next }, dropI, dropIItem) {
@@ -2862,28 +2863,29 @@ export function revIterator_find(
   dropP,
   dropIItem,
 ) {
-  let value;
-  try {
-    value = $provided(
-      $owned($referent(rev.iter), IIterator, true),
-      "ownRfind",
-      [predicate, dropP],
-      () =>
-        $findBack(
+  return $provided(
+    $owned($referent(rev.iter), IIterator, true),
+    "ownRfind",
+    [predicate, dropP],
+    () => {
+      let value;
+      try {
+        value = $findBack(
           $given(rev.iter, IIterator, true, IDoubleEndedIterator),
           predicate,
           $some,
           dropIItem,
-        ),
-    );
-  } catch (error) {
-    $cleanup(() => {
+        );
+      } catch (error) {
+        $cleanup(() => {
+          dropP?.(predicate);
+        }, error);
+        throw error;
+      }
       dropP?.(predicate);
-    }, error);
-    throw error;
-  }
-  dropP?.(predicate);
-  return value;
+      return value;
+    },
+  );
 }
 
 export function revIterator_fold(
@@ -3057,28 +3059,29 @@ export function revDoubleEndedIterator_rfind(
   dropP,
   dropIItem,
 ) {
-  let value;
-  try {
-    value = $provided(
-      $owned($referent(rev.iter), IIterator, true),
-      "ownFind",
-      [predicate, dropP],
-      () =>
-        $findDropping(
+  return $provided(
+    $owned($referent(rev.iter), IIterator, true),
+    "ownFind",
+    [predicate, dropP],
+    () => {
+      let value;
+      try {
+        value = $findDropping(
           $lent($given(rev.iter, IIterator, true)),
           (item) => predicate(item),
           dropIItem,
           true,
-        ),
-    );
-  } catch (error) {
-    $cleanup(() => {
+        );
+      } catch (error) {
+        $cleanup(() => {
+          dropP?.(predicate);
+        }, error);
+        throw error;
+      }
       dropP?.(predicate);
-    }, error);
-    throw error;
-  }
-  dropP?.(predicate);
-  return value;
+      return value;
+    },
+  );
 }
 
 export function revDoubleEndedIterator_advanceBackBy(
@@ -9869,28 +9872,29 @@ export function chainIterator_find(
       return result;
     }
     const iter = $someValue(chain.b);
-    let value;
-    try {
-      value = $provided(
-        $owned($referent(iter), BIterator, true),
-        "ownFind",
-        [predicate, dropP],
-        () =>
-          $findDropping(
+    return $provided(
+      $owned($referent(iter), BIterator, true),
+      "ownFind",
+      [predicate, dropP],
+      () => {
+        let value;
+        try {
+          value = $findDropping(
             $lent($given(iter, BIterator, true)),
             (item) => predicate(item),
             dropAItem,
             true,
-          ),
-      );
-    } catch (error) {
-      $cleanup(() => {
+          );
+        } catch (error) {
+          $cleanup(() => {
+            dropP?.(predicate);
+          }, error);
+          throw error;
+        }
         dropP?.(predicate);
-      }, error);
-      throw error;
-    }
-    dropP?.(predicate);
-    return value;
+        return value;
+      },
+    );
   }
   const result = tmp ?? f();
   if (tmp != null) {
@@ -10266,28 +10270,29 @@ export function chainDoubleEndedIterator_rfind(
       return result;
     }
     const iter = $someValue(chain.a);
-    let value;
-    try {
-      value = $provided(
-        $owned($referent(iter), AIterator, true),
-        "ownRfind",
-        [predicate, dropP],
-        () =>
-          $findBack(
+    return $provided(
+      $owned($referent(iter), AIterator, true),
+      "ownRfind",
+      [predicate, dropP],
+      () => {
+        let value;
+        try {
+          value = $findBack(
             $given(iter, AIterator, true, ADoubleEndedIterator),
             predicate,
             $some,
             dropAItem,
-          ),
-      );
-    } catch (error) {
-      $cleanup(() => {
+          );
+        } catch (error) {
+          $cleanup(() => {
+            dropP?.(predicate);
+          }, error);
+          throw error;
+        }
         dropP?.(predicate);
-      }, error);
-      throw error;
-    }
-    dropP?.(predicate);
-    return value;
+        return value;
+      },
+    );
   }
   const result = tmp ?? f();
   if (tmp != null) {

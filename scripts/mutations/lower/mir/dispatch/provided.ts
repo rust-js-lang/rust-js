@@ -6,8 +6,8 @@ export const mutations: Mutation[] = [
     name: "provided-never-dispatched",
     breaks: "generic code's call of `Iterator`'s provided method a crate's iterator writes, `position`, `max`, runs std's, never the impl's own the steps carry (#2421)",
     file: "crates/rust-js-mir/src/dispatch/provided.rs",
-    find: "            && (forwarded || self.provided_dispatches(def_id, self_ty))\n",
-    replace: "            && (forwarded || false && self.provided_dispatches(def_id, self_ty))\n",
+    find: ".is_some_and(|self_ty| forwarded || self.provided_dispatches(def_id, self_ty)))\n",
+    replace: ".is_some_and(|self_ty| forwarded || false && self.provided_dispatches(def_id, self_ty)))\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_overrides_std_lowers_itself.rs$"],
   },
   {
@@ -17,6 +17,14 @@ export const mutations: Mutation[] = [
     find: "        let called = self.provided_on_steps((def_id, generic_args), steps, given, (made, value), span)?;\n",
     replace: "        out.extend(made);\n        let called = self.provided_on_steps((def_id, generic_args), steps, given, (Vec::new(), value), span)?;\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_provided_methods_a_type_writes_are_its_own.rs$"],
+  },
+  {
+    name: "provided-default-drops-nothing",
+    breaks: "a dispatched call's default is std's call alone, without what std's lowering drops after it, so generic code's `find` of a range given a `move` closure that owns a `Loud` never drops it; the drop was the caller's, after both, and dropped it twice where the impl's own ran (#2669)",
+    file: "crates/rust-js-mir/src/dispatch/provided.rs",
+    find: "        let value = self.mir_call_values_undispatched(state, (def_id, generic_args), call, output, span, &mut made)?;\n",
+    replace: "        let value = self.mir_call_values_of(state, (def_id, generic_args), call, output, span, &mut made)?;\n",
+    tests: ["test/corpus.test.ts", "-t", "^provided_method_dispatched_drops_a_moved_closure_once\\.rs$"],
   },
   {
     name: "provided-lend-asked-as-it-is",

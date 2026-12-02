@@ -762,11 +762,31 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         })
     }
 
+    /// A call: generic code's call of a provided method an impl not std's
+    /// writes, Rust's dispatch (`provided_dispatched`), whose default alone
+    /// is what follows, else what follows (#2669).
+    fn mir_call_values_given(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        callee: (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>),
+        given: (Vec<Value<'tcx>>, &[Ty<'tcx>], &[bool]),
+        output: Ty<'tcx>,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<Value<'tcx>> {
+        match self.call_dispatches(callee, output, span)? {
+            true => self.provided_dispatched(state, callee, given, output, span, out),
+            false => self.mir_call_values_undispatched(state, callee, given, output, span, out),
+        }
+    }
+
     /// A call, `mir_call_values_of`'s; of std's, each function or value it's
     /// given by value with a destructor, dropped where std drops it (ADRs
     /// 0469, 0470, 0490): as it returns, or where it's left unused, by its
-    /// subject's variant, both held in variables first.
-    fn mir_call_values_given(
+    /// subject's variant, both held in variables first. Of a dispatched
+    /// call, its default's, as the impl's own drops what it's given itself
+    /// (#2669).
+    pub(super) fn mir_call_values_undispatched(
         &mut self,
         state: &mut State<'_, 'tcx>,
         (def_id, generic_args): (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>),
@@ -804,7 +824,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             }
         };
         if given.is_empty() {
-            return self.mir_call_values_dispatched(
+            return self.mir_call_values_of(
                 state,
                 (def_id, generic_args),
                 (values, arg_tys, nulled),
@@ -829,7 +849,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             }
         }
         let mut call = Vec::new();
-        let value = self.mir_call_values_dispatched(
+        let value = self.mir_call_values_of(
             state,
             (def_id, generic_args),
             (values, arg_tys, nulled),

@@ -628,3 +628,28 @@ crate corpus's either and itertools run as native; mutations
 `forms-carry-no-rev`, `rev-carries-no-own-find`, `reversed-provided-none`,
 `forwarded-dispatch-the-crates-alone`, `std-struct-carries-no-provided`,
 `rev-knowing-carries-nothing` and `closing-passes-no-own-provided`.
+
+## Amended: what the call is given is dropped by the one that runs (2026-12-02, #2669)
+
+The one dispatch above made its default of `mir_call_values_of`, but the
+drop of a function or value a std call takes by value (ADR 0470's
+`mir_call_values_given`) was made around the dispatched call, after
+`$provided` whichever ran. So generic code's `it.find(move |x| ..)` of a
+closure owning a `Loud`, where the impl's own `find` ran, dropped it twice:
+in the own, which drops what it's given as Rust's does, and in the caller.
+Std's compiled bodies did too, `Rev::find` over an own `rfind` and
+`Fuse::find`. Case R: the drop count is observable.
+
+Whether the call dispatches is now asked first (`call_dispatches`), and a
+dispatched call's default is `mir_call_values_undispatched`, the call with
+those drops, so they are the default's alone, where std drops them: after
+it returns and as it unwinds. The own drops what it's given itself. The
+decision is this ADR's own; only where its drops are made moved.
+
+Proof: corpus `provided_method_dispatched_drops_a_moved_closure_once`
+(own `find`, `position` that drops first, `any` that calls it, `fold`,
+`for_each`, `reduce`, `all` that panics; nested generic callers; a closure lent by `&mut`; std's
+`Rev::find` of a known type and in generic code; `by_ref()`; an own
+`count` and `last` of an iterator with a destructor; each beside a range's
+default), against native in both builds; `std/iter.js` made again;
+mutation `provided-default-drops-nothing`.

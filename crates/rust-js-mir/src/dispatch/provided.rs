@@ -1,32 +1,26 @@
 //! Rust's dispatch of generic code's call of an `Iterator`'s provided
 //! method an impl not std's writes, on the steps it holds (#2414, #2421):
-//! where the call is the impl's own, else what `mir_call_values_of` makes.
+//! where the call is the impl's own, else what `mir_call_values_undispatched`
+//! makes, what it drops after included (#2669).
 
 use super::*;
 use rust_js_lower::temporary_names::Role;
 
 impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
-    /// `mir_call_values_of`'s, or, of generic code's call of `Iterator`'s
-    /// provided method an impl not std's writes (`provided_dispatches`),
-    /// Rust's dispatch, `provided_dispatched`'s. The one place every call
-    /// MIR lowers asks.
-    pub(super) fn mir_call_values_dispatched(
-        &mut self,
-        state: &mut State<'_, 'tcx>,
+    /// Whether the call is generic code's of `Iterator`'s provided method an
+    /// impl not std's writes (`provided_dispatches`), or one that reaches
+    /// one through std's adapter (`dispatches_forwarded`): Rust's dispatch,
+    /// `provided_dispatched`'s. The one place every call MIR lowers asks.
+    pub(super) fn call_dispatches(
+        &self,
         (def_id, generic_args): (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>),
-        call: (Vec<Value<'tcx>>, &[Ty<'tcx>], &[bool]),
         output: Ty<'tcx>,
         span: Span,
-        out: &mut Vec<Stmt>,
-    ) -> R<Value<'tcx>> {
+    ) -> R<bool> {
         let forwarded = self.dispatches_forwarded((def_id, generic_args), output, span)?;
-        if self.tcx.trait_of_assoc(def_id).is_some()
-            && let Some(self_ty) = generic_args.types().next()
-            && (forwarded || self.provided_dispatches(def_id, self_ty))
-        {
-            return self.provided_dispatched(state, (def_id, generic_args), call, output, span, out);
-        }
-        self.mir_call_values_of(state, (def_id, generic_args), call, output, span, out)
+        Ok(self.tcx.trait_of_assoc(def_id).is_some()
+            && (generic_args.types().next())
+                .is_some_and(|self_ty| forwarded || self.provided_dispatches(def_id, self_ty)))
     }
 
     /// Generic code's call of `Iterator`'s provided method `def_id` that an
@@ -34,9 +28,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     /// "own<Name>", [..], () => { ..; return v; })`, the impl's own the steps
     /// carry where it writes one, else what std's lowering makes of the call,
     /// `mir_call_values_undispatched`'s, statements and all, what it drops
-    /// after too, made only then (#2414, #2421). What it's given is held
-    /// first where it doesn't read the same, as both read it.
-    fn provided_dispatched(
+    /// after too, made only then: the own drops what it's given itself, so
+    /// those drops are the default's alone, never the caller's after either
+    /// (#2414, #2421, #2669). What it's given is held first where it doesn't
+    /// read the same, as both read it.
+    pub(super) fn provided_dispatched(
         &mut self,
         state: &mut State<'_, 'tcx>,
         (def_id, generic_args): (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>),
@@ -78,7 +74,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             .collect::<R<Vec<_>>>()?;
         let mut made = Vec::new();
         let call = (held, arg_tys, nulled);
-        let value = self.mir_call_values_of(state, (def_id, generic_args), call, output, span, &mut made)?;
+        let value = self.mir_call_values_undispatched(state, (def_id, generic_args), call, output, span, &mut made)?;
         let value = self.value_expr(value, span)?;
         self.flush(state, &mut made)?;
         let called = self.provided_on_steps((def_id, generic_args), steps, given, (made, value), span)?;
