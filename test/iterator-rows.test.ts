@@ -196,11 +196,17 @@ test("a helper's hunk names no consumer by its variables or comments", () => {
 
 // The rows a change runs fit its time on whatever machine runs them: as
 // many as its parts run in it, at the machine's own rate (#857: the M1's 8
-// cores ran 12 cores' 16,000 and 5,000 in 4 parts in 43 to 55 min).
+// cores ran 12 cores' 16,000 and 5,000 in 4 parts in 43 to 55 min), and
+// never fewer than 1,000. Held at given rates, not the machine's: a check
+// run beside a loaded machine's records its conformance rows at 1.7 a part
+// a second, where 4 parts and 12 both run the 1,000 (2026-12-03).
 test("a change's rows are as many as its parts run in its time", () => {
   for (const table of ["matrix", "conformance"] as const) {
-    expect(budgetOf(table, 12)).toBeGreaterThan(budgetOf(table, 4));
-    expect(budgetOf(table, 4)).toBe(Math.max(1_000, Math.floor(rowsPerPart(table) * 4 * (table === "matrix" ? 150 : 40))));
+    const secondsOf = table === "matrix" ? 150 : 40;
+    expect(budgetOf(table, 12, 10)).toBe(12 * 10 * secondsOf);
+    expect(budgetOf(table, 12, 10)).toBeGreaterThan(budgetOf(table, 4, 10));
+    expect(budgetOf(table, 12, 0.5)).toBe(1_000);
+    expect(budgetOf(table, 4)).toBe(budgetOf(table, 4, rowsPerPart(table)));
   }
 });
 

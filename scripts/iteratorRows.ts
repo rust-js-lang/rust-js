@@ -120,11 +120,12 @@ export function noteRate(rate: Rate) {
 }
 
 /** The rows each table runs in `parts`, all a change's picks together: as
- * many as its parts run in its seconds, at this machine's own rate. A
- * machine of fewer or slower cores runs fewer, in the same time (#857: the
- * M1's 8 cores ran 16,000 and 5,000 in 4 parts in 43 to 55 min). */
-export function budgetOf(table: Picking, parts: number): number {
-  return Math.max(1_000, Math.floor(rowsPerPart(table) * parts * seconds[table]));
+ * many as its parts run in its seconds, at `rate`, a part's rows a second,
+ * this machine's own (`rowsPerPart`). A machine of fewer or slower cores
+ * runs fewer, in the same time (#857: the M1's 8 cores ran 16,000 and 5,000
+ * in 4 parts in 43 to 55 min), and never fewer than 1,000. */
+export function budgetOf(table: Picking, parts: number, rate = rowsPerPart(table)): number {
+  return Math.max(1_000, Math.floor(rate * parts * seconds[table]));
 }
 
 /** What names nothing of its own: the helpers' module, generated of

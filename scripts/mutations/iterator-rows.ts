@@ -76,4 +76,20 @@ export const mutations: Mutation[] = [
     replace: "      true,\n",
     tests: ["test/iterator-rows.test.ts", "-t", "code a change says again in its file was moved"],
   },
+  {
+    name: "rows-budget-of-one-part",
+    breaks: "a change's iterator rows are as many as one part runs in its time, however many parts run them (#857)",
+    file: "scripts/iteratorRows.ts",
+    find: "  return Math.max(1_000, Math.floor(rate * parts * seconds[table]));\n",
+    replace: "  return Math.max(1_000, Math.floor(rate * seconds[table]));\n",
+    tests: ["test/iterator-rows.test.ts", "-t", "a change's rows are as many as its parts run in its time"],
+  },
+  {
+    name: "rows-budget-unfloored",
+    breaks: "a slow machine's change runs fewer than 1,000 of a table's rows, as few as none",
+    file: "scripts/iteratorRows.ts",
+    find: "  return Math.max(1_000, Math.floor(rate * parts * seconds[table]));\n",
+    replace: "  return Math.floor(rate * parts * seconds[table]);\n",
+    tests: ["test/iterator-rows.test.ts", "-t", "a change's rows are as many as its parts run in its time"],
+  },
 ];
