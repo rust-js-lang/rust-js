@@ -3,6 +3,15 @@ import type { Mutation } from "../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "type-id-shaped-as-std-lays-it-out",
+    breaks:
+      "a `TypeId`, its type's key, a string, has std's fields in JS, so where a generic array is lent mutably its copy is `{ ...id, data: id.data.slice() }`, which throws, and a `&mut` to one is `$assign`ed as an object (#2676)",
+    file: "crates/rust-js-lower/src/representation.rs",
+    find: "            || self.recognition().is_type_id(ty)\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^type_id_copied_where_a_generic_array_is_lent_mutably.rs$"],
+  },
+  {
     name: "untagged-written-in-place",
     breaks:
       "`*cell = Matrix::Cell(v)` through a `&mut` to an untagged enum is `$assign(cell, v)`, which changes no number: the matrix keeps its old cell (#347)",
@@ -283,8 +292,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a `PathBuf` is taken for an object of its fields, so `buf.push(..)` can't change its place",
     file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_path_like(ty)\n            || Num::of(ty).is_some()\n",
-    replace: "            || Num::of(ty).is_some()\n",
+    find: "            || self.recognition().is_path_like(ty)\n            || self.recognition().is_type_id(ty)\n",
+    replace: "            || self.recognition().is_type_id(ty)\n",
     tests: ["test/corpus.test.ts", "-t", "^path_methods.rs$"],
   },
   {
@@ -330,8 +339,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a `&mut Duration` is an object whose fields are written, so what's assigned through it is lost",
     file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_path_like(ty)\n            || Num::of(ty).is_some()\n",
-    replace: "            || self.recognition().is_path_like(ty)\n",
+    find: "            || self.recognition().is_type_id(ty)\n            || Num::of(ty).is_some()\n",
+    replace: "            || self.recognition().is_type_id(ty)\n",
     tests: ["test/corpus.test.ts", "-t", "^duration_by_mut.rs$"],
   },
   {
@@ -339,8 +348,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a `Duration` is taken for an object, so `None` of one is tested `!o`, which `ZERO` passes",
     file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_path_like(ty)\n            || Num::of(ty).is_some()\n",
-    replace: "            || self.recognition().is_path_like(ty)\n",
+    find: "            || self.recognition().is_type_id(ty)\n            || Num::of(ty).is_some()\n",
+    replace: "            || self.recognition().is_type_id(ty)\n",
     snapshots: true,
     tests: ["test/corpus.test.ts", "-t", "^(clock|duration_by_mut)\\.rs$"],
   },

@@ -344,7 +344,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         if let Some(held) = self.always_holds(ty) {
             return self.shape(held);
         }
-        // A path is its text, a string (ADR 0173), whatever its fields; and a
+        // A path is its text, a string (ADR 0173), whatever its fields, and a
+        // `TypeId` its type's key, a string too (ADR 0331, #2676); and a
         // struct of std's that's a number, a `Duration`'s nanoseconds (ADRs
         // 0177, 0188, 0447), or a qualified getrandom's error, its code
         // (#2326), has none in JS.
@@ -352,6 +353,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             || self.is_js_object(ty)
             || self.recognition().is_symbol_for(ty)
             || self.recognition().is_path_like(ty)
+            || self.recognition().is_type_id(ty)
             || Num::of(ty).is_some()
             || self.recognition().getrandom_error(ty).is_some()
         {

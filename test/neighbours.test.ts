@@ -208,6 +208,7 @@ const regressions: { seed: number; group: number; issue: string; cases: string[]
   { seed: 12459000, group: 74, issue: "1060", cases: ["rc_dropped_where_callers_unseen.rs", "untagged_ref_cells.rs"] },
   { seed: 12460800, group: 99, issue: "1343", cases: ["dyn_fn_addresses_of_rcs.rs", "rc_fn_made_of_a_counted_rc.rs"] },
   { seed: 12461400, group: 58, issue: "1576", cases: ["default_where_clause_item_drops.rs", "extend_asks_hint_as_it_fills.rs"] },
+  { seed: 12471600, group: 64, issue: "2676", cases: ["deref_projection_generic.rs", "type_ids_of_items_printed_alike.rs"] },
 ];
 
 for (const { seed, group, issue, cases } of regressions) {

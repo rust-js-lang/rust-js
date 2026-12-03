@@ -553,7 +553,7 @@ impl<'a, 'tcx> Recognition<'a, 'tcx> {
 
     /// `TypeId`, which rust-js holds as its type's key, a string (ADR 0331).
     pub(crate) fn is_type_id(&self, ty: Ty<'tcx>) -> bool {
-        self.is_lang_adt(ty, LangItem::TypeId)
+        is_type_id_type(self.tcx, ty)
     }
 
     /// `mem::Discriminant<T>`, what `mem::discriminant` gives: its variant's
@@ -660,6 +660,12 @@ pub(crate) fn is_va_list(tcx: TyCtxt<'_>, ty: Ty<'_>) -> bool {
 // helper: `std_types/location.rs`'s `location_op`, delegated; one form per answer is #2172's
 pub(crate) fn location_of(tcx: TyCtxt<'_>, id: DefId) -> Option<crate::std_types::location::LocationOp> {
     crate::std_types::location::location_op(tcx, id)
+}
+
+/// `TypeId`, its type's key, a string (ADR 0331), whatever std's fields:
+/// what `Recognition::is_type_id` answers, for what has no `Recognition`.
+pub(crate) fn is_type_id_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> bool {
+    matches!(ty.kind(), ty::Adt(adt, _) if tcx.is_lang_item(adt.did(), LangItem::TypeId))
 }
 
 /// `mem::Discriminant<T>`, its variant's discriminant, a number (ADR 0393).

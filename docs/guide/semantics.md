@@ -517,6 +517,7 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
 | `thread_local!` | a variable of its module, `let taskCount`, exported `export let`, which only its module sets, or a `{ value }` cell (below) ([0270](../decisions/0270-module-variables.md)) |
 | `static mut` | a variable of its module by the same rule, `let COUNT`, exported `export let`, which only its module writes; its `{ value }` where it gives a pointer to it on ([0096](../decisions/0096-statics.md)) |
 | `Vec`, slice, array | array |
+| `TypeId` | its type's key, a string, `"u8"`, whatever std's fields: a copy of one is the string, and a `&mut` to one a `{ value }` cell, as a `String`'s is ([0331](../decisions/0331-dyn-any.md), amended) |
 
 - **A move never copies:** Rust won't let the old name be used again.
 - **A `Copy` value is copied only if its type is changed in place

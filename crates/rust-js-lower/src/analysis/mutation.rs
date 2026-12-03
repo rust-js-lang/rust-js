@@ -446,14 +446,16 @@ fn custom_mir_writes<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, mutated: &mut I
 }
 
 /// Whether a value of `ty` may be a JS object a write changes in place:
-/// not an `Rc`'s, a `Box`'s, a `String`'s or an `Option`'s, and not a unit
-/// struct's one value, `undefined` or its name's (`one_valued`, #2251).
+/// not an `Rc`'s, a `Box`'s, a `String`'s or an `Option`'s, not a unit
+/// struct's one value, `undefined` or its name's (`one_valued`, #2251), and
+/// not a `TypeId`'s key, a string (ADR 0331, #2676).
 fn object_like<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> bool {
     match ty.kind() {
         ty::Adt(..)
             if crate::recognition::rc_pointee(tcx, ty).is_some()
                 || crate::recognition::weak_pointee(tcx, ty).is_some()
-                || crate::representation::one_valued(tcx, ty) =>
+                || crate::representation::one_valued(tcx, ty)
+                || crate::recognition::is_type_id_type(tcx, ty) =>
         {
             false
         }

@@ -1297,7 +1297,7 @@ pub fn shareable<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> bool {
             }
             ty::Adt(adt, _) if tcx.is_lang_item(adt.did(), LangItem::String) => true,
             // A `TypeId`, its type's key, a string (ADR 0331).
-            ty::Adt(adt, _) if tcx.is_lang_item(adt.did(), LangItem::TypeId) => true,
+            _ if super::recognition::is_type_id_type(tcx, ty) => true,
             // A raw pointer, a `NonNull` too, is a handle on its place, or an
             // address, which nothing changes in place (ADR 0562).
             _ if super::pointers::raw_pointee(tcx, ty).is_some() => true,

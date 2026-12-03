@@ -16,8 +16,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a unit struct, `undefined` or its name's string in JS, is object-like, so generic code given a `&mut` of one puts it in the mutation set and its clone, `keep(&mut m)`'s dictionary and itertools' `take_while_ref`'s, is refused (#2251)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty) =>\n",
-    replace: "                || crate::recognition::weak_pointee(tcx, ty).is_some() =>\n",
+    find: "                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
+    replace: "                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
     tests: ["test/corpus.test.ts", "-t", "^unit_struct_written_by_generic_code_clones_itself.rs$"],
   },
 
@@ -201,8 +201,8 @@ export const mutations: Mutation[] = [
     breaks:
       "an `Rc` written through a `&mut` is taken for one changed in place, so its clone, React's `pending.next.borrow().clone()`, is refused",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "            if crate::recognition::rc_pointee(tcx, ty).is_some()\n                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty) =>\n",
-    replace: "            if crate::representation::one_valued(tcx, ty) =>\n",
+    find: "            if crate::recognition::rc_pointee(tcx, ty).is_some()\n                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
+    replace: "            if crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
     tests: ["test/corpus.test.ts", "-t", "^rc_assigned_through_mut.rs$"],
   },
   {
@@ -382,6 +382,16 @@ export const mutations: Mutation[] = [
     find: "        rustc_middle::ty::elaborate::supertrait_def_ids(tcx, tr).any(|tr| compares.contains(&Some(tr)))\n",
     replace: "        compares.contains(&Some(tr))\n",
     tests: ["test/corpus.test.ts", "-t", "^compared_by_operator.rs$"],
+    snapshots: true,
+  },
+  {
+    name: "type-id-written-as-an-object",
+    breaks:
+      "`*slot = id` through a `&mut TypeId` takes a `TypeId`, a string, for an object changed in place, so each copy of what holds one copies it again, `{ ...tagged, id: tagged.id }`, `all.map((item) => item)` (#2676)",
+    file: "crates/rust-js-lower/src/analysis/mutation.rs",
+    find: "                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
+    replace: "                || crate::representation::one_valued(tcx, ty) =>\n",
+    tests: ["test/corpus.test.ts", "-t", "^type_id_copied_where_a_generic_array_is_lent_mutably.rs$"],
     snapshots: true,
   },
 ];

@@ -272,3 +272,47 @@ and `type-id-item-key-by-where` put back an id of the crate alone, of
 the names without their kinds, and of where the source is.
 `type-id-key-crate-once` and `type-id-key-crate-truncated` are
 retargeted.
+
+## Amendment: a `TypeId` has no fields in JS, whatever std's are (2026-12-03, #2676)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so
+Rust's behavior is kept.
+
+The representation owner's `shape` (representation.rs) answered a
+`TypeId` as std lays it out, an object of a `data` array, though its JS
+value is its type's key, a string. So in a crate where an array of a type
+parameter is lent mutably, `DerefMut` of a `[T; N]` say, any array may be
+changed in place, and a copy of a `TypeId` copied its `data` too, `{
+...id, data: id.data.slice() }`, which threw reading `slice` of a string;
+and a `&mut TypeId` was an object, `*slot = id` written `$assign(slot, {
+...id })`, a copy a string's characters, compared `false` where Rust
+gives `true`, in any crate. The neighbour shuffle found the first
+(`type_ids_of_items_printed_alike` beside `deref_projection_generic`).
+
+**A `TypeId` is `Shape::Other`, as a path is (ADR 0173)**: it has no
+fields to copy and isn't an object a `&mut` is, but a value a `&mut` holds
+in a cell of its own, as a `String`'s is. Its copy is the string, and a
+copy of what holds one leaves it out. The analysis's `object_like`
+(analysis/mutation.rs), which decides what a write through a `&mut`
+changes in place, asks the same fact, so `*slot = id` puts no `TypeId`
+among the types changed in place, and what holds one is copied as
+`{ ...tagged }`, not `{ ...tagged, id: tagged.id }`. The fact has one
+owner, `recognition::is_type_id_type`, which `Recognition::is_type_id`,
+`shape`, `object_like` and `copies::shareable` ask, where `shareable`
+named the lang item itself.
+
+Considered: a `shape` of `Other` for every struct of std's. Rejected, as
+std's ranges, `Utf8Error` and the structs compiled std builds (ADR 1206)
+are objects of their fields; the probe of std's other `Copy` structs with
+named fields, `Duration`, `Location`, `RangeTo` and `Utf8Error`, beside a
+generic array lent mutably and written through a `&mut`, agrees with
+native.
+
+`test/corpus/type_id_copied_where_a_generic_array_is_lent_mutably.rs`
+compares a `TypeId` copied, one of a tuple a function gives back, one in
+a struct and an array copied, and one written through a `&mut`, against
+native Rust. Mutations `type-id-shaped-as-std-lays-it-out` and
+`type-id-written-as-an-object`; `type-id-static-unshared`,
+`unit-struct-object-like`, `rc-written-through-mut-changed-in-place`,
+`path-shape-object`, `number-shape-fields` and `never-falsy-duration`
+follow the lines beside theirs.

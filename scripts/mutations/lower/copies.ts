@@ -287,7 +287,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a `static` of a `TypeId`, its type's key, a string, isn't shareable, and is refused",
     file: "crates/rust-js-lower/src/copies.rs",
-    find: "            ty::Adt(adt, _) if tcx.is_lang_item(adt.did(), LangItem::TypeId) => true,\n",
+    find: "            _ if super::recognition::is_type_id_type(tcx, ty) => true,\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^type_id_statics.rs$"],
   },
