@@ -58,6 +58,32 @@ export function countingProxies(): {
     return reads[Math.min(n, reads.length - 1)];
   }
 
+  // The objects whose getters are installed, each once.
+  const installed = new WeakSet<object>();
+
+  /** Each `{ "$reads": [..] }` property in `value`, however deep, a getter
+   * of its object, as JS writes one, so what reads it by its descriptor, a
+   * boundary check, sees an accessor, not the answers (#2403). All of them
+   * before any proxy hands out what holds one: a check reads through a
+   * proxy's target, so it meets a nested object as it was given, never
+   * counted (#2675). Each read through a proxy runs it; installing reads
+   * none, as it reads each property by its descriptor. An array's items are
+   * JS's own, no getter's, but what they hold may be. */
+  function getters(value: unknown): void {
+    if (typeof value !== "object" || value === null || installed.has(value)) return;
+    installed.add(value);
+    for (const k of Object.keys(value)) {
+      const property = Object.getOwnPropertyDescriptor(value, k);
+      if (property === undefined || !("value" in property)) continue;
+      const spec: unknown = property.value;
+      const reads = typeof spec === "object" && spec !== null && Array.isArray((spec as { $reads?: unknown }).$reads);
+      // A getter's answers are installed as each is read and counted.
+      if (reads && !Array.isArray(value)) {
+        Object.defineProperty(value, k, { get: () => answered(spec), enumerable: true, configurable: true });
+      } else getters(spec);
+    }
+  }
+
   /** What `value`, read at `path`, is to the program: an object or a
    * function a counting proxy of it, the same one each time it's read. A
    * `{ "$fn": v }` is a function that gives `v`. */
@@ -74,16 +100,8 @@ export function countingProxies(): {
       paths.set(items, path);
       return items;
     }
+    getters(value);
     const keys = Object.keys(value);
-    // Each `{ "$reads": [..] }` property a getter of its object, as JS writes
-    // one, so what reads it by its descriptor, a boundary check, sees an
-    // accessor, not the answers (#2403); each read through the proxy runs it.
-    for (const k of keys) {
-      const spec = (value as Record<string, unknown>)[k];
-      if (typeof spec === "object" && spec !== null && Array.isArray((spec as { $reads?: unknown }).$reads)) {
-        Object.defineProperty(value, k, { get: () => answered(spec), enumerable: true, configurable: true });
-      }
-    }
     const target =
       keys.length === 1 && keys[0] === "$fn"
         ? Object.assign(

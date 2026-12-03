@@ -660,3 +660,19 @@ results, which ADR 0262 forbids. A `Proxy` is checked by what its target holds, 
 and Vue's reactive objects wrap, and a `get` trap that answers otherwise isn't seen. The getter-reads
 harness's changing answers are real accessors now, as JS writes a getter. Held by
 `test/getter-reads/js_given_options.rs` and `getter_enum_tag.rs`; the guide's semantics, 66.
+
+## Amendment: the harness's getters are accessors at every depth (#2675, 2026-12-03)
+
+The counting proxies (`test/counting-proxies.ts`) made each `{ "$reads": [..] }` field a real accessor
+only on the object a proxy was being made of, so lazily, as a proxy handed out a nested object. A check
+reads through a proxy's target, as the amendment above says, so it met a nested object as it was given,
+never counted: the export net's oracle C gave `copied(&Pair { left: Inner { n }, tag })` a volatile `n`,
+and `$checkField(left, "n", $checkU32)` saw the spec, a plain object, and threw "expected a u32, got an
+object" where a real JS getter at `left.n` is an accessor the check leaves to the body. The harness was
+wrong, not the output (ADR 0262: no result changes). Now `getters` installs every accessor in the given
+value, however deep, before its first proxy is handed out, each object once and each property read by its
+descriptor, so installing reads nothing and the read log is unchanged. A getter's answers are installed as
+each is read and counted, and an array's items stay JS's own, as before. The check is unchanged. Held by
+test/oracle-c.test.ts's "a getter's field is an accessor by its descriptor at any depth" and the export
+net's `library_copy_left_out_of_a_part_its_consumer_changes`; mutations `getters-installed-one-level-deep`
+and `getters-never-installed`.

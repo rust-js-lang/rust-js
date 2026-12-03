@@ -68,6 +68,24 @@ test("a counting proxy logs each read, test and write by its path, and gives wha
   expect(log).toEqual(["get arg0.x", "get arg0.inner", "get arg0.inner.y", "has arg0.x", "set arg0.z = 3"]);
 });
 
+// A `{ "$reads": [..] }` field is a getter however deep it's given, before
+// any proxy hands out what holds it: a boundary check reads by descriptor,
+// through the proxy's target, so it met a nested spec as a plain object, and
+// `copied(p.left.n)` threw "expected a u32, got an object" (#2675). Installing
+// the getters reads none of them.
+test("a getter's field is an accessor by its descriptor at any depth, before it's read", () => {
+  const { log, counted } = countingProxies();
+  const given = { left: { n: { $reads: [1, 2] }, deeper: [{ m: { $reads: [3, 4] } }] }, tag: 9 };
+  const pair = counted(given, "p") as { left: { n: number; deeper: { m: number }[] } };
+  const descriptor = (object: object, key: string) => Object.getOwnPropertyDescriptor(object, key)!;
+  const left = descriptor(pair, "left").value as object;
+  expect("get" in descriptor(left, "n")).toBe(true);
+  const item = (descriptor(left, "deeper").value as object[])[0]!;
+  expect("get" in descriptor(item, "m")).toBe(true);
+  expect(log).toEqual([]);
+  expect([pair.left.n, pair.left.n, pair.left.deeper[0]!.m]).toEqual([1, 2, 3]);
+});
+
 // A dropped `dyn` field of a struct whose reads are a getter's, as the
 // reference build reads every struct (\`--js-reads\`) and the readable one a
 // struct JS may make: its pair read once, as Rust's drop reads it, where it
