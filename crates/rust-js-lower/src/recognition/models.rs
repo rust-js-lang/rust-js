@@ -572,6 +572,7 @@ pub const MODELS: &[Entry] = &[
     entry("stepBy", Model(Pitted, &[Path("core::iter::StepBy")]), ""),
     entry("stepByEnds", Model(Pitted, &[Path("core::iter::StepBy")]), ""),
     entry("stepsOf", Model(Unproven(Why::JsOwn), &[]), "ADR 0570, amended (#2039): a type parameter's value std's compiled body is given, as it is, never armed to close at its end"),
+    entry("storedAt", Glue, ""),
     entry("strDrain", Model(Unproven(Why::Collections), &[]), ""),
     entry("strExtendWithin", Model(Unproven(Why::Collections), &[]), ""),
     entry("strPop", Model(Unproven(Why::Collections), &[]), ""),

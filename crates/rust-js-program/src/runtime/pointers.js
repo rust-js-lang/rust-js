@@ -357,9 +357,19 @@ function $itemOf(object) {
 // value past its borrow flag (#1114).
 function $stored(handle, stride, within) {
   const value = $slot(handle.of, handle.at);
-  if (value !== null && typeof value === "object") {
-    $items.set(value, { of: handle.of, at: handle.at, offset: handle.offset, stride, within });
-  }
+  if (value !== null && typeof value === "object") $storedAt(value, handle.of, handle.at, handle.offset, stride, within);
+}
+
+// `object` recorded as stored at `of[at]`. A record with no stride, generic
+// code's, which doesn't know its items' size, of the array a record of it
+// names already, keeps that record's stride: an array's items are of one
+// size, as a handle generic code made keeps the offset a caller gave it
+// (#2543). It took the caller's place, and a pointer into the item the
+// caller made was in the item's own allocation (#2677).
+function $storedAt(object, of, at, offset, stride, within) {
+  const known = $items.get(object);
+  const kept = stride === undefined && known?.of === of ? known.stride : stride;
+  $items.set(object, { of, at, offset, stride: kept, within });
 }
 
 // Where a `{ value }` cell, a `RefCell`'s, a `Cell`'s, a lock's, holds what
@@ -501,7 +511,7 @@ function $rooted(handle) {
 function $storedItems(items, stride, within) {
   for (let i = 0; i < items.length; i++) {
     const value = items[i];
-    if (value !== null && typeof value === "object") $items.set(value, { of: items, at: i, offset: undefined, stride, within });
+    if (value !== null && typeof value === "object") $storedAt(value, items, i, undefined, stride, within);
   }
 }
 
