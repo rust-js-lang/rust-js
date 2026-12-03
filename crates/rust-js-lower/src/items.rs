@@ -557,6 +557,27 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         self.krate.fns.contains_key(&def_id) || self.krate.foreign.compiled(def_id)
     }
 
+    /// Whether a call that resolves to `instance` runs a function rust-js
+    /// compiled (`is_rust_fn`) for the value it's called of: of std's body
+    /// compiled into `@rust-js/std`, only where the type it's of is std's
+    /// struct where it's held (`compiled_instance`), never a `Copied<I>` of
+    /// generic code's, the recognizers' value, whose `clone` would read
+    /// std's `it` (#1401, #2673). The one answer of a resolved call; a
+    /// definition's is `is_rust_fn`'s, whatever calls it.
+    pub fn runs_rust_instance(&self, instance: ty::Instance<'tcx>) -> bool {
+        self.runs_rust_call(instance.def_id(), instance.args)
+    }
+
+    /// `runs_rust_instance` of a call of `def_id` with `args` as it's
+    /// written, a free function's, `repeat_n(x, 3)`, which is its own
+    /// instance: std's compiled maker only where what it makes is std's
+    /// struct (`compiled_instance`, #2673).
+    pub fn runs_rust_call(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>) -> bool {
+        self.is_rust_fn(def_id)
+            && (!super::recognition::compiled_std_body(self.tcx, def_id)
+                || super::recognition::compiled_instance(self.tcx, def_id, args))
+    }
+
     /// Does this body read `def_id`, an item rust-js compiled that's made
     /// where its module loads, a `const` or a numbered enum's variant (ADRs
     /// 0031, 0722), by its name? Each body does but one run where its own
@@ -587,7 +608,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     .resolve_instance(def_id, args)
                     .ok()
                     .flatten()
-                    .is_some_and(|i| self.is_rust_fn(i.def_id()))
+                    .is_some_and(|i| self.runs_rust_instance(i))
         })
     }
 
@@ -733,7 +754,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Ok(self
             .resolve_self_instance(id, generic_args)?
             .filter(|instance| {
-                (self.is_rust_fn(instance.def_id()) || self.krate.foreign.in_library(instance.def_id()))
+                (self.runs_rust_instance(*instance) || self.krate.foreign.in_library(instance.def_id()))
                     && self.tcx.trait_of_assoc(instance.def_id()).is_none()
             })
             .map(|instance| (instance.def_id(), instance.args)))
@@ -765,12 +786,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // which resolves to nothing, or on a type, which resolves to the
         // method itself; never one an impl writes itself (ADRs 0185, 0561).
         // A std body compiled of the type it's called for, an adapter's of
-        // one held as std's struct (`compiled_instance`, #1401).
-        let of_its_type = |i: ty::Instance<'tcx>| {
-            !super::recognition::compiled_std_body(self.tcx, i.def_id())
-                || super::recognition::compiled_instance(self.tcx, i.def_id(), i.args)
-        };
-        Ok(resolved.is_some_and(|i| self.is_rust_fn(i.def_id()) && of_its_type(i))
+        // one held as std's struct (`runs_rust_instance`, #1401).
+        Ok(resolved.is_some_and(|i| self.runs_rust_instance(i))
             || (super::recognition::compiled_instance(self.tcx, def_id, generic_args)
                 && resolved.is_none_or(|i| i.def_id() == def_id)))
     }

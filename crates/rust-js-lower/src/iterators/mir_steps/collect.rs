@@ -1197,7 +1197,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         };
         Ok(self
             .resolve_instance(from_iter, args)?
-            .is_some_and(|i| self.is_rust_fn(i.def_id())))
+            .is_some_and(|i| self.runs_rust_instance(i)))
     }
 
     /// The dictionary whose `from_iter` makes `output`, of `item`s, where
@@ -1239,7 +1239,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let Some(instance) = self.resolve_instance(from_iter, args)? else {
             return Ok(None);
         };
-        if !self.is_rust_fn(instance.def_id()) {
+        if !self.runs_rust_instance(instance) {
             return Ok(match self.dictionary_entry(from_iter, args, 1, span)? {
                 Some((_, asked)) if matches!(asked.kind, rust_js_program::js::ExprKind::Hole(_)) => Some(asked),
                 _ => None,

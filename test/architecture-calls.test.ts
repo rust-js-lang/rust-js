@@ -168,3 +168,20 @@ test("std's catalog is read through compiled_instance and compiled_std_body alon
     .map((file) => `${file}: asks \`compiled_ahead_of_place\`, the in-place analysis's alone; ask \`compiled_instance(id, args)\``);
   expect(ahead).toEqual([]);
 });
+
+// Whether a resolved call runs what rust-js compiled is the call's answer,
+// `runs_rust_instance(instance)` or, of a call as it's written,
+// `runs_rust_call(def_id, args)`: of std's body compiled into
+// `@rust-js/std`, only where its type is std's struct where it's held
+// (`compiled_instance`). Never `is_rust_fn` of an instance's definition,
+// which asks whether any type of it is: generic code's `copied().clone()`
+// called std's compiled `copiedClone_clone` of the recognizers' value
+// because a `Copied<Iter<i32>>` was shown with `{:?}` elsewhere (#2673).
+test("a resolved call asks runs_rust_instance, never is_rust_fn of its definition", () => {
+  const sources = compilerRustFiles();
+  const code = (file: string) => read(file).split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
+  const asked = sources
+    .filter((file) => /\bis_rust_fn\(\s*[a-z_]+\.def_id\(\)\s*\)/.test(code(file)))
+    .map((file) => `${file}: asks \`is_rust_fn\` of a resolved instance's definition; ask \`runs_rust_instance(instance)\``);
+  expect(asked).toEqual([]);
+});

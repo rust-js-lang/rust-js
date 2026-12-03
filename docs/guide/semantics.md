@@ -1051,7 +1051,10 @@ What's refused is in [the limitations](limitations.md).
   `skip_while()`, a `map_while()`, a `scan()`, a `copied()` or a `cloned()`
   whose `{:?}` the crate asks, which only std's struct shows, `Filter {
   iter: 0..10 }`, every other one of it the recognizers', `range.filter(p)`
-  (#1401) ([0561](../decisions/0561-std-bodies.md),
+  (#1401), made, stepped, sized and cloned so wherever it's met, generic
+  code's `Copied<I>` and a `repeat_n(x, n)` of another type than the one
+  shown too ([1215](../decisions/1215-a-call-of-a-std-body-is-asked-of-its-type.md),
+  #2673) ([0561](../decisions/0561-std-bodies.md),
   [0871](../decisions/0871-rev-is-stds.md),
   [0899](../decisions/0899-a-flatten-held-is-stds.md),
   [0903](../decisions/0903-a-flat-map-held-is-stds.md),

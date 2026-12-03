@@ -916,7 +916,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     /// that resolves to the crate's impl.
     fn is_std_call(&self, def_id: rustc_span::def_id::DefId, generic_args: ty::GenericArgsRef<'tcx>) -> R<bool> {
         let tcx = self.tcx;
-        if self.is_rust_fn(def_id) || bindings::is_binding(tcx, def_id) {
+        if self.runs_rust_call(def_id, generic_args) || bindings::is_binding(tcx, def_id) {
             return Ok(false);
         }
         if let Some(trait_id) = tcx.trait_of_assoc(def_id)
@@ -1152,7 +1152,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             return self.mir_binding_call(state, binding, (values, &arg_tys, nulled), span, out);
         }
         // The crate's own function, given its dictionaries (ADR 0049).
-        if self.is_rust_fn(def_id) && tcx.trait_of_assoc(def_id).is_none() && !bindings::is_binding(tcx, def_id) {
+        if self.runs_rust_call(def_id, generic_args) && tcx.trait_of_assoc(def_id).is_none() {
             return self.mir_crate_call(state, (def_id, generic_args), values, &arg_tys, span, out);
         }
         if let Some(known) = known {

@@ -21,6 +21,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
         let args = self.tcx.mk_args(&[ty.into()]);
         let instance = self.resolve_instance(into_iter, args).ok()??;
-        self.is_rust_fn(instance.def_id()).then_some((into_iter, args))
+        self.runs_rust_instance(instance).then_some((into_iter, args))
     }
 }

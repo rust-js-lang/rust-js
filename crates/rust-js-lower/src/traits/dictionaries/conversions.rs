@@ -103,7 +103,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let Some(instance) = self.resolve_instance(method, args)? else {
             return Ok(None);
         };
-        if !self.is_rust_fn(instance.def_id()) || self.tcx.trait_of_assoc(instance.def_id()).is_some() {
+        if !self.runs_rust_instance(instance) || self.tcx.trait_of_assoc(instance.def_id()).is_some() {
             return Ok(None);
         }
         // Given and giving back in its generic code's forms, as a direct

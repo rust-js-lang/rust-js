@@ -12,7 +12,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     fn borrowed_by_user(&self, def_id: DefId, generic_args: ty::GenericArgsRef<'tcx>) -> R<Option<Ty<'tcx>>> {
         let crates = self
             .resolve_instance(def_id, generic_args)?
-            .is_some_and(|instance| self.is_rust_fn(instance.def_id()));
+            .is_some_and(|instance| self.runs_rust_instance(instance));
         Ok(match self.is_rust_fn(def_id) || crates {
             true => None,
             false => self.recognition().borrowed_by_user(def_id, generic_args),
@@ -674,7 +674,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // is a function over `Self` (ADR 0185, 0561).
         if !identity
             && let Some(instance) = self.resolve_self_instance(id, generic_args)?
-            && self.is_rust_fn(instance.def_id())
+            && self.runs_rust_instance(instance)
             && (self.tcx.trait_of_assoc(instance.def_id()).is_none()
                 // Not an instance: a library's default its exported
                 // dictionary has is called through it (`through_dictionary`).

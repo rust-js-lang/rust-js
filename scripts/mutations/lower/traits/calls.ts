@@ -757,4 +757,13 @@ export const mutations: Mutation[] = [
     replace: "        let forwarded = match found(Writers::TheCrate) {\n",
     tests: ["test/crates-pairs-3.test.ts", "-t", "two crates: library_iterator_find_forwarded_by_std_adapters$"],
   },
+  {
+    name: "trait-call-resolved-asks-its-definition",
+    breaks:
+      "a trait call that resolves to std's compiled impl method runs it whatever type it's of: generic code's `clone()` of its `Copied<I>`, the runtime's `$copiedGiven`, is std's `copiedClone_clone`, which reads std's `it`, where a `Copied<Iter<i32>>` is shown elsewhere (#2673)",
+    file: "crates/rust-js-lower/src/traits/calls.rs",
+    find: "            && let Some(instance) = self.resolve_self_instance(id, generic_args)?\n            && self.runs_rust_instance(instance)\n",
+    replace: "            && let Some(instance) = self.resolve_self_instance(id, generic_args)?\n            && self.is_rust_fn(instance.def_id())\n",
+    tests: ["test/corpus.test.ts", "-t", "^copied_and_cloned_of_types_debug_doesnt_show.rs$"],
+  },
 ];

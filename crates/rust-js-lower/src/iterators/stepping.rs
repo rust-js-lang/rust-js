@@ -1209,7 +1209,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let args = self.args_of(double_ended, crate::recognition::iterator_held(ty));
         let own = self
             .resolve_instance(next_back, args)?
-            .is_some_and(|i| self.is_rust_fn(i.def_id()));
+            .is_some_and(|i| self.runs_rust_instance(i));
         Ok(own.then_some(double_ended))
     }
 

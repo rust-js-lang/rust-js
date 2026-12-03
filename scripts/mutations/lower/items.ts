@@ -500,8 +500,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a call of a library's impl of its trait for a tuple, whose JS function holds each part in a place, gives and takes it in the trait's terms, so `(Light::Red, Sevens).step()` gives the library's `step` the bare string (#2255)",
     file: "crates/rust-js-lower/src/items.rs",
-    find: "(self.is_rust_fn(instance.def_id()) || self.krate.foreign.in_library(instance.def_id()))",
-    replace: "self.is_rust_fn(instance.def_id())",
+    find: "(self.runs_rust_instance(*instance) || self.krate.foreign.in_library(instance.def_id()))",
+    replace: "self.runs_rust_instance(*instance)",
     tests: ["test/crates-pairs-3.test.ts", "-t", "two crates: library_holder_of_a_placed_iterator_built_by_its_generic_code"],
   },
   {
@@ -546,5 +546,14 @@ export const mutations: Mutation[] = [
     find: "                    && instance.def_id() != def_id\n                    && compiled_std(instance.def_id())\n",
     replace: "                    && instance.def_id() != def_id\n                    && false\n",
     tests: ["test/corpus.test.ts", "-t", "^io_read_chain_take_bytes.rs$"],
+  },
+  {
+    name: "resolved-call-asks-its-definition",
+    breaks:
+      "a resolved call of std's compiled body runs it whatever type it's of, so generic code's `copied().clone()` calls std's `copiedClone_clone` of the runtime's `$copiedGiven` value where a `Copied<Iter<i32>>` is shown elsewhere, and throws reading `items` (#2673)",
+    file: "crates/rust-js-lower/src/items.rs",
+    find: "            && (!super::recognition::compiled_std_body(self.tcx, def_id)\n                || super::recognition::compiled_instance(self.tcx, def_id, args))\n",
+    replace: "\n",
+    tests: ["test/corpus.test.ts", "-t", "^copied_and_cloned_of_types_debug_doesnt_show.rs$"],
   },
 ];

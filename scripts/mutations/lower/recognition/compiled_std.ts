@@ -402,4 +402,13 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/compiled-std.test.ts"],
   },
+  {
+    name: "free-maker-asked-by-its-catalog",
+    breaks:
+      "a free maker of a `MEANING_ONLY` struct, `repeat_n(x, 3)` of generic code's `T`, is std's compiled maker wherever any `RepeatN` is shown with `{:?}`, so it makes std's struct where its steps are the recognizers', and `r.len()` throws (#2673)",
+    file: "crates/rust-js-lower/src/recognition/compiled_std.rs",
+    find: "        || (compiled_rows(tcx).fns.iter()).any(|&(fn_id, makes)| makes.is_some() && fn_id == id);\n",
+    replace: ";\n",
+    tests: ["test/corpus.test.ts", "-t", "^repeats_made_beside_debug_of_another_type.rs$"],
+  },
 ];

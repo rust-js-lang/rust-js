@@ -312,3 +312,16 @@ written inline, into a writer a piece at a time, and of a part that may
 stop. Held by `debug_of_once_and_successors.rs` against native, and by
 rows in `writer_sink_std_adapters.rs` and
 `printing_std_wrappers_stopped_part_way.rs`.
+
+## Amendment (2026-12-03, #2673): every route asks the call's type
+
+The #1401 amendments said a call is compiled only for the type it's of
+(`compiled_instance`). Two routes didn't ask it. A trait call resolved
+to std's impl method asked `is_rust_fn` of the definition, and a free
+maker in `COMPILED_STD_FNS` (`repeat_n`, `repeat`, `successors`) was
+asked only whether its body was in the catalog. So once any `Copied` or
+`RepeatN` was shown with `{:?}`, a value of another type of it was made
+in one form and cloned or stepped in the other. Every route now asks
+`runs_rust_instance`, and `compiled_instance` asks a free maker about the
+type it makes:
+[1215](1215-a-call-of-a-std-body-is-asked-of-its-type.md).

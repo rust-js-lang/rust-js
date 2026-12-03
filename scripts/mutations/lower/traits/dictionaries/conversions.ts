@@ -48,7 +48,7 @@ export const mutations: Mutation[] = [
     name: "library-conversion-uncompiled",
     breaks: "a library's `From` its JS exports, which a consumer's copy of its code converts `?`'s error with, is no conversion rust-js compiled, and is refused (#1420)",
     file: "crates/rust-js-lower/src/traits/dictionaries/conversions.rs",
-    find: "        if !self.is_rust_fn(instance.def_id()) || self.tcx.trait_of_assoc(instance.def_id()).is_some() {\n",
+    find: "        if !self.runs_rust_instance(instance) || self.tcx.trait_of_assoc(instance.def_id()).is_some() {\n",
     replace: "        if !self.krate.fns.contains_key(&instance.def_id()) || self.tcx.trait_of_assoc(instance.def_id()).is_some() {\n",
     tests: ["test/crates-pairs-3.test.ts", "-t", "instance_converts_and_transmutes"],
   },

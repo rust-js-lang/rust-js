@@ -879,8 +879,12 @@ pub(crate) fn compiled_instance<'tcx>(tcx: TyCtxt<'tcx>, id: DefId, args: ty::Ge
     if !compiled_ahead_of_place(tcx, id, args) {
         return false;
     }
-    // A maker of `HELD_COMPILED`'s adapters, `filter`, of the type it makes.
-    let maker = (HELD_COMPILED.iter()).any(|&(_, method, _)| compiled_provided_method(tcx, "Iterator", method) == id);
+    // A maker of `HELD_COMPILED`'s adapters, `filter`, or a free function
+    // that makes a `MEANING_ONLY` one, `repeat_n` (`COMPILED_STD_FNS`), of
+    // the type it makes: generic code's `repeat_n(x, 3)` of a `T` is the
+    // recognizers' where the crate shows only a `RepeatN<char>` (#2673).
+    let maker = (HELD_COMPILED.iter()).any(|&(_, method, _)| compiled_provided_method(tcx, "Iterator", method) == id)
+        || (compiled_rows(tcx).fns.iter()).any(|&(fn_id, makes)| makes.is_some() && fn_id == id);
     if maker {
         let made = tcx
             .fn_sig(id)

@@ -699,7 +699,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let args = self.tcx.erase_and_anonymize_regions(args);
         let instance = self
             .resolve_instance(method, args)?
-            .filter(|i| self.is_rust_fn(i.def_id()))
+            .filter(|i| self.runs_rust_instance(*i))
             .ok_or_else(|| self.unsupported(span, "this implementation"))?;
         let mut values = vec![value];
         // Its receiver crosses as any route's argument does, a reference to

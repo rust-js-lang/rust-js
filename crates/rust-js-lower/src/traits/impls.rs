@@ -1299,7 +1299,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
         let instance = self
             .resolve_instance(method, args)?
-            .filter(|i| self.is_rust_fn(i.def_id()))
+            .filter(|i| self.runs_rust_instance(*i))
             .ok_or_else(|| self.unsupported(span, "this implementation"))?;
         let mut made = Vec::new();
         self.crossing_into(

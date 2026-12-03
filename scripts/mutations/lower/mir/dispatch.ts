@@ -832,5 +832,13 @@ export const mutations: Mutation[] = [
     replace: "        let outer = self.calling.replace(None);\n",
     tests: ["test/corpus.test.ts", "-t", "^vec_resize_of_a_borrowed_refcell_names_std_line\\.rs$"],
   },
-
+  {
+    name: "crate-call-asks-its-definition",
+    breaks:
+      "a free function's call runs std's compiled body whatever type it makes: `repeat(7u8)` is std's compiled `repeat`, std's struct, where a `Repeat<char>` is shown elsewhere, and the recognizers' clone of it throws `f[$cloneKey] is not a function` (#2673)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "        if self.runs_rust_call(def_id, generic_args) && tcx.trait_of_assoc(def_id).is_none() {\n",
+    replace: "        if self.is_rust_fn(def_id) && tcx.trait_of_assoc(def_id).is_none() {\n",
+    tests: ["test/corpus.test.ts", "-t", "^repeats_made_beside_debug_of_another_type.rs$"],
+  },
 ];
