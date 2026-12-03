@@ -73,7 +73,7 @@ export const mapDir = join(root, "target", "test-map");
 /** Where maps are kept, the machine's, every worktree's (#932). */
 export const mapStore = join(machineStore, "test-maps");
 /** The layout's version, which a change to it or to what's recorded bumps. */
-export const mapVersion = 6;
+export const mapVersion = 7;
 /** The most maps kept: one a commit of `main` CI records (ADR 1101,
  * amended), each superseded by the next, so held by their count. */
 export const keptMaps = 8;

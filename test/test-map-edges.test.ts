@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { edgePairs, edgesDriver, recordedEdges } from "../scripts/testMapEdges";
+import { edgePairs, edgeReach, edgesDriver, recordedEdges } from "../scripts/testMapEdges";
 import { pick, type Sources, type TestMap, withDefs } from "../scripts/testMap";
 import { fixture, root, target } from "./support";
 
@@ -59,6 +59,10 @@ pub fn calls(h: &mut Holder) -> f64 {
 pub fn shown(x: &dyn std::fmt::Display) -> String {
     x.to_string()
 }
+
+impl Holder {
+    pub const LIMIT: u32 = 8;
+}
 `;
 
 /** The fixture crate compiled by the driver: its record, each edge by its
@@ -81,7 +85,9 @@ function compiled(dir: string) {
 // Each kind of reference rustc resolves, an edge: a path, a method and a
 // trait's method a type decides, a field read, an alias, a macro's call,
 // an `impl`'s trait and trait item to its own and its self type to it, and
-// a definition's parent to it. A text search guessed at each.
+// a definition's parent to it, but an inherent `impl`'s to its fn, which no
+// namer of the `impl`'s type observes (#2658). A text search guessed at
+// each.
 test("the driver records each kind of reference rustc resolved, an edge from what names to what's named", () => {
   const dir = fixture("edges-kinds");
   const { edges } = compiled(dir);
@@ -103,12 +109,16 @@ test("the driver records each kind of reference rustc resolved, an edge from wha
     "trait Area:13 -> impl :17",
     "assoc fn area:14 -> assoc fn area:18",
     "enum Shape:1 -> impl :17",
-    // A parent's: a variant, a field, an item.
+    // A parent's: a variant, a field, a trait `impl`'s item, an inherent
+    // `impl`'s const.
     "enum Shape:1 -> variant Circle:2",
     "struct Holder:6 -> field shape:8",
-    "impl :26 -> assoc fn bump:27",
+    "impl :17 -> assoc fn area:18",
+    "impl :51 -> assoc const LIMIT:52",
   ];
   expect(expected.filter((edge) => !edges.has(edge))).toEqual([]);
+  // Not an inherent `impl`'s to its fn: its callers name the fn itself.
+  expect(edges.has("impl :26 -> assoc fn bump:27")).toBe(false);
 }, 300_000);
 
 // The map's edges are every crate's whole or none: a crate with no record,
@@ -142,6 +152,36 @@ test("a crate's record is read where its sources are the tree's; none of a crate
   const placed = withDefs(["a.ts", "z.ts"], read);
   expect([placed.all, placed.defs[0]!.file, placed.edges]).toEqual([["a.ts", "lib.rs", "z.ts"], 1, read.edges]);
   expect(withDefs(["a.ts"], "its driver didn't build (exit 1)")).toEqual({ all: ["a.ts"], defs: [], edges: null });
+}, 300_000);
+
+// An inherent method's walk stops at its callers (#2658). The walk went up
+// its `impl`'s parent edge to the `impl`'s self type and every namer of it:
+// in 2fd4c9f27's map, `named(["lent_from_a_holder"])` reached 6,943
+// functions through `impl FnCx`. An inherent `impl`'s namers can't observe
+// a change to one of its fns' lines; the fn's callers name it themselves.
+// A trait `impl`'s item, and an inherent `impl`'s const, still walk up:
+// what their change reaches may name only the type.
+test("an inherent method's lines reach its callers, not every namer of its type; a trait impl's item and an inherent const still do", () => {
+  const dir = fixture("edges-inherent");
+  const { out } = compiled(dir);
+  // `reads` names `Holder` through `Alias`; `calls` calls `bump` and the
+  // trait's `area`.
+  const spans = { reads: [38, 40], calls: [42, 45], bump: [27, 29], area: [18, 23] } as const;
+  const names = Object.keys(spans) as (keyof typeof spans)[];
+  const read = recordedEdges(out, ["fixture"], dir, names.map((name) => ({ file: "lib.rs", spans: [[...spans[name]]] as [number, number][] })));
+  if (typeof read === "string") throw new Error(read);
+  const { all, defs, edges, edgeNames } = withDefs([], read);
+  const reach = edgeReach({ paths: all, defs, edges, edgeNames })!;
+  const of = (fns: number[] | undefined) => (fns ?? []).map((fn) => names[fn]).sort();
+  // `bump`'s signature, and a new item of its name: its caller alone, not
+  // `reads`, which names only its type.
+  expect(of(reach("lib.rs", 27))).toEqual(["bump", "calls"]);
+  expect(of(reach.named(["bump"]))).toEqual(["calls"]);
+  // A trait `impl`'s method: through its `impl`, what names its type,
+  // `bump`'s `&mut self` its `impl`.
+  expect(of(reach("lib.rs", 18))).toEqual(["area", "bump", "calls", "reads"]);
+  // An inherent `impl`'s const, nothing naming it: what names its type.
+  expect(of(reach("lib.rs", 52))).toEqual(["bump", "calls", "reads"]);
 }, 300_000);
 
 // A line outside any function's counted code, by the edges: what reaches
@@ -269,8 +309,8 @@ test("a hunk's lines are the items they're of: a header written again, a body's 
   // Definitions: 0 the struct, 1 its `impl`, 2 `one`, 3 `two`, 4 `user`, 5
   // `other`, 6 the `use`, 7 `Gone`. The struct names its `impl` (its self
   // type), `one` it (`Self`); `user` names `two` and the struct, `other`
-  // the struct. The `impl`'s edges to its items are left out: the walk up
-  // through a parent is #2654's (D), not this rule.
+  // the struct. An inherent `impl` has no edge to its fns, as the driver
+  // records none (#2658).
   const map: TestMap = {
     version: 6,
     commit: "0",
@@ -298,8 +338,8 @@ test("a hunk's lines are the items they're of: a header written again, a body's 
       { file: 0, lines: [23, 23] },
     ],
     edges: pairs([0, 1], [2, 1], [4, 3], [4, 0], [5, 0]),
-    // `one`, by its `impl`; `Ordering`, `Fresh` and `Gone`, by `other`.
-    edgeNames: { one: [1], Ordering: [5], Fresh: [5], Gone: [5] },
+    // `Ordering`, `Fresh` and `Gone`, by `other`.
+    edgeNames: { Ordering: [5], Fresh: [5], Gone: [5] },
   };
   const files = ["test/one.test.ts", "test/two.test.ts"];
   const of = (lines: string[], hunks: [number, number, string[], string[]][]) => {
@@ -331,7 +371,7 @@ test("a hunk's lines are the items they're of: a header written again, a body's 
   // Where rustfmt's layout can't say, a file with a `macro_rules!`: every
   // name the added lines write, as before.
   const macros = [...text.slice(0, 23), "macro_rules! m { () => {} }"];
-  expect(of(macros, [[4, 4, rewritten, was(4, 4)]])).toEqual([0, 2, 3]);
+  expect(of(macros, [[4, 4, rewritten, was(4, 4)]])).toEqual([0, 3]);
   // What each change touched, which a narrowing's judge asks of the tests
   // a shadow leaves out (`Changed`, #2608): the functions whose code it
   // changed, and the names of the other items it changed, brought in or

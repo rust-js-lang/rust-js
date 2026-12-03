@@ -13,7 +13,7 @@ import { join, relative } from "node:path";
 
 /** The form of a crate's file the map reads, the driver's `VERSION`
  * (scripts/edges/src/main.rs): one of another is no file. */
-export const edgesVersion = 2;
+export const edgesVersion = 3;
 
 /** A crate's file, as the driver writes it. */
 type CrateEdges = {

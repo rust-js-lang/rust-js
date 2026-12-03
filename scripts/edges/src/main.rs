@@ -17,7 +17,8 @@
 //! - an `impl`: its trait's, and each trait item's, to the impl's own, and
 //!   its self type's to it, so what names them reaches it;
 //! - a definition's parent to it: an enum to each variant, a struct to each
-//!   field, an `impl` or a trait to each item, so what names it reaches them.
+//!   field, an `impl` or a trait to each item, so what names it reaches them;
+//!   but an inherent `impl` to its fns, whose callers name them (#2658).
 //!
 //! What it writes is a crate's whole or nothing: a walk that panics writes
 //! `<crate>.failed`, and the map then has no edges (never part of a graph).
@@ -47,7 +48,7 @@ use rustc_span::{FileName, Span};
 
 /// What it writes, its form and its rules: a map reads only a crate's
 /// file of this version (scripts/testMapEdges.ts's `edgesVersion`).
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 struct Record {
     dir: PathBuf,
@@ -127,13 +128,17 @@ fn written(tcx: TyCtxt<'_>) -> String {
         )
         .unwrap();
         // Its parent's to it: what names an enum, a struct, a trait or an
-        // `impl` reaches its variants, fields and items.
+        // `impl` reaches its variants, fields and items. Not an inherent
+        // `impl`'s to its fn (#2658): every observer of the fn names it
+        // itself, a call, a method typeck resolved or a path, and the
+        // `impl`'s namers, its type's every namer, observe none of its lines.
         if let Some(parent) = tcx.opt_local_parent(def)
             && recorded(tcx, parent).is_some()
             && matches!(
                 tcx.def_kind(def),
                 DefKind::Variant | DefKind::Field | DefKind::AssocFn | DefKind::AssocConst | DefKind::AssocTy
             )
+            && !(tcx.def_kind(def) == DefKind::AssocFn && tcx.def_kind(parent) == (DefKind::Impl { of_trait: false }))
         {
             walk.edges
                 .insert((id(tcx, parent.to_def_id()), id(tcx, def.to_def_id())));

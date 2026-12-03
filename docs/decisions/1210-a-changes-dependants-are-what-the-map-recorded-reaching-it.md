@@ -555,3 +555,100 @@ Mutations:
 - `narrowing-unjudged-counted-sound` (scripts/mutations/selector-audit.ts);
 - `changed-def-functions-unrecorded`, `changed-counted-unrecorded` and
   `changed-gone-names-unrecorded` (scripts/mutations/test-map.ts).
+
+## Amendment (2026-12-03, #2658): an inherent `impl` reaches none of its fns
+
+The walk back from an associated item went up its parent edge to its
+`impl`. The `impl` holds no function, so the walk went on to the `impl`'s
+self type, then to every namer of that type. A change to a method's lines
+outside its counted code, its attribute or its signature, selected every
+function that names the method's type. The parent edge also made the
+`impl` a namer of each of its items' names. So in 2fd4c9f27's map,
+`named(["lent_from_a_holder"])`, a new item of the method's name, reached
+6,943 functions through `impl FnCx` (#2654's (D)).
+
+**Now the driver records no parent edge from an inherent `impl` to its
+fns** (scripts/edges, record version 3; the map is version 7). Every
+observer of an inherent fn names it itself: a call by its path, a method
+typeck resolved (`type_dependent_defs`), or a path taken as a function
+pointer, each an edge from the observer. The `impl`'s namers, its type's
+every namer, observe none of the fn's lines. A new or removed inherent
+fn that shadows a trait's, or stops shadowing it, is the names rule's
+(`introducedAt`).
+
+Every other parent edge stays:
+- an enum's to each variant, which a new variant needs;
+- a struct's or a union's to each field;
+- a trait's to each item;
+- a trait `impl`'s to each of its items. Its fns may be run through the
+  trait, by code that names only the type. `type Output = X;` in `impl
+  Add for Foo` changes what `a + b` gives in code that names neither;
+- an inherent `impl`'s to each const and type. Their observers may not
+  name them.
+
+**Why the edge isn't recorded, where the issue proposed kinds.** #2658
+proposed that the map keep each definition's kind, `impl` against `impl
+of trait`, and that the walk stop at an inherent `impl` reached by a
+parent edge. That would have needed the same rule twice. The 6,943
+functions came through `named`, whose starts are the `impl` itself, a
+namer of the method's name by its parent edge, not through the walk. So
+the names index (`recordedEdges`) and the walk (`edgeReach`) would each
+have had to drop the edge, by a kind kept in the map for that alone. An
+edge no consumer follows is one the driver, the owner of what an edge
+is, doesn't record. The map's form doesn't change. Its version is bumped
+because what its edges mean did: a map of version 6 has the edge, and
+selects more.
+
+**Replayed.** CI's maps of #2608's 32 commits (the 32 of `main` after
+dcc92499c) have expired. So dcc92499c's map was made again, by
+replay scripts kept outside the repository:
+- its functions from its own counting build;
+- its edges recorded at the commit by the old driver and by the new one;
+- each test's runs carried by symbol from CI's map of 629ee6c05. A
+  crate's disambiguator was taken out of each symbol, as the replay's
+  build hashes its crates apart from CI's: 26,171 of 26,275 symbols
+  matched.
+
+The new driver drops 4,507 of 125,095 edges, each from an `impl` to a
+fn it holds, and adds none. Each commit's own change was then selected as
+a push's side selects it (`sideSelection`):
+- **The 32 commits:** the old and new edges select the same files and
+  cases for every commit. None is narrower, so nothing is under-selected.
+  The map made again gives what the earlier replays measured: 2fd4c9f27
+  selects 179 files (178 then), and 8809ed58e 290 where the running
+  selection runs 456 (288 for 454 then). Its 166 files left out are
+  judged sound. As #2658 expected, no change among them walked through
+  an inherent `impl`.
+- **Each of the 4,507 inherent fns**, a change to its first line (an
+  attribute's or a signature's, outside its counted code), shows the shape
+  #2658 is about:
+  - functions reached: median 6,943 → 12, mean 5,515 → 31;
+  - test files: mean 457 → 360, median 470 → 437, narrower for 3,908
+    of them;
+  - corpus cases: all 3,137 either way. The map's case units run on
+    every compiler change;
+  - `named(["lent_from_a_holder"])`: 6,943 functions → 19.
+
+  Each of the 3,908 narrowings was judged as CI judges a check's
+  (`narrowingOf`), with the change touching the fn's functions, or its
+  name where it has none. All are **sound**. A stricter judge also
+  searched each fn's name as a word. It flags 935, each by a function
+  rustc resolved elsewhere: `writes_into_writers` of rust-js-mir's
+  writer.rs, say, is flagged by rust-js-lower's `Prints::writes_into_writers`.
+  A function whose call rustc resolved to the fn is one of its namers, so
+  it is still selected.
+
+Test: test/test-map-edges.test.ts' "an inherent method's lines reach its
+callers, not every namer of its type; a trait impl's item and an inherent
+const still do". It compiles the fixture crate with the driver and reads
+its record into a map. A change to `bump`'s line, and a new item of its
+name, reach `calls` alone, not `reads`, which names only `Holder`. A
+trait `impl`'s `area`, and an inherent `impl`'s `LIMIT`, still reach what
+names their type. The driver's test holds the edges themselves: none from
+`impl Holder` to `bump`, one from `impl Area for Shape` to `area` and from
+the inherent `impl` to `LIMIT`.
+
+Mutations (scripts/mutations/edges.ts): `edges-inherent-fn-up-to-its-impl`
+(the edge recorded again), `edges-inherent-const-unrecorded` (an inherent
+`impl`'s every item left out) and `edges-trait-impl-fn-unrecorded` (a
+trait `impl`'s fns left out).
