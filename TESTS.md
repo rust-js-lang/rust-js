@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-03 (Node 26, ADR 0351 amended): CI's jobs run Node 26; test/libraries.test.ts installs the packed library with pnpm by `npx --yes pnpm@10.0.0`, as Node 25 on ships no corepack; node/coverage.txt marks `buffer#SlowBuffer`, gone from Node 25, `x`.
+
 Changed on 2026-12-03 (#2658, ADR 1210 amended): test/test-map-edges.test.ts gains "an inherent method's lines reach its callers, not every namer of its type; a trait impl's item and an inherent const still do", the fixture crate compiled by the edges' driver and read into a map; the driver's test holds no edge from an inherent `impl` to its fn, and one from a trait `impl` to its fn and from an inherent `impl` to its const; three mutations.
 
 Changed on 2026-12-02 (#2669, ADR 1191 amended): corpus gains `provided_method_dispatched_drops_a_moved_closure_once`, generic code's dispatched provided method given a `move` closure owning a destructor, dropped once whichever runs, the impl's own or a range's default, own `find`, `position`, `any`, `fold`, `for_each`, `reduce` and `all` (which panics), nested callers, `&mut` lending, std's `Rev::find` over an own `rfind`, `by_ref()`, an own `count` and `last` of an iterator that drops, against native in both builds; test/known/metamorphic/2670.txt lists its `dyn-fn` rewrite, a `&mut Box<dyn Fn>` called as its place (#2670); one mutation, one retargeted; the corpus row recounted, 3,137 (`ls test/corpus/*.rs | wc -l`).

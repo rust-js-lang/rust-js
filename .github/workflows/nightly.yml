@@ -111,7 +111,7 @@ jobs:
       # Each stage's JS runs under Node, whose TypeScript runner needs 22.18 or later.
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       # Each case's native side is built with the pinned toolchain.
       - run: rustup show
@@ -163,7 +163,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -207,7 +207,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -256,7 +256,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -304,7 +304,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       # The browser too: the sweep runs each test file whole, so each writes
       # all its programs, and the Vite and Next ones drive one (#1747).
       - name: Install packages and the browser
@@ -340,7 +340,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -393,7 +393,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -438,7 +438,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -482,7 +482,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -534,7 +534,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -579,7 +579,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -610,7 +610,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -659,7 +659,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -716,7 +716,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -769,7 +769,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -822,7 +822,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -873,7 +873,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -925,7 +925,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -976,7 +976,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1028,7 +1028,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1079,7 +1079,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1131,7 +1131,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1191,7 +1191,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1241,7 +1241,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -1292,7 +1292,7 @@ jobs:
       # rust-js's build CLI, as the port's `yarn rust` runs it.
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js

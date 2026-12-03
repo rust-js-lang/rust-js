@@ -1,6 +1,6 @@
 # The node crate against @types/node: bun test test/node-coverage.test.ts
-# exports: 183 of 1542 (11.9%)
-# not bound by design (x): 3, TypeScript's own
+# exports: 182 of 1541 (11.8%)
+# not bound by design (x): 4, TypeScript's own; gone from Node 25
 # assert 0 of 28
 - assert#Assert
 - assert#AssertionError
@@ -43,7 +43,7 @@
 + async_hooks#executionAsyncResource
 + type async_hooks#HookCallbacks
 + async_hooks#triggerAsyncId
-# buffer 17 of 17
+# buffer 16 of 16
 + type buffer#AllowSharedBuffer
 + buffer#Blob
 + type buffer#BlobOptions
@@ -60,7 +60,7 @@ x type buffer#ImplicitArrayBuffer
 + buffer#kStringMaxLength
 + type buffer#NonSharedBuffer
 + buffer#resolveObjectURL
-+ buffer#SlowBuffer
+x buffer#SlowBuffer
 + buffer#transcode
 + type buffer#TranscodeEncoding
 x type buffer#WithImplicitCoercion

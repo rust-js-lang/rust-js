@@ -61,3 +61,33 @@ that module's export: Node's `url.URL` is the global webapi binds.
 As react's (ADR 0347), what isn't bound by design is `x`, counted apart,
 each list with why: so far, TypeScript's own types of types, buffer's
 `WithImplicitCoercion` and its kin.
+
+## Amendment (2026-12-03, Tu's ask): rust-js runs on Node 26
+
+Node 26 is the Node rust-js runs on, the LTS since October 2026: each
+workflow's `actions/setup-node` gives `node-version: '26'`, where every
+one gave `'24'`, and a Mac is set up with it (DEVELOPMENT.md). Two of
+Node 24's things are gone from it:
+
+- **`SlowBuffer`**, removed in Node 25. A program that imported it
+  wouldn't load (`buffer` gives no `SlowBuffer` export), so the crate's
+  `slow_buffer` binding is taken out: a use of it no longer compiles,
+  rather than failing as JS loads (ADR 0262, the case where Rust's
+  behavior can't be kept). Its export is `x`, "gone from Node 25", and the
+  header lists each reason of the `x`s. `Buffer::alloc_unsafe_slow`,
+  `Buffer.allocUnsafeSlow`, is still Node 26's. Every other value the
+  crate binds was checked present on Node 26.14.0 (those undefined but in
+  a process with IPC, permissions or a flag set are so on Node 24 too).
+- **corepack**, no longer shipped beside npm from Node 25. The libraries
+  test installs the packed library with pnpm by `npx --yes pnpm@10.0.0
+  install`, still a real pnpm install, linked from its store; nothing
+  installs corepack.
+
+Node 26's npm, 11.21 at 26.14, is past the 11.5 trusted publishing needs
+(publish-npm-crates.yml).
+
+`@types/node` stays 24.19.2 for now. Moved to 26.6.11, the measure lost
+110 of the crate's bound exports (`url#URL`, `stream#Readable`,
+`util#promisify`, ...): 26's declarations are laid out so the measure
+doesn't read them. Moving it, and binding what 26 adds, is a change of
+the measure's own.

@@ -412,7 +412,7 @@ pub fn uptime() -> f64 {
 }
 
 /// [`process.version`](https://nodejs.org/api/process.html#processversion):
-/// Node's, `"v24.17.0"`.
+/// Node's, `"v26.14.0"`.
 #[cfg_attr(rust_js, rust_js::link_name = "get process.version")]
 pub fn version() -> String {
     unreachable!()

@@ -585,13 +585,6 @@ pub struct BufferJson {
     pub data: Vec<u8>,
 }
 
-/// [`SlowBuffer(size)`](https://nodejs.org/api/buffer.html#class-slowbuffer):
-/// [`Buffer::alloc_unsafe_slow`]. Deprecated, and gone after Node 24.
-#[cfg_attr(rust_js, rust_js::link_name = "new buffer#SlowBuffer")]
-pub fn slow_buffer(size: u32) -> &'static Buffer {
-    unreachable!()
-}
-
 /// [`buffer.isUtf8(input)`](https://nodejs.org/api/buffer.html#bufferisutf8input):
 /// whether `input`'s bytes are UTF-8.
 #[cfg_attr(rust_js, rust_js::link_name = "buffer#isUtf8")]

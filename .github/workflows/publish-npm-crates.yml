@@ -20,10 +20,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
-      # npm 11.5 or later publishes by trusted publishing: Node 24's.
+      # npm 11.5 or later publishes by trusted publishing: Node 26's, 11.21
+      # at 26.14.
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
           registry-url: 'https://registry.npmjs.org'
       - name: Install the pinned Rust toolchain
         run: rustup show

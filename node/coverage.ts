@@ -38,6 +38,9 @@ const UNBOUND: Record<string, string> = Object.fromEntries(
     // Types of types, which compute a buffer's or a value's type: Rust's
     // are each, `Buffer` and its parameters' traits.
     "TypeScript's own": ["buffer#BufferView", "buffer#ImplicitArrayBuffer", "buffer#WithImplicitCoercion"],
+    // Declared by @types/node 24, gone from Node 25 on, the Node rust-js
+    // runs on (ADR 0351): a program importing it wouldn't load.
+    "gone from Node 25": ["buffer#SlowBuffer"],
   }).flatMap(([why, names]) => names.map((name) => [name, why])),
 );
 
@@ -221,7 +224,7 @@ export function render(modules: Module[]): string {
   return [
     `# The node crate against @types/node: bun test test/node-coverage.test.ts`,
     `# exports: ${bound} of ${all.length} (${((100 * bound) / all.length).toFixed(1)}%)`,
-    `# not bound by design (x): ${unbound}, TypeScript's own`,
+    `# not bound by design (x): ${unbound}, ${[...new Set(Object.values(UNBOUND))].join("; ")}`,
     ...modules.flatMap((m) => [
       `# ${m.name} ${counted(m).filter((e) => e.bound).length} of ${counted(m).length}`,
       ...m.exports.map((e) => `${e.unbound ? "x" : e.bound ? "+" : "-"} ${e.kind === "type" ? "type " : ""}${m.name}#${e.name}`),

@@ -175,7 +175,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -218,7 +218,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -312,7 +312,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -359,7 +359,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -425,7 +425,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js
@@ -616,7 +616,7 @@ jobs:
       # needs Node 22.18 or later.
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       # Each of what the suite needs at once (parallel steps): the
       # toolchain, and the packages with their browser, Chromium alone: the
       # runner's image has every library it asks, and `--with-deps` only
@@ -782,7 +782,7 @@ jobs:
           bun-version-file: package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
       - run: bun install --frozen-lockfile
       - run: rustup show
       - uses: ./.github/actions/build-rust-js

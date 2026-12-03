@@ -13,7 +13,7 @@ runs:
     # Each case's JS runs under Node too, whose TypeScript runner needs 22.18 or later.
     - uses: actions/setup-node@v7
       with:
-        node-version: '24'
+        node-version: '26'
     # rust-js loads the toolchain's rustc at run time, and each test's native
     # side is built with it, so every job needs it, built or not.
     # What each case's JS imports: @rust-js/std, the workspace's (ADR 0103).

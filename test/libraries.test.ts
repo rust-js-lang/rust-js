@@ -184,11 +184,11 @@ test("a library packed by npm is built into an app by each package manager's ins
   const packedBy = runSync(["npm", "pack", "--pack-destination", work], lib, 120_000);
   expect(packedBy.stderr).not.toContain("ERR");
   const tarball = join(work, "acme-greet-1.0.0.tgz");
-  const env = { COREPACK_ENABLE_DOWNLOAD_PROMPT: "0", COREPACK_ENABLE_STRICT: "0" };
+  // pnpm by npx, as Node 25 on ships no corepack (ADR 0351).
   const installs: Record<string, string[]> = {
     npm: ["npm", "install", "--no-audit", "--no-fund"],
     bun: [process.execPath, "install"],
-    pnpm: ["corepack", "pnpm@10.0.0", "install"],
+    pnpm: ["npx", "--yes", "pnpm@10.0.0", "install"],
   };
   for (const [manager, install] of Object.entries(installs)) {
     const dir = join(work, manager);
@@ -196,7 +196,7 @@ test("a library packed by npm is built into an app by each package manager's ins
     writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, dependencies: { "@acme/greet": `file:${tarball}` } }));
     writeFileSync(join(dir, "Cargo.toml"), '[package]\nname = "app"\nversion = "0.0.0"\nedition = "2024"\n\n[dependencies]\ngreet = { package = "acme-greet", version = "1" }\n\n[workspace]\n');
     writeFileSync(join(dir, "src", "lib.rs"), 'pub fn welcome() -> String {\n    greet::greet("Ada").text()\n}\n');
-    const installed = runSync(install, dir, 300_000, env);
+    const installed = runSync(install, dir, 300_000);
     expect({ manager, code: installed.code, stderr: installed.code ? installed.stderr : "" }).toEqual({ manager, code: 0, stderr: "" });
     mkdirSync(join(dir, "node_modules", "@rust-js"), { recursive: true });
     symlinkSync(stdDir, join(dir, "node_modules", "@rust-js", "std"), "dir");
