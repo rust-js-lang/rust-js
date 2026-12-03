@@ -1815,3 +1815,48 @@ written through `RefMut::map`, one reached through a call, and a `{ value
 `mapped-fields-unread`, `mapped-fields-reversed`, `mapped-place-unrooted`,
 `mapped-place-refused` and `mapped-guard-place-dropped`; two were
 retargeted.
+
+## Amendment: generic code's record of an array's item keeps the array's stride (2026-12-03, #2677)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): a wrong address.
+
+Each object stored by value in an array has a record of where it is,
+`$items`' `{ of, at, offset, stride, within }` (#1113). `stride` is the
+item's size, which places the item at its index times it in the array's
+allocation. A record with no stride means the item is its own allocation.
+The caller knows the size and records it, `$storedItems(counters, 12)`.
+Generic code doesn't know it: `fn walk<T, const N: usize>(xs: &[T; N])`
+records `$storedItems(xs)`, and `&xs[1]` records `$stored($ptr(xs, 1))`,
+both with no stride. Each record was written whole, so generic code's
+replaced the caller's. A pointer into the item that the caller made
+before the call, and whose address was asked after it, was then in the
+item's own allocation. What a `RefCell` field's guard lends, held across
+the call, was `68` where wasm32 gives `16` (`100` in a `Vec`), and a
+field through a reference to the item was `64` where it gives `8`.
+
+This was wrong from #1113's records on (5b72491ef, 11-09), for a field
+through a reference. #2632 (395d9faf9) made the guard's pointer resolve
+through the item's record, where before it was refused, so that shape
+turned from a refusal into the same wrong address.
+
+Now one helper writes both records, `$storedAt` (pointers.js). A record
+with no stride, of the array that the object's record names already,
+keeps that record's stride. An array's items are of one size, whichever
+index the item is at now. A handle generic code made keeps the offset a
+caller gave it in the same way (#2543 above). The rule is the runtime's,
+not the compiler's. The alternative, giving generic code the size as
+evidence, would add a parameter to each generic function that borrows an
+array in a crate that asks an address, to restate what the caller's
+record already says. A record of another array, or of a struct's field,
+is written as it's given: the stride of one container says nothing of
+another's.
+
+Held by the corpus case `address_of_an_item_generic_code_borrows_again`
+against wasm32: the guard across a walk, the guard across `&xs[1]`, a
+field through a reference across a walk, and the guard in a `Vec` a
+generic struct's method walks. Also held by the metamorphic net's
+`observe-borrows` and `observe-lens` rewrites of
+`address_of_what_a_quiet_cell_field_lends`. Mutations:
+`stored-record-stride-forgotten`, `stored-items-stride-replaced` and
+`stored-stride-replaced` are new; `stored-record-unwritten` was
+retargeted.

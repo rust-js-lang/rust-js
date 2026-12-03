@@ -67,7 +67,9 @@ a `u32` array's bytes written through a `&mut [u8]` (#1257), an allocation of `s
 field's address is in the allocation its object is stored in, however the
 pointer reached it, through a reference, a call, an iterator: a crate that
 asks an address records where its objects are stored where a reference to
-them is made ([ADR 0562](../decisions/0562-a-pointer-is-a-place-and-an-address.md), amended). What a `RefCell`, a
+them is made, and an array's item stays at its index times its size when
+generic code, which doesn't know that size, borrows the array again (#2677)
+([ADR 0562](../decisions/0562-a-pointer-is-a-place-and-an-address.md), amended). What a `RefCell`, a
 `Cell`, a `Mutex` or an `RwLock` lends, an `Option`'s payload and a
 variant's field are inside it, at the offset rustc lays them out at, past
 a borrow flag, a lock's state or a tag; a pointer to an `Option` of a
