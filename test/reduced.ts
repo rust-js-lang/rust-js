@@ -12,23 +12,31 @@
 //   NET_REDUCE=0          the command to reduce it, not reduced
 //   NET_REDUCE_BUDGET=<s> how long each may take, 300 s unless it's given
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { withNativeTarget } from "./corpus-cases";
 import { root, target } from "./support";
 import { machine, memoryBudget } from "../scripts/shard";
 
 /** A failing program to reduce, kept as it was found (`toReduce`): its
- * file, the build it goes wrong in and its edition. */
+ * file, the build it goes wrong in and its edition. The file says the
+ * native target it was judged on (`nativeTarget`), which the reducer runs
+ * it on. */
 export type Reduction = { kept: string; build: string; edition: string };
 
-/** `file`'s program, which goes wrong in `build`, to reduce: kept as it is
- * now, where the run's fixtures aren't, as a fixture may be written again,
- * and they go as the run ends. */
-export function toReduce(file: string, build: string, edition = "2024"): Reduction {
-  const kept = join(target, "reduce", "net", `${Bun.hash(readFileSync(file, "utf8")).toString(36)}.rs`);
+/** `file`'s program, which goes wrong in `build` judged against native
+ * Rust on `native`, to reduce: kept as it is now, where the run's fixtures
+ * aren't, as a fixture may be written again, and they go as the run ends;
+ * saying its target as its case did (`withNativeTarget`), so the reducer
+ * runs it where the net did. A wasm32 case's variant reduced on the host
+ * was reduced to its first line a 64-bit `usize` prints otherwise, not to
+ * its failure (#2678). */
+export function toReduce(file: string, build: string, edition: string, native: "host" | "wasm32"): Reduction {
+  const text = withNativeTarget(readFileSync(file, "utf8"), native);
+  const kept = join(target, "reduce", "net", `${Bun.hash(text).toString(36)}.rs`);
   mkdirSync(join(kept, ".."), { recursive: true });
-  copyFileSync(file, kept);
+  writeFileSync(kept, text);
   return { kept, build, edition };
 }
 

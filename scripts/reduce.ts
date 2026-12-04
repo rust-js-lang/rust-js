@@ -17,7 +17,10 @@
 // variants hold at most `--memory` GB together, the run's memory budget
 // unless it's given, each its share, and run at most `variantTimeout`:
 // one past either is stopped, it and what it started, and kept as no
-// failure (#1306).
+// failure (#1306). Native Rust runs where the program says, on wasm32 where
+// it says `//@ native: wasm32` (`nativeTarget`), as the corpus and
+// `scripts/run-case.ts` run it, and as each net that judged it on wasm32
+// keeps it saying (`toReduce`); each variant says it too (#2678).
 //
 //   bun scripts/reduce.ts --check <file> --build .. --edition ..
 //
@@ -27,7 +30,8 @@ import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 import { run } from "../test/child";
-import { agree, compileJs, jsLimit, runJs, runNative, runtimes, show } from "../test/programs";
+import { agree, answers, compileJs, jsLimit, runJs, runNative, runtimes, show } from "../test/programs";
+import { nativeTarget, withNativeTarget } from "../test/corpus-cases";
 import { buildRewriter, rewriter } from "../test/metamorphic";
 import { root, target } from "../test/support";
 import { buildFlags, type Build } from "../test/builds";
@@ -47,16 +51,20 @@ export type Failure =
   | { kind: "stderr"; native: string; js: string };
 
 /** A program's failure, or that it isn't one: rustc rejects it, or native
- * Rust's run doesn't end (`rejected`); Miri finds it's undefined behaviour,
- * whose native run prints what it happens to (`undefined`); or rust-js runs
- * it as native Rust does (`passes`). */
+ * Rust's run doesn't end, or on wasm32 doesn't return (`rejected`); Miri
+ * finds it's undefined behaviour, whose native run prints what it happens
+ * to (`undefined`); or rust-js runs it as native Rust does (`passes`).
+ * Native Rust's run is on the target the file says (`nativeTarget`): a
+ * wasm32 case's variant run on the host failed first where a 64-bit
+ * `usize` prints otherwise, and was reduced to that (#2678). */
 
 export function failure(file: string, build: Build, edition: string, dir: string): Failure | NotAFailure {
   mkdirSync(dir, { recursive: true });
+  const on = nativeTarget(readFileSync(file, "utf8"));
   // Run afresh, a variant's: each its own program, which its check holds
   // to a share of memory a kept run wouldn't be (test/native-outcomes.ts).
-  const native = runNative(file, dir, edition, "host", [], { fresh: true });
-  if (typeof native === "string" || typeof native.outcome === "string") return "rejected";
+  const native = runNative(file, dir, edition, on, [], { fresh: true });
+  if (!answers(native, on)) return "rejected";
   if (mayBeUndefined(readFileSync(file, "utf8")) && undefinedBehaviour(file, edition) !== undefined) return "undefined";
   const compiled = compileJs(file, dir, edition, "binary", {}, [...buildFlags[build]]);
   if (!("js" in compiled)) {
@@ -166,6 +174,9 @@ export async function reduce(
   mkdirSync(work, { recursive: true });
   const current = join(work, "current.rs");
   writeFileSync(current, readFileSync(file, "utf8"));
+  // Its native target, which each variant says as it does: the rewriter
+  // prints no comment (#2678).
+  const on = nativeTarget(readFileSync(current, "utf8"));
   // A program with `unsafe` code is reduced only where Miri can say which
   // steps make it undefined behaviour: without, one that reads memory it
   // never wrote would be kept, as #1099's was. Its sysroot asked once, and
@@ -192,7 +203,8 @@ export async function reduce(
       const batch: { n: number; path: string; text: string }[] = [];
       let k = n;
       for (; k < count && batch.length < jobs; k++) {
-        const made = reduction(current, k);
+        const step = reduction(current, k);
+        const made = step === undefined ? undefined : withNativeTarget(step, on);
         if (made === undefined || size(made) >= size(text)) continue;
         const path = join(work, `v${checks + batch.length}`, "variant.rs");
         mkdirSync(join(path, ".."), { recursive: true });

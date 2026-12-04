@@ -16,12 +16,12 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 
 import { refuseUnmatched } from "./case-lists";
-import { cases, corpus, nondeterministic } from "./corpus-cases";
+import { cases, corpus, nativeTarget, nondeterministic } from "./corpus-cases";
 import { runSync } from "./child";
 import { mayBeUndefined, miriInstalled, undefinedBehaviour } from "./miri";
 import { agreesUpToHashOrder, buildRewriter, libraryCrate, middleEvent, nightlyOnly, overlapping, readKnown, rewritable, rewrites, rewritten, sampled, type Rewrite } from "./metamorphic";
 import { deadlineOf, reducedRepros, toReduce, type Reduction } from "./reduced";
-import { agree, compileJs, compileJsLibrary, nativeFlags, returned, runJs, runNative, runtimes, show, type Run } from "./programs";
+import { agree, answers, compileJs, compileJsLibrary, nativeFlags, runJs, runNative, runtimes, show, type Run } from "./programs";
 import { buildCompiler, bunTest, caseShard, firstPart, fixture, knownFileOf, root } from "./support";
 import { generatedTexts, record, runKey, shared, verified } from "./verified-runs";
 import { shard } from "../scripts/shard";
@@ -194,8 +194,7 @@ async function wrong(rewrite: Rewrite, name: string, edition: string, target: "h
     // within its limits, an endless iterator a rewrite gives `count()`:
     // its run and the JS's are both cut, where timing says, and no
     // answer to compare (#1252).
-    const unjudged = typeof ran !== "string" && ((target === "wasm32" && !returned(ran.outcome)) || ran.stopped === true);
-    if (typeof ran !== "string" && !unjudged && !overlapping(rewrite, ran)) {
+    if (answers(ran, target) && !overlapping(rewrite, ran)) {
       native = ran;
       again = () => runNative(variant, dir, edition, target, rustc, { of: file, fresh: true });
       tally(rewrite, name, "variant");
@@ -425,11 +424,12 @@ const caseTimeout = 900_000;
 /** `name`'s problems, of each of `rewrites` judged by `judge` (`wrong`),
  * those its known list lists left out, and the failures to reduce, each
  * once every rewrite has run (#1365), with its program where it's one
- * crate (#1088). Till the net's deadline, `by`, the one its reductions
+ * crate (#1088), saying the native target its case is run on, `native`,
+ * so it's reduced on it (#2678). Till the net's deadline, `by`, the one its reductions
  * keep: past it, those left are said unjudged, so a case whose variants
  * each run to their limit ends, saying so, before bun's timeout stops it
  * unsaid (#2679). */
-async function judged(name: string, edition: string, rewrites: readonly Rewrite[], by: number, judge: (rewrite: Rewrite) => Promise<Found | undefined>) {
+async function judged(name: string, edition: string, native: "host" | "wasm32", rewrites: readonly Rewrite[], by: number, judge: (rewrite: Rewrite) => Promise<Found | undefined>) {
   const problems: string[] = [];
   const failing: { at: number; reduction: Reduction }[] = [];
   for (const [i, rewrite] of rewrites.entries()) {
@@ -446,7 +446,7 @@ async function judged(name: string, edition: string, rewrites: readonly Rewrite[
       if (listedAs !== undefined && problem === undefined && listedAs.issue !== "difference 5") {
         problems.push(`${build} ${rewrite} ${name} runs as Rust does now: take it off ${knownFileOf("metamorphic", listedAs.issue)}`);
       } else if (listedAs === undefined && problem !== undefined) {
-        if (found?.program !== undefined) failing.push({ at: problems.length, reduction: toReduce(found.program, build, edition) });
+        if (found?.program !== undefined) failing.push({ at: problems.length, reduction: toReduce(found.program, build, edition, native) });
         problems.push(`${build} ${rewrite} ${name}: ${problem}`);
       }
     }
@@ -457,7 +457,7 @@ async function judged(name: string, edition: string, rewrites: readonly Rewrite[
 for (const { name, edition, native } of all.filter(({ name }) => chosen.has(name))) {
   test(`${name}, rewritten`, async () => {
     const by = deadlineOf(Date.now(), caseTimeout);
-    const { problems, failing } = await judged(name, edition, rewritesRun, by, (rewrite) => wrong(rewrite, name, edition, native, by));
+    const { problems, failing } = await judged(name, edition, native, rewritesRun, by, (rewrite) => wrong(rewrite, name, edition, native, by));
     const repros = await reducedRepros(failing.map((f) => f.reduction), by);
     failing.forEach((f, i) => (problems[f.at] += repros[i]));
     // What isn't listed: an issue to file, and `<builds> <rewrite> <case>`
@@ -846,13 +846,27 @@ firstPart("a case past the net's deadline judges no more of its rewrites, and sa
   const [a, b, c] = ["boxed", "outline", "option"] as const;
   const asked: Rewrite[] = [];
   const by = Date.now() + 200;
-  const { problems } = await judged("late.rs", "2024", [a, b, c], by, async (rewrite) => {
+  const { problems } = await judged("late.rs", "2024", "host", [a, b, c], by, async (rewrite) => {
     asked.push(rewrite);
     await Bun.sleep(300);
     return { problems: new Map([["plain", "ended didn't finish in 10s"]]) };
   });
   expect(asked).toEqual([a]);
   expect(problems).toEqual([`plain ${a} late.rs: ended didn't finish in 10s`, `late.rs: the net's deadline passed with 2 of its 3 rewrites unjudged: ${b}, ${c}`]);
+});
+
+// A failure of a case run natively on wasm32, an address case's, is kept
+// to reduce saying so, as the case did, so it's reduced against wasm32's
+// run, not the host's, whose 64-bit `usize` prints otherwise first (#2678).
+firstPart("a failure of a case run on wasm32 is kept to reduce saying its target", async () => {
+  const dir = fixture("metamorphic-kept-target");
+  mkdirSync(dir, { recursive: true });
+  const program = join(dir, "variant.rs");
+  writeFileSync(program, "fn main() {}\n");
+  const found = async () => ({ problems: new Map([["plain", "ended {\"exit\":0} where native ended {\"exit\":0}"]]), program });
+  const kept = async (native: "host" | "wasm32") => (await judged("wasm.rs", "2024", native, ["boxed"], Date.now() + 60_000, found)).failing.map((f) => nativeTarget(readFileSync(f.reduction.kept, "utf8")));
+  expect(await kept("wasm32")).toEqual(["wasm32"]);
+  expect(await kept("host")).toEqual(["host"]);
 });
 
 // The probes cost the JS what they cost native Rust (#2679): `Seen`, made at

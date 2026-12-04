@@ -72,11 +72,33 @@ export function locatedOtherwise(source: string): string | undefined {
   return /^\/\/@ located-otherwise: ((?:#\d+|difference \d+,?) .+)$/m.exec(source)?.[1];
 }
 
+/** Where a program's native run is built, as its `//@ native: wasm32`
+ * says (ADR 0090): `wasm32-wasip1`'s, whose `usize` is rust-js's, or the
+ * host's. Of a corpus case, which `directives` asks, or a program made of
+ * one, a net's variant kept to reduce, which `withNativeTarget` gives the
+ * line its case had: the one reading of it, which the reducer and
+ * `scripts/run-case.ts` ask of the file they're given (#2678). */
+export function nativeTarget(source: string): "host" | "wasm32" {
+  return /^\/\/@ native: wasm32$/m.test(source) ? "wasm32" : "host";
+}
+
+/** `source`, a program made of a case whose native run is `target`'s, saying
+ * so as the case does (`nativeTarget`): a net's variant, whose rewriter
+ * prints no comment, or a reducer's step of one (#2678). One saying
+ * wasm32, asked of as the host's, is refused: its answers would be another
+ * target's. */
+export function withNativeTarget(source: string, target: "host" | "wasm32"): string {
+  const said = nativeTarget(source);
+  if (said === target) return source;
+  if (said === "wasm32") throw new Error("a program that says `//@ native: wasm32` given as one run on the host");
+  return `//@ native: wasm32\n${source}`;
+}
+
 /** What a case's directives say, or the problems with them. */
 export function directives(source: string): Directives | string {
   const found: Expect[] = [];
   let edition = "2024";
-  let native: "host" | "wasm32" = "host";
+  const native = nativeTarget(source);
   // What a library can't do that a program can, and rust-js refuses it of
   // one built as a library (ADR 0360): the refusal's text.
   let libraryRefused: string | undefined;
@@ -90,7 +112,8 @@ export function directives(source: string): Directives | string {
   for (const [, line] of source.matchAll(/^\/\/@(.*)$/gm)) {
     const [, name, value] = /^ ([a-z-]+)(?:: (.+))?$/.exec(line) ?? [];
     if (name === "edition" && value && ["2015", "2018", "2021", "2024"].includes(value)) edition = value;
-    else if (name === "native" && value === "wasm32") native = "wasm32";
+    // Its target, `nativeTarget`'s.
+    else if (name === "native" && value === "wasm32") continue;
     else if (name === "library-refused" && value) libraryRefused = value;
     else if (name === "library-differs" && value === undefined) libraryDiffers = true;
     else if (name === "instances-keep-cost" && value) instancesKeepCost = value;

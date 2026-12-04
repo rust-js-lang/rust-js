@@ -141,7 +141,7 @@ for (const index of chosen) {
             : await fewest(group, refused);
         const victimOf = named !== undefined && group.includes(named) ? named : undefined;
         if (!listed(known, build, victimOf, beside)) {
-          failing.push({ at: problems.length, reduction: toReduce(inlinedCrate([...(victimOf === undefined ? [] : [victimOf]), ...beside]), build) });
+          failing.push({ at: problems.length, reduction: toReduce(inlinedCrate([...(victimOf === undefined ? [] : [victimOf]), ...beside]), build, "2024", "host") });
           problems.push(`${build}: ${victimOf ?? "-"} refused beside ${beside.join(" ")}, though each compiles alone: ${ran}`);
         }
         continue;
@@ -161,7 +161,7 @@ for (const index of chosen) {
       const others = group.filter((name) => name !== hurt);
       const beside = hurt === undefined ? group : await narrowed(hurt, others, fails);
       if (hurt !== undefined && listed(known, build, hurt, beside)) continue;
-      failing.push({ at: problems.length, reduction: toReduce(inlinedCrate(hurt === undefined ? group : [hurt, ...beside]), build) });
+      failing.push({ at: problems.length, reduction: toReduce(inlinedCrate(hurt === undefined ? group : [hurt, ...beside]), build, "2024", "host") });
       problems.push(
         (hurt === undefined
           ? `${build}: ${group.join(" ")} ended ${show(ran.outcome)} where native ended ${show(whole.run.outcome)}${ran.bytes.stderr.equals(whole.run.bytes.stderr) ? "" : `, its stderr ${JSON.stringify(ran.stderr.slice(0, 300))} where native's is ${JSON.stringify(whole.run.stderr.slice(0, 300))}`}`

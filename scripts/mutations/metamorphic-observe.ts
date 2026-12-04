@@ -3,7 +3,8 @@
 // whose every variant is refused failing; and a list of several cases in
 // one process refused, naming parts.ts (#2618); and a case whose variants
 // run past their limits ending at the net's own deadline, saying where each
-// JS run was (#2679). The rewriter's own Rust,
+// JS run was (#2679); and a wasm32 case's failure kept to reduce saying its
+// target (#2678). The rewriter's own Rust,
 // `scripts/metamorph`, is no source the runner mutates; its tests hold it.
 import type { Mutation } from "../mutations";
 
@@ -95,5 +96,13 @@ export const mutations: Mutation[] = [
     find: "${last === undefined ? \"\" : `\\n  its last panic: at ${last[1]}: ${JSON.stringify(last[2])}`}",
     replace: "",
     tests: ["test/metamorphic.test.ts", "-t", "a failure says the JS's stderr's start, its end and its last panic"],
+  },
+  {
+    name: "metamorphic-reduces-on-the-host",
+    breaks: "the metamorphic net keeps a wasm32 case's failing variant as one judged on the host, and it's reduced to its first `usize` line",
+    file: "test/metamorphic.test.ts",
+    find: "reduction: toReduce(found.program, build, edition, native) });\n",
+    replace: 'reduction: toReduce(found.program, build, edition, "host") });\n',
+    tests: ["test/metamorphic.test.ts", "-t", "a failure of a case run on wasm32 is kept to reduce saying its target"],
   },
 ];

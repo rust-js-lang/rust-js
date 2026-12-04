@@ -1,7 +1,8 @@
 // Mutations of test/programs.ts: a native run kept or not (`runNative`,
 // ADR 0567 amended), never of a case whose run reads the world, nor afresh;
 // and how a program's run is taken and compared (ADR 1198): its status,
-// its own directory, the hook of the panic that ends it, an abort's frames.
+// its own directory, the hook of the panic that ends it, an abort's frames;
+// and a wasm32 run that doesn't return, no answer to judge by (#2678).
 import type { Mutation } from "../mutations";
 export const mutations: Mutation[] = [
   {
@@ -107,5 +108,13 @@ export const mutations: Mutation[] = [
     find: '  const home = (at: string) => (flags.length === 0 ? join(at, `${name}.js`) : join(at, name, "case.js"));\n',
     replace: "  const home = (at: string) => join(at, `${name}.js`);\n",
     tests: ["test/programs.test.ts", "-t", "a case's variants compiled at once each run their own modules"],
+  },
+  {
+    name: "reduce-wasm32-panic-judged",
+    breaks: "a wasm32 program that panics, which aborts with no outcome to judge the JS's by, is compared with the JS's panic as a failure",
+    file: "test/programs.ts",
+    find: '  return typeof run !== "string" && typeof run.outcome !== "string" && run.stopped !== true && (target === "host" || returned(run.outcome));\n',
+    replace: '  return typeof run !== "string" && typeof run.outcome !== "string" && run.stopped !== true && (target === "host" || target === "wasm32");\n',
+    tests: ["test/reduce.test.ts", "-t", "a wasm32 program that panics"],
   },
 ];

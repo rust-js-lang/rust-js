@@ -174,3 +174,52 @@ over one run on each core, the most that run at once, at least 512 MB:
 which its kernel enforces. Test: "a native run past its memory share is
 stopped and said so" (test/child.test.ts), a program that touches twice
 its share 64 MB at a time, stopped within the share.
+
+## Amendment (2026-12-05, #2678): a reduction runs native Rust on the target its program says
+
+A corpus case marked `//@ native: wasm32` is judged against native Rust
+on `wasm32-wasip1`, whose `usize` is rust-js's (ADR 0090), and so are the
+metamorphic net's variants of it; the memory net judges each of its
+programs there. The reducer ran native Rust on the host whatever the
+program, and the variant a net kept carried no target, its rewriter
+printing no comment. So a wasm32 failure was reduced against a 64-bit
+native run, toward its first line a 64-bit `usize` prints otherwise, not
+toward the failure the net found. The 12-03 nightly's `observe-borrows`
+variant of address_of_what_a_quiet_cell_field_lends.rs (#2677) failed at
+`in an array 16 18` where the JS printed 68, and was reported reduced to
+`in a local 8 1` where the JS printed 4.
+
+- **The program says its target, and the reducer reads it**: the one
+  reading of `//@ native: wasm32` is `nativeTarget` (test/corpus-cases.ts),
+  which the corpus's `directives`, `scripts/run-case.ts` and the reducer's
+  `failure` each ask of the file they're given, `--check`'s too. No
+  `--native` flag: the reduced program then says its target to whoever
+  runs it next, `run-case.ts` by hand included.
+- **Each net keeps its failure saying the target it judged it on**:
+  `toReduce(file, build, edition, native)`, its target asked of each net,
+  writes the line where its program lacks it (`withNativeTarget`); one that
+  says wasm32 given as judged on the host is refused. The reducer gives
+  each of its steps the line as well, which the rewriter drops.
+- **On wasm32 a run that doesn't return is no answer**: a panic aborts
+  there, with no outcome to judge the JS's by, so a step that makes a
+  wasm32 program panic is `rejected`, as the corpus allows `native:
+  wasm32` only of a case that runs to its end and the metamorphic net
+  judges no such variant. Both ask `answers` (test/programs.ts).
+
+Tests in test/reduce.test.ts: "a wasm32 case's failure is reduced on
+wasm32, to the line it fails on there", a program whose failure is
+wasm32's alone, after a `usize::MAX` the host prints otherwise; "a wasm32
+program that panics is no failure to keep"; and "a net's failure is kept
+to reduce saying the native target it was judged on"; and in
+test/metamorphic.test.ts "a failure of a case run on wasm32 is kept to
+reduce saying its target". Each failed before. Seven mutations, in
+scripts/mutations/reduce.ts and net-reductions.ts, new, and in
+corpus-directives.ts, native-runs.ts and metamorphic-observe.ts.
+
+Measured on the 15-core Mac with the net's `observe-borrows` variant of
+address_of_what_a_cell_lends.rs (#2697), failing at `in an rc 4 2` where
+the JS prints 100: before, `--check` said `array 8` against the JS's 4,
+its first line, and a 300 s reduction kept that; after, the net's own run
+reduces each of its three builds to `in an rc 4 2` against 100, each check
+costing what it did. The variant still barely shrinks in 300 s, each step
+a 7 s Miri check (#2699).

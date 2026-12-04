@@ -182,7 +182,7 @@ for (let seed = start; seed < start + seeds; seed++) {
     // within a statement (#1088).
     const build = "build" in again ? again.build : "build" in verdict ? verdict.build : "plain";
     const further =
-      again.kind === "differs" || again.kind === "crash" ? (await reducedRepros([toReduce(repro, build)], deadlineOf(started, seedTimeout)))[0] : "";
+      again.kind === "differs" || again.kind === "crash" ? (await reducedRepros([toReduce(repro, build, "2024", "host")], deadlineOf(started, seedTimeout)))[0] : "";
     expect(`${verdict.kind}, ${reduced} from ${size(program)} statements to ${size(smallest)} in ${repro}:\n\n${print(smallest, seed)}\n${detail(again)}${further}`).toBe("");
   }, seedTimeout);
 }

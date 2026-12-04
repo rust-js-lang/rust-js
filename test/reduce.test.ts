@@ -4,7 +4,7 @@
 // still fails as the oracle says.
 import { beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildRewriter, rewriter } from "./metamorphic";
@@ -14,6 +14,7 @@ import { checked, failure, reduce, size } from "../scripts/reduce";
 import { installMiri, miriInstalled, undefinedBehaviour } from "./miri";
 import { reducedRepros, toReduce } from "./reduced";
 import { partSetting } from "./part-settings";
+import { nativeTarget } from "./corpus-cases";
 
 beforeAll(() => {
   buildCompiler();
@@ -64,14 +65,80 @@ test("a test's failures are reduced at once, within what's left of its timeout",
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "refused.rs");
   writeFileSync(file, refused);
-  const both = await reducedRepros([toReduce(file, "plain"), toReduce(file, "std")], Date.now() + 280_000);
+  const both = await reducedRepros([toReduce(file, "plain", "2024", "host"), toReduce(file, "std", "2024", "host")], Date.now() + 280_000);
   for (const repro of both) {
     expect(repro).toContain("set_hook");
     expect(repro).not.toContain("short");
   }
-  const [late] = await reducedRepros([toReduce(file, "plain")], Date.now() + 30_000);
+  const [late] = await reducedRepros([toReduce(file, "plain", "2024", "host")], Date.now() + 30_000);
   expect(late).toStartWith("\nnot reduced (no time left in the test's timeout): bun scripts/reduce.ts ");
 }, 300_000);
+
+// A wasm32 case (`//@ native: wasm32`) is judged against native Rust on
+// wasm32, whose `usize` is rust-js's, and so is its reduction (#2678): run
+// on the host, the 12-03 nightly's `observe-borrows` variant of
+// address_of_what_a_quiet_cell_field_lends.rs, failing at `in an array 16
+// 18` where the JS printed 68, was reduced to its first line a 64-bit
+// `usize` prints otherwise, `in a local 8 1` where the JS printed 4. This
+// program's own failure is wasm32's alone, its environment empty
+// (test/wasi-run.ts) where the JS's has `PATH`, after a line the host
+// prints otherwise; its reduction keeps that failure, and says its target.
+const wasm32Only = `//@ native: wasm32
+fn main() {
+    let width = usize::MAX;
+    println!("{width}");
+    let lines = 3;
+    println!("{lines}");
+    let set = std::env::var_os("PATH").is_some();
+    println!("{set}");
+}
+`;
+
+test("a wasm32 case's failure is reduced on wasm32, to the line it fails on there", async () => {
+  const dir = fixture("reduce-wasm32");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "wasm32_only.rs");
+  writeFileSync(file, wasm32Only);
+  const there = { kind: "prints", native: "false", js: "true" } as const;
+  expect(failure(file, "plain", "2024", join(dir, "whole"))).toEqual(there);
+  const reduced = await reduce(file, { jobs: 4, budget: 120 });
+  if (typeof reduced === "string") throw new Error(reduced);
+  expect(reduced.failure).toEqual(there);
+  expect(nativeTarget(reduced.program)).toBe("wasm32");
+  expect(reduced.program).toContain('var_os("PATH")');
+  for (const gone of ["usize::MAX", "lines"]) expect(reduced.program).not.toContain(gone);
+}, underLoad(300_000));
+
+// On wasm32 a panic aborts, with no outcome to judge the JS's by, as the
+// corpus's `//@ native: wasm32` is only of a case that runs to its end and
+// the metamorphic net judges no such variant: a step of a wasm32 case
+// that panics is no failure to keep (#2678).
+test("a wasm32 program that panics is no failure to keep", () => {
+  const dir = fixture("reduce-wasm32-panics");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "panics.rs");
+  writeFileSync(file, `//@ native: wasm32\nfn main() {\n    let v: Vec<u8> = Vec::new();\n    println!("{}", v[v.len()]);\n}\n`);
+  expect(failure(file, "plain", "2024", join(dir, "run"))).toBe("rejected");
+}, underLoad(120_000));
+
+// Each net keeps its failure's program saying the native target it judged
+// it on, as its case said it, the rewriter printing no comment: the
+// metamorphic net's variant of a wasm32 case, the memory net's program,
+// each run natively on wasm32 (#2678).
+test("a net's failure is kept to reduce saying the native target it was judged on", () => {
+  const dir = fixture("reduce-kept-target");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "variant.rs");
+  writeFileSync(file, "fn main() {}\n");
+  const kept = (native: "host" | "wasm32") => readFileSync(toReduce(file, "plain", "2024", native).kept, "utf8");
+  expect(kept("wasm32")).toBe("//@ native: wasm32\nfn main() {}\n");
+  expect(kept("host")).toBe("fn main() {}\n");
+  // Said once, of one that says it already; and one saying wasm32 is no
+  // program judged on the host.
+  writeFileSync(file, "//@ native: wasm32\nfn main() {}\n");
+  expect(kept("wasm32")).toBe("//@ native: wasm32\nfn main() {}\n");
+  expect(() => kept("host")).toThrow("given as one run on the host");
+});
 
 test("a program that runs as native Rust does isn't reduced", async () => {
   const dir = fixture("reduce-passes");

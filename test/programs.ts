@@ -94,6 +94,15 @@ export function runProcess(cmd: string[], at: string, limit = timeout): Run {
 /** Whether a run ended as a `main` that returned does, its status 0. */
 export const returned = (outcome: Outcome | string): boolean => typeof outcome !== "string" && same(outcome, { exit: 0 });
 
+/** Whether `run`, native Rust's on `target`, is an answer to judge a JS
+ * run by: a program rustc built, which ended by itself; and on wasm32,
+ * where a panic aborts (test/wasi-run.ts), as `//@ native: wasm32` is only
+ * of a case that runs to its end, one that returned. The metamorphic net
+ * and the reducer each ask it (#2678). */
+export function answers(run: Run | string, target: "host" | "wasm32"): run is Run {
+  return typeof run !== "string" && typeof run.outcome !== "string" && run.stopped !== true && (target === "host" || returned(run.outcome));
+}
+
 /** How a run that aborted ended, natively or as JS (`runProcess`). */
 const abortCode = 134;
 export const aborted: Outcome = { exit: abortCode };

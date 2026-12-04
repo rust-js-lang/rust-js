@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { directives } from "../test/corpus-cases";
+import { nativeTarget } from "../test/corpus-cases";
 import { agree, compileJs, jsLimit, runJs, runNative, runtimes, show, type Run } from "../test/programs";
 import { target } from "../test/support";
 
@@ -66,8 +66,7 @@ if (path.endsWith(".rs")) {
     process.exit(0);
   }
   // Run natively as the corpus runs it: `//@ native: wasm32`'s on wasm32.
-  const cased = directives(readFileSync(path, "utf8"));
-  const native = runNative(path, join(dir, "native"), edition, typeof cased === "string" ? "host" : cased.native);
+  const native = runNative(path, join(dir, "native"), edition, nativeTarget(readFileSync(path, "utf8")));
   if (typeof native === "string") {
     console.error(native);
     process.exit(1);

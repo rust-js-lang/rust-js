@@ -170,7 +170,7 @@ for (const seed of chosen) {
       // A wrong answer of a known form passes; another is kept and reduced.
       const form = firstOtherwise(native.stdout, ran.stdout, forms);
       if (form !== undefined && knownAs("wrong", form) !== undefined) continue;
-      wrongs.push({ at: problems.length, reduction: toReduce(file, build) });
+      wrongs.push({ at: problems.length, reduction: toReduce(file, build, "2024", "wasm32") });
       problems.push(wrong(seed, build, text, native, ran, form));
     }
     const repros = await reducedRepros(wrongs.map((w) => w.reduction), deadlineOf(started, seedTimeout));
