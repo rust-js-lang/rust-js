@@ -7,6 +7,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { batches, buildsUnmutated, type Change, changedLines, changedMutations, enclosingFunction, listsUnchanged, mutations, ofTouched, ownMutations, refusedFlags, schema, setPasses, site, siteLines, type Sited, testBlocks, testResults, testSet, together, typechecked, unitTestsModule, aloneProblem, aloneRefusal } from "../scripts/mutations";
 import { phases } from "../scripts/push";
+import { underLoad } from "../scripts/timing";
 import { fixture, root } from "./support";
 
 const mutation = (name: string, file: string, find = "a", replace = "b", tests = ["test/y.test.ts"]) => ({ name, breaks: "", file, find, replace, tests });
@@ -400,12 +401,15 @@ test("a push type-checks the mutations of each file its change touches, and of e
   expect(aloneRefusal(["--typecheck=origin/main", "in-a"], "--typecheck=<base>")).toBe(typecheckAlone);
   expect(aloneRefusal(["--retire=a,b", "--limit=60", "--retire=c"], "--retire=<name>[,<name>..]")).toBeUndefined();
   expect(aloneRefusal(["--retire=a", "in-a"], "--retire=<name>[,<name>..]")).toStartWith("--retire=<name>[,<name>..] runs alone");
-  const limited = Bun.spawnSync([process.execPath, "scripts/mutations.ts", "--typecheck=HEAD", "--limit=120"], { cwd: root, env: { ...process.env, RUST_JS_LEASED: String(process.pid) }, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+  // Its time as the load makes it (`underLoad`): a fixed 60 s stopped it in
+  // each check of a change to three lists, 39 s alone, beside the rest
+  // (#2684).
+  const limited = Bun.spawnSync([process.execPath, "scripts/mutations.ts", "--typecheck=HEAD", "--limit=120"], { cwd: root, env: { ...process.env, RUST_JS_LEASED: String(process.pid) }, stdout: "pipe", stderr: "pipe", timeout: underLoad(90_000) });
   expect([limited.exitCode, limited.stdout.toString()]).toEqual([0, expect.stringContaining("type-checked in")]);
   expect(phases.indexOf("mutants")).toBeGreaterThan(phases.indexOf("build"));
   expect(phases.indexOf("mutants")).toBeLessThan(phases.indexOf("check"));
   expect(readFileSync(join(root, "scripts/push.ts"), "utf8")).toContain('if (mutantsAgain(since)) run("mutants", ["bun", "scripts/mutations.ts", `--typecheck=${base}`]);');
-});
+}, underLoad(120_000));
 
 test("a change's mutants are type-checked many to a check, and one that doesn't type-check is named alone", async () => {
   const dir = fixture("mutation-typecheck");

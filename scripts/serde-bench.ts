@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { buildSerde } from "../test/serde-crate";
 import { compiler, root } from "../test/support";
-import { machine } from "./shard";
+import { allCores, machine } from "./shard";
 
 const probes = join(root, "test", "serde-probes");
 const work = join(root, "target", "serde-bench");
@@ -92,7 +92,7 @@ const versions = {
   node: run(["node", "--version"]),
   rustc: run(["rustc", "--version"]),
   rustJs: run(["git", "rev-parse", "--short", "HEAD"], root),
-  machine: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, cores: machine().cores, memoryGB: Math.round(machine().totalGB) },
+  machine: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, cores: allCores(), memoryGB: Math.round(machine().totalGB) },
 };
 
 // Each runtime's own peak with no work: a document of one item written once.

@@ -160,4 +160,28 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/timing.test.ts", "-t", "stops a job's group as the job ends"],
   },
+  {
+    name: "pool-room-counted-at-start",
+    breaks: "check:fast's pool runs its jobs in every core the machine had as it began, whatever work beside it takes meanwhile (#2684)",
+    file: "scripts/checkFast.ts",
+    find: "      const room = share(free());\n",
+    replace: "      const room = share(all);\n",
+    tests: ["test/timing.test.ts", "-t", "starts each job in the cores the machine has free"],
+  },
+  {
+    name: "pool-job-untold-its-cores",
+    breaks: "a job of check:fast's isn't told the cores the pool counts it holding, and what it starts sizes to the whole machine: the mutations' job, counted as four, ran a test on every core beside its builds (#2684)",
+    file: "scripts/checkFast.ts",
+    find: "...coresEnv(holds), ",
+    replace: "",
+    tests: ["test/timing.test.ts", "-t", "starts each job in the cores the machine has free"],
+  },
+  {
+    name: "pool-said-fan-out-measured-down",
+    breaks: "a job said to fan out is told the cores its last small runs measured, the change's mutations 2 for a run of 96, two tests at once and stopped at its limit (#2684)",
+    file: "scripts/checkFast.ts",
+    find: "    return Math.min(share(free()), said > 1 ? Math.max(said, kept) : kept);\n",
+    replace: "    return Math.min(share(free()), kept);\n",
+    tests: ["test/timing.test.ts", "-t", "said to fan out at least the cores"],
+  },
 ];

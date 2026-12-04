@@ -263,6 +263,90 @@ console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
   }
 }, underLoad(60_000));
 
+// The pool runs its jobs in the cores the machine has free as it asks
+// (scripts/shard.ts' `machine`), not in every core it counted as it began,
+// and tells each job the cores it counts it holding, so what the job starts
+// sizes to them (#2684). Of 3 cores free, `wide`, measured at 2.3, and
+// `narrow`, at 0.4, start together, told 3 and 1; `after`, of one core,
+// fits only once `wide` has ended, though the run was given 8 as its
+// machine's own.
+test("check:fast's pool starts each job in the cores the machine has free, and tells it the cores it holds", async () => {
+  const dir = fixture("check-pool-free-cores");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const times = join(dir, "times");
+  recordJobTimes(
+    [
+      { name: "wide", seconds: 30, cores: 2.3 },
+      { name: "narrow", seconds: 20, cores: 0.4 },
+      { name: "after", seconds: 10, cores: 1 },
+    ],
+    { store: times, free: () => Infinity },
+  );
+  const told = (name: string) => `echo "$RUST_JS_CORES $CARGO_BUILD_JOBS $RUST_TEST_THREADS" > ${join(dir, name)}`;
+  const child = join(dir, "pool.ts");
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const job = (name: string, cmd: string[]) => ({ name, cmd, env: {}, timeout: 120, weight: 1, memory: 0 });
+const ran = await run([
+  job("wide", ["sh", "-c", ${JSON.stringify(`${told("wide")}; sleep 0.5; touch ${join(dir, "wide-done")}`)}]),
+  job("narrow", ["sh", "-c", ${JSON.stringify(told("narrow"))}]),
+  job("after", ["test", "-e", ${JSON.stringify(join(dir, "wide-done"))}]),
+], "unused", { all: 8, free: () => 3 }, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(times)}, ${JSON.stringify(join(dir, "leases"))});
+console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
+`,
+  );
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, RUST_JS_LEASED: "" } });
+  const timer = setTimeout(() => p.kill("SIGKILL"), 30_000);
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  clearTimeout(timer);
+  expect(out.trim().split("\n").at(-1)).toBe("wide 0, narrow 0, after 0");
+  expect(["wide", "narrow"].map((name) => readFileSync(join(dir, name), "utf8").trim())).toEqual(["3 3 3", "1 1 1"]);
+}, underLoad(60_000));
+
+// A job said to fan out to more than a core is told at least that many,
+// whatever its last runs measured: the change's mutations, measured at 1.2
+// cores over runs of a few, were told 2 for a run of 96, which ran two
+// tests at once and was stopped at its limit (#2684). A job of a core,
+// measured at less, is told one.
+test("check:fast tells a job said to fan out at least the cores it's said to, whatever its last runs measured", async () => {
+  const dir = fixture("check-pool-said-cores");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const times = join(dir, "times");
+  recordJobTimes(
+    [
+      { name: "fans", seconds: 30, cores: 1.2 },
+      { name: "one", seconds: 20, cores: 0.4 },
+    ],
+    { store: times, free: () => Infinity },
+  );
+  const told = (name: string) => `echo "$RUST_JS_CORES" > ${join(dir, name)}`;
+  const child = join(dir, "pool.ts");
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const job = (name: string, cmd: string[], weight: number) => ({ name, cmd, env: {}, timeout: 120, weight, memory: 0 });
+const ran = await run([
+  job("fans", ["sh", "-c", ${JSON.stringify(told("fans"))}], 7),
+  job("one", ["sh", "-c", ${JSON.stringify(told("one"))}], 1),
+], "unused", { all: 15, free: () => 15 }, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(times)}, ${JSON.stringify(join(dir, "leases"))});
+console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
+`,
+  );
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, RUST_JS_LEASED: "" } });
+  const timer = setTimeout(() => p.kill("SIGKILL"), 30_000);
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  clearTimeout(timer);
+  expect(out.trim().split("\n").at(-1)).toBe("fans 0, one 0");
+  expect(["fans", "one"].map((name) => readFileSync(join(dir, name), "utf8").trim())).toEqual(["7", "1"]);
+}, underLoad(60_000));
+
 // A job's group goes as the job ends, its watcher with it, while the check
 // runs on: each job's watcher stayed until the check ended, and asked each
 // second whether it had, 121 of them at once (#2637). Ten quick jobs end

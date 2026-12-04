@@ -48,7 +48,7 @@ import { machineStore } from "../test/bounded";
 import { baselines, dependantsOf, type Reach, readersOf } from "./dependants";
 import { importsOf } from "./iteratorSlice";
 import { expected, type JobTimes, readJobTimes } from "./jobTimes";
-import { machine, pushSuiteFiles } from "./shard";
+import { allCores, pushSuiteFiles } from "./shard";
 import { type Change, type Changed, caseFiles, caseUnit, changesDiff, functionsOf, type Hunk, hunksOf, mapStore, nearestMap, noMap, pick, reachOfFunctions, readsOf, type Sources, sourcesAt, type TestMap, toolchainOf, unitsReaching } from "./testMap";
 import { crateOf, isCompilerSource } from "./compiler-crates";
 
@@ -518,7 +518,7 @@ function selectOf(map: TestMap | undefined, base: string, sanity: string | undef
     const changed = Bun.spawnSync(["git", "diff", "--name-only", now], { cwd: root, stdout: "pipe" }).stdout.toString().split("\n").filter(Boolean);
     const said = both.all ? capOf(changed, files, cases, map) : both;
     const functions = said.functions ?? functionsOf(map, changed.filter((file) => isCompilerSource(file)));
-    return { ...budgeted({ ...said, functions }, reachOfFunctions(map, functions), costsOf(readJobTimes(), cases.length), machine().cores), map: map.commit, behind };
+    return { ...budgeted({ ...said, functions }, reachOfFunctions(map, functions), costsOf(readJobTimes(), cases.length), allCores()), map: map.commit, behind };
   }
   const since = rule === "push" ? mergeBase(base) : undefined;
   if (since !== undefined) {
@@ -705,8 +705,8 @@ export const unmeasured = { file: 10, case: 0.3 };
 export function costsOf(times: Record<string, JobTimes>, cases: number): Costs {
   const usual = (name: string) => expected(times[name]).usual;
   const parts = Object.keys(times).filter((name) => /^corpus \d+\/(\d+)$/.test(name));
-  const whole = parts.filter((name) => name.endsWith(`/${machine().cores}`)).map(usual).filter(Number.isFinite);
-  const perCase = whole.length > 0 && cases > 0 ? (whole.reduce((sum, seconds) => sum + seconds, 0) * (machine().cores / whole.length)) / cases : unmeasured.case;
+  const whole = parts.filter((name) => name.endsWith(`/${allCores()}`)).map(usual).filter(Number.isFinite);
+  const perCase = whole.length > 0 && cases > 0 ? (whole.reduce((sum, seconds) => sum + seconds, 0) * (allCores() / whole.length)) / cases : unmeasured.case;
   return { file: (file) => (Number.isFinite(usual(file)) ? usual(file) : unmeasured.file), case: perCase };
 }
 

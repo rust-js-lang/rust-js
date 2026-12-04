@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { availableParallelism, freemem, platform, totalmem } from "node:os";
+import { leaseStore, liveLeases } from "./leases";
 
 /** Shard `index`, from 1, of `count`: the items, sorted, dealt out in turn,
  * so each is in exactly one shard, whatever order they're given in. */
@@ -475,19 +476,156 @@ export function memoryBudget(total = totalmem(), free = availableMemory()): numb
  * what it keeps running, a native run or a kept compiler (#2301): the
  * memory the machine's runs may hold together (`memoryBudget`) shared by
  * one on each core, as the most that run at once, at least 512 MB. */
-export function testShareBytes(budgetGB = memoryBudget(), cores = machine().cores): number {
+export function testShareBytes(budgetGB = memoryBudget(), cores = allCores()): number {
   return Math.max(512 * 2 ** 20, Math.floor((budgetGB * 2 ** 30) / cores));
 }
 
-/** The machine a run sizes itself by, as it starts: its cores,
- * `availableParallelism()`, a container's share of them where it has one,
- * and its memory, in GB, all of it and what's free (`availableMemory`).
- * The one authority on how much of the machine there is: every runner asks
- * `atOnce` how many of a kind of job to start together, or `machine()`
- * itself, never the OS (test/shards.test.ts holds it). */
+/** The machine's own cores, `availableParallelism()`, a container's share
+ * of them where it has one, whoever is using them: what a load is a
+ * multiple of (scripts/timing.ts' `loadScale`), what a test process's
+ * memory share divides by (`testShareBytes`), and what a check cuts its
+ * work by, so a part's name, `corpus 3/18`, and its usual stay the same
+ * however busy the machine is. How many of them a run may use is
+ * `machine().cores`. */
+export function allCores(): number {
+  return availableParallelism();
+}
+
+/** Where a run is told the cores it may use by the run that started it:
+ * check:fast's pool gives each job the cores it counts the job holding
+ * (`coresEnv`), so what the job starts at once, its tests, its parts, its
+ * builds, sizes to its share, not to the whole machine's (#2684). Set by
+ * the run that starts the work, never by hand: a run started by hand
+ * measures the machine (`machine`). */
+export const coresGiven = "RUST_JS_CORES";
+
+/** What a run tells the work it starts of the `cores` it may use: rust-js's
+ * own runners in `RUST_JS_CORES` (`machine`), and the tools it runs in
+ * their own words, Cargo's builds in `CARGO_BUILD_JOBS` and Rust's test
+ * harness in `RUST_TEST_THREADS`, each the machine's every core when not
+ * told. In a check of a compiler change, clippy, `cargo test` and the
+ * crates for WASI, each counted as two cores, each ran rustc on all 15
+ * cores, and the mutations' job, counted as four, ran a test on every core
+ * beside its builds: the load at 30 for six minutes, a job stopped at its
+ * limit on a quiet machine (2026-12-04). */
+export function coresEnv(cores: number): Record<string, string> {
+  const n = String(Math.max(1, Math.ceil(cores - 1e-9)));
+  return { [coresGiven]: n, CARGO_BUILD_JOBS: n, RUST_TEST_THREADS: n };
+}
+
+/** Each process's parent and the CPU seconds it has used, by its pid, of
+ * `ps -Axo pid=,ppid=,time=`'s lines; its time `[[dd-]hh:]mm:ss.cc`. */
+export type ProcessTimes = Map<number, { parent: number; cpu: number }>;
+export function processTimes(ps: string): ProcessTimes {
+  const times: ProcessTimes = new Map();
+  for (const line of ps.split("\n")) {
+    const row = line.trim().match(/^(\d+)\s+(\d+)\s+(?:(\d+)-)?([\d:.]+)$/);
+    if (!row) continue;
+    const seconds = row[4]!.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+    times.set(Number(row[1]), { parent: Number(row[2]), cpu: Number(row[3] ?? 0) * 86_400 + seconds });
+  }
+  return times;
+}
+
+/** The machine's processes at a moment, `at` ms. */
+export type Reading = { at: number; processes: ProcessTimes };
+
+/** How many cores the work outside rust-js's runs kept busy between two
+ * readings: every process's CPU seconds over the time between, but those
+ * of the trees of `ours`, the pids of this run and of the runs that hold
+ * the machine's leases, whose shares the leases count already
+ * (scripts/leases.ts' `sharers`), and the kernel's, pid 0, whose work is
+ * every process's, the run's own I/O too. A process started between the
+ * two counts all it used; one that ended between them, nothing, so short
+ * work outside is counted short, never the run's own counted as another's.
+ * The M5 Pro's NativeLink helper, up to 7 build actions for other Macs, its
+ * 12 GiB Scala.js links among them, ran beside a check that took every
+ * core, the load 42 to 57 on 18 and tests stopped at their limits (#2684). */
+export function othersBusy(before: Reading, after: Reading, ours: number[]): number {
+  const roots = new Set(ours);
+  // Up its parents, to launchd's, pid 1, or to a root of ours.
+  const isOurs = (pid: number): boolean => {
+    for (let at = pid, steps = 0; at > 1 && steps < 64; steps++) {
+      if (roots.has(at)) return true;
+      at = after.processes.get(at)?.parent ?? before.processes.get(at)?.parent ?? 0;
+    }
+    return false;
+  };
+  let seconds = 0;
+  for (const [pid, { cpu }] of after.processes) {
+    if (pid === 0 || isOurs(pid)) continue;
+    seconds += Math.max(0, cpu - (before.processes.get(pid)?.cpu ?? 0));
+  }
+  return seconds / Math.max(0.001, (after.at - before.at) / 1000);
+}
+
+/** The cores a run may use of the machine's `all`: those `given` it by
+ * the run that started it (`coresGiven`); else the machine's less what
+ * the work outside rust-js's runs keeps busy, `others()`, to the nearest
+ * core, at least one, so a quiet machine's agent and system, a third of a
+ * core, take none from it. A given count that isn't a whole number of
+ * cores, at least one, is refused, never guessed at. */
+export function usableCores(all: number, given: string | undefined, others: () => number): number {
+  if (given !== undefined && given !== "") {
+    const cores = Number(given);
+    if (!Number.isInteger(cores) || cores < 1) throw new Error(`${coresGiven}=${given}: the cores a run's starter gives it are a whole number, at least 1`);
+    return cores;
+  }
+  return Math.max(1, Math.round(all - others()));
+}
+
+/** What the work outside rust-js's runs keeps busy now, in cores, read
+ * from `read()`'s readings of the machine's processes, `ours()` the roots
+ * of the runs' trees (`othersBusy`): of the first ask, two readings
+ * `first` ms apart; of a later one, the last reading and a new one, where
+ * it's `every` ms old, else the last answer, so a pool that asks as each
+ * job waits reads `ps`, some 20 ms, at most each `every` ms. */
+export function othersWatch(read: () => Reading, ours: () => number[], now: () => number = Date.now, wait: (ms: number) => void = Bun.sleepSync, first = 250, every = 2000): () => number {
+  let last: Reading | undefined;
+  let answer = 0;
+  return () => {
+    if (last === undefined) {
+      last = read();
+      wait(first);
+    } else if (now() - last.at < every) return answer;
+    const next = read();
+    answer = othersBusy(last, next, ours());
+    last = next;
+    return answer;
+  };
+}
+
+/** The machine's processes now, by `ps`. */
+function readProcesses(): Reading {
+  const ps = spawnSync("ps", ["-Axo", "pid=,ppid=,time="], { encoding: "utf8" });
+  return { at: Date.now(), processes: processTimes(ps.stdout ?? "") };
+}
+
+/** This process's and its run's lease holder's (`RUST_JS_LEASED`), and the
+ * machine's live leases' holders: the roots of rust-js's runs' trees. */
+function runRoots(): number[] {
+  const held = existsSync(leaseStore) ? liveLeases().map((lease) => lease.pid) : [];
+  return [process.pid, Number(process.env.RUST_JS_LEASED) || 0, ...held].filter((pid) => pid > 1);
+}
+
+const others = othersWatch(readProcesses, runRoots);
+
+/** The machine a run sizes itself by: the cores it may use
+ * (`usableCores`), and its memory, in GB, all of it and what's free
+ * (`availableMemory`). Its cores: those its starter gave it; else, of a
+ * run in the machine's lease (`RUST_JS_LEASED`, scripts/leases.ts), the
+ * runs that size themselves by the machine (ADR 1146), the machine's less
+ * what the work outside rust-js's runs keeps busy, measured as it's
+ * asked, so asked again as a run goes they follow the work beside it, as
+ * check:fast's pool asks before each job it starts; and of work in no
+ * run, a test run by hand, light beside a run, or a CI runner's suite, the
+ * machine's every core, `ps` unread. The one authority on how much of the
+ * machine there is: every runner asks `atOnce` how many of a kind of job
+ * to start together, or `machine()` itself, never the OS
+ * (test/shards.test.ts holds it). */
 export type Machine = { cores: number; totalGB: number; freeGB: number };
 export function machine(): Machine {
-  return { cores: availableParallelism(), totalGB: totalmem() / 2 ** 30, freeGB: availableMemory() / 2 ** 30 };
+  return { cores: usableCores(allCores(), process.env[coresGiven], process.env.RUST_JS_LEASED ? others : () => 0), totalGB: totalmem() / 2 ** 30, freeGB: availableMemory() / 2 ** 30 };
 }
 
 /** Each kind of job a runner starts many of, what it keeps busy and what

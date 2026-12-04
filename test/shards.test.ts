@@ -14,7 +14,7 @@ import { jobs } from "../scripts/checkFast";
 import { runs } from "../scripts/iteratorSlice";
 import { balancedByGroup, browsers, casePartCores, dealtByGroup, fewestShards, restFiles, shardFacts, shareOfShard, type ShardRun, slots, SUITE_DEADLINE_SECONDS, testFileSeconds, testShardFiles, timingsArgs, timingsByShard, timingsKept, wholeCorpusCaseSeconds, wholeCorpusParts, controlParts } from "../scripts/shard";
 import { corpusCaseNames, testTimeout } from "../scripts/mutations";
-import { atOnce, caseFiles, caseParts, casePoolJobs, casePoolParts, casePoolWidth, caseShardParts, compilerBuilds, compilerBuildsAsked, memoryBudget, nightly, parts, peakGB, pooledParts, shard, timedShard, balanced } from "../scripts/shard";
+import { atOnce, caseFiles, coresEnv, othersBusy, othersWatch, processTimes, usableCores, caseParts, casePoolJobs, casePoolParts, casePoolWidth, caseShardParts, compilerBuilds, compilerBuildsAsked, memoryBudget, nightly, parts, peakGB, pooledParts, shard, timedShard, balanced } from "../scripts/shard";
 import { bunTest, fixture, root } from "./support";
 
 const files = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `test/${name}.test.ts`);
@@ -322,6 +322,79 @@ test("each kind of job runs as many at once as the machine's cores and memory ho
   expect(atOnce("compilerBuild", { cores: 14, totalGB: 36, freeGB: 6 })).toBe(1);
   expect(atOnce("test", { cores: 14, totalGB: 36, freeGB: 3 })).toBe(11);
   expect(atOnce("test", { cores: 1, totalGB: 2, freeGB: 1 })).toBe(1);
+});
+
+// A run's cores are what the machine has free, not all of it (#2684): the
+// M5 Pro's NativeLink helper ran build actions for other Macs beside a
+// check that sized itself to every core, the load 42 to 57 on 18 and tests
+// stopped at their limits. Of two readings of the machine's processes 2 s
+// apart, this run's tree (100) used 10 cores and a lease holder's (200) 3,
+// which the leases count already; the helper's (300) 7, the kernel's 2 of
+// every process's, and launchd 0.1. So the run may use 18 less 7.1, 11;
+// on a quiet machine, a third of a core busy elsewhere, all 18; and of a
+// job its pool started, the cores the pool gave it, the machine unread.
+test("a run's cores are the machine's less what the work outside rust-js's runs keeps busy, or those its starter gave it", () => {
+  const ps = (rows: [number, number, string][]) => rows.map(([pid, parent, time]) => `  ${pid}  ${parent} ${time}`).join("\n");
+  const before = processTimes(
+    ps([[0, 0, "10:00.00"], [1, 0, "1:00.00"], [100, 50, "0:01.00"], [101, 100, "0:00.00"], [200, 1, "0:00.00"], [201, 200, "0:00.00"], [300, 1, "1-02:03:04.00"], [301, 300, "0:00.00"]]),
+  );
+  expect(before.get(300)).toEqual({ parent: 1, cpu: 86_400 + 2 * 3600 + 3 * 60 + 4 });
+  const after = processTimes(
+    ps([
+      [0, 0, "10:04.00"],
+      [1, 0, "1:00.20"],
+      [100, 50, "0:05.00"],
+      [101, 100, "0:12.00"],
+      // Started between the two, a child of the run's: the run's.
+      [102, 101, "0:04.00"],
+      [200, 1, "0:04.00"],
+      [201, 200, "0:02.00"],
+      [300, 1, "1-02:03:13.00"],
+      [301, 300, "0:04.00"],
+      // Started between the two, a child of the helper's: another's.
+      [302, 301, "0:01.00"],
+    ]),
+  );
+  const others = othersBusy({ at: 0, processes: before }, { at: 2000, processes: after }, [100, 200]);
+  expect(others).toBeCloseTo(7.1, 5);
+  expect(usableCores(18, undefined, () => others)).toBe(11);
+  expect(usableCores(18, undefined, () => 0.3)).toBe(18);
+  expect(usableCores(4, undefined, () => 9)).toBe(1);
+  expect(usableCores(18, "4", () => { throw new Error("the machine read for a run its starter gave cores") })).toBe(4);
+  for (const wrong of ["0", "2.5", "all"]) expect(() => usableCores(18, wrong, () => 0)).toThrow(`RUST_JS_CORES=${wrong}: the cores a run's starter gives it are a whole number, at least 1`);
+});
+
+// What the work outside keeps busy is read as the run goes, not once: the
+// helper takes actions at any time. Of the first ask, two readings 250 ms
+// apart; of a later one within 2 s, the last answer, `ps` unread; past
+// them, the last reading and a new one.
+test("what the work outside keeps busy is read again as a run goes, each two seconds at most", () => {
+  let clock = 0;
+  const cpu = [0, 0.5, 0.5, 9.5];
+  const reads: number[] = [];
+  const read = () => {
+    reads.push(clock);
+    return { at: clock, processes: processTimes(`300 1 0:${cpu[reads.length - 1]!.toFixed(2).padStart(5, "0")}`) };
+  };
+  const others = othersWatch(read, () => [], () => clock, (ms) => (clock += ms));
+  expect(others()).toBeCloseTo(2, 5);
+  clock = 1000;
+  expect(others()).toBeCloseTo(2, 5);
+  expect(reads).toEqual([0, 250]);
+  clock = 3250;
+  expect(others()).toBeCloseTo(0, 5);
+  clock = 6250;
+  expect(others()).toBeCloseTo(3, 5);
+  expect(reads).toEqual([0, 250, 3250, 6250]);
+});
+
+// What a run starts is told the cores it may use, in rust-js's word and in
+// each tool's: Cargo's builds and Rust's test harness otherwise take every
+// core, whatever the job's share.
+test("a job is told its cores in rust-js's word and in Cargo's and the test harness's", () => {
+  expect(coresEnv(2.3)).toEqual({ RUST_JS_CORES: "3", CARGO_BUILD_JOBS: "3", RUST_TEST_THREADS: "3" });
+  expect(coresEnv(2)).toEqual({ RUST_JS_CORES: "2", CARGO_BUILD_JOBS: "2", RUST_TEST_THREADS: "2" });
+  expect(coresEnv(0.4)).toEqual({ RUST_JS_CORES: "1", CARGO_BUILD_JOBS: "1", RUST_TEST_THREADS: "1" });
 });
 
 // No runner counts the machine itself or fixes how many jobs it starts:

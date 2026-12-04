@@ -74,7 +74,8 @@ test("parts.ts runs a list's cases in parts, each once, and nothing else", () =>
     );
     const list = join(dir, "cases.txt");
     writeFileSync(list, "b.rs\nd.rs\ne.rs\n");
-    const p = Bun.spawnSync(["bun", "scripts/parts.ts", "4", file], { cwd: root, env: { ...process.env, RUST_JS_CASES: `1/1:${list}` } });
+    // Of 4 cores, whatever this test's own share of a check's (`RUST_JS_CORES`).
+    const p = Bun.spawnSync(["bun", "scripts/parts.ts", "4", file], { cwd: root, env: { ...process.env, RUST_JS_CASES: `1/1:${list}`, RUST_JS_CORES: "4" } });
     const out = p.stdout.toString() + p.stderr.toString();
     expect(p.exitCode, out).toBe(0);
     const ran = [...out.matchAll(/^\[part \d+\/\d+\] ran (\S+)$/gm)].map((m) => m[1]);

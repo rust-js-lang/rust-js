@@ -491,3 +491,14 @@ form is gone, with `yieldBetween`. Mutations `lent-run-pauses-beside-its-childre
 `child-timeout-before-io-drain` retargeted; `names-never-yield`,
 `check-pool-never-yields` and `check-tail-never-yields` removed with their
 sites.
+
+## Amendment: what the leases share is what the machine has free, and a job's work its share (#2684, 2026-12-04)
+
+The leases divided the machine's every core, so work outside rust-js, the
+M5 Pros' NativeLink helper's build actions, ran beside a check that took
+them all, and what each of a check's jobs started, Cargo's builds, the
+mutations' tests, sized itself to the whole machine again. Now a run in
+the lease sizes by the cores less what the work outside rust-js's runs
+keeps busy, measured as it goes, and check:fast's pool tells each job the
+cores it counts it holding: [0000](1217-a-runs-cores-are-what-the-machine-has-free.md).
+

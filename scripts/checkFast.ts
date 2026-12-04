@@ -28,7 +28,7 @@ import { childWarnings, crashedAtStart, guarded, startedEnv, stopGroup } from ".
 import { changedCases, changePicks, metamorphicMost, runs, touchesAsync, touchesCells, touchesConsumers, touchesCrates, touchesDeclarations, touchesFormatting, touchesIntervals, touchesIterators, touchesMemory, touchesNumbers, touchesStdNet, touchesTwins, type Family } from "./iteratorSlice";
 import { OWNER_PAGE, ownerTable, sourceLine } from "./owners";
 import { outcome, readOnly, recordSanity, selectChange, selectionFile, shadowMissed, suiteFiles } from "./select";
-import { browsers, caseParts, compilerBuilds, machine, memoryBudget, nightly, peakGB, pooledParts } from "./shard";
+import { allCores, browsers, caseParts, compilerBuilds, coresEnv, machine, memoryBudget, nightly, peakGB, pooledParts } from "./shard";
 import { ownCompiler, ownFolder } from "./own-compiler";
 import { said, strays } from "./strays";
 import { type CheckLogRun, checkLogRun } from "./checkLogs";
@@ -600,7 +600,9 @@ export function jobs({ all, changed, branch, mutations, extra, cores, picked, fo
       ...(mutations !== undefined && mutations.names.length > 0
         ? [
             job("the change's mutations", ["bun", "scripts/mutations.ts", `--jobs=${builds}`, `--base=${mutations.base}`, ...new Set(mutations.names)], {
-              weight: builds,
+              // Its builds and a test on each core of its share beside them:
+              // half the cores, as the crate corpus's.
+              weight: Math.max(builds, half),
               memory: builds * peakGB.compilerBuild,
               // Sized by the mutations it runs (#1364).
               size: new Set(mutations.names).size,
@@ -689,10 +691,19 @@ async function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<
   }
 }
 
+/** The cores a pool runs its jobs in: the machine's own, `all`, which its
+ * load is a multiple of, and those free for it as it asks, `free()`
+ * (scripts/shard.ts' `machine`); or a machine of so many cores, all free. */
+export type PoolCores = number | { all: number; free: () => number };
+
 /** `list`'s jobs through a pool of the machine's `cores` (#857): each
  * started once the cores it keeps busy are free, as its last runs measured
  * them, or its `weight` before it has run, and the GB it holds at its peak,
  * its `memory`, are free of the machine's `memoryBudget` (#1084), the
+ * cores those free as it asks, not all it had as it began, so work beside
+ * it, another Mac's build actions, shrinks its room as it comes (#2684),
+ * and each job told the cores it's counted holding (`coresEnv`), so what
+ * it starts at once sizes to them, not to the machine's every core; the
  * longest first, so the check's own jobs keep the load near the cores and
  * the memory under the machine's. All at once, they drove it to two to five times them, each ran slower and tests
  * timed out that pass alone. One heavier than the cores, or the memory,
@@ -709,22 +720,28 @@ async function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<
 export function run(
   list: Job[],
   compiler: string,
-  cores: number,
+  cores: PoolCores,
   { began, samples }: Clock,
   logs: CheckLogRun = checkLogRun(),
   times = jobTimesStore,
   leases = leaseStore,
   failFast = false,
 ): Promise<Ran[]> {
+  const all = typeof cores === "number" ? cores : cores.all;
+  const free = typeof cores === "number" ? () => cores : cores.free;
   const busy = busySince();
   const sampling = setInterval(() => samples.push({ at: (Date.now() - began) / 1000, busy: busy() }), 2000);
   // The highest the load has been since the phase began, and the load
   // every five seconds.
-  let scale = loadScale(loadavg()[0], cores);
+  let scale = loadScale(loadavg()[0], all);
   const loads: { at: number; load: number }[] = [];
+  // The cores free for it every five seconds, said as it ends where the
+  // work beside it took some.
+  const frees: number[] = [];
   const watching = setInterval(() => {
+    frees.push(free());
     loads.push({ at: Date.now(), load: loadavg()[0] });
-    scale = Math.max(scale, loadScale(loads.at(-1)!.load, cores));
+    scale = Math.max(scale, loadScale(loads.at(-1)!.load, all));
   }, 5000);
   // Each job's last runs on this machine, in any of its checkouts, read
   // once (scripts/jobTimes.ts, #1364): a worktree's own, which a new one
@@ -742,10 +759,16 @@ export function run(
   // The cores it keeps busy, as its last runs measured them, or, of a job
   // not yet run, as it says: the corpus's parts, said to keep two, kept
   // one, and the browsers' files, said to keep all twelve, kept 3.6, so
-  // the cores sat a third idle (2026-11-07).
+  // the cores sat a third idle (2026-11-07). Of one said to fan out to
+  // more than a core, its parts, its builds, at least that: it's told the
+  // cores it's counted holding (`coresEnv`) and starts as much as they
+  // hold, so a measure of its last small runs, the change's mutations' 1.2
+  // cores of 8 mutations, gave a run of 96 two tests at once, stopped at
+  // its limit (#2684).
   const weight = ({ name, weight: said }: Job) => {
     const measured = machine[name]?.cores ?? [];
-    return Math.min(share(cores), measured.length > 0 ? Math.max(0.25, median(measured)) : said);
+    const kept = measured.length > 0 ? Math.max(0.25, median(measured)) : said;
+    return Math.min(share(free()), said > 1 ? Math.max(said, kept) : kept);
   };
   const queue = [...list].sort((a, b) => longest(b) - longest(a));
   const groups = new Map<string, Ran[]>();
@@ -794,7 +817,8 @@ export function run(
         await Bun.sleep(relayPoll);
         continue;
       }
-      const at = pending.findIndex((job) => running === 0 || (held + weight(job) <= share(cores) && heldMemory + job.memory <= share(budget)));
+      const room = share(free());
+      const at = pending.findIndex((job) => running === 0 || (held + weight(job) <= room && heldMemory + job.memory <= share(budget)));
       if (at >= 0) return pending.splice(at, 1)[0];
       await new Promise<void>((wake) => waiting.push(wake));
     }
@@ -817,7 +841,7 @@ export function run(
     const mean = (values: number[], otherwise: number) => (values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : otherwise);
     const share = mean(samples.filter((s) => s.at >= (from - began) / 1000 && s.at <= (to - began) / 1000).map((s) => s.busy), 0);
     const load = mean(loads.filter((l) => l.at >= from && l.at <= to).map((l) => l.load), loadavg()[0]);
-    return (cpu / Math.max(0.1, seconds)) * (share >= 0.95 ? Math.max(1, load / cores) : 1);
+    return (cpu / Math.max(0.1, seconds)) * (share >= 0.95 ? Math.max(1, load / all) : 1);
   };
   const ran: Promise<Ran>[] = [];
   const started = (async () => {
@@ -851,7 +875,7 @@ export function run(
             const p = Bun.spawn({
               ...guarded(cmd),
               cwd: root,
-              env: { ...process.env, RUST_JS_COMPILER: compiler, RUST_JS_LOAD_SCALE: String(expected), RUST_JS_LEASED: process.env.RUST_JS_LEASED || String(process.pid), ...env, ...(marker === undefined ? {} : { [startedEnv]: marker }) },
+              env: { ...process.env, RUST_JS_COMPILER: compiler, RUST_JS_LOAD_SCALE: String(expected), RUST_JS_LEASED: process.env.RUST_JS_LEASED || String(process.pid), ...coresEnv(holds), ...env, ...(marker === undefined ? {} : { [startedEnv]: marker }) },
             });
             const readers = [p.stdout.getReader(), p.stderr.getReader()];
             let stopping = false;
@@ -946,6 +970,10 @@ export function run(
     .finally(() => {
       clearInterval(watching);
       clearInterval(sampling);
+      if (frees.some((cores) => cores < all)) {
+        const mean = frees.reduce((sum, cores) => sum + cores, 0) / frees.length;
+        console.log(`the work beside it took some of the machine's ${all} cores: ${Math.min(...frees)} to ${Math.max(...frees)} free for it, ${mean.toFixed(1)} on average`);
+      }
     });
 }
 
@@ -1141,10 +1169,13 @@ if (import.meta.main) {
   // Of a change to the iterators' code, the rows of their tables it names,
   // which size its job (#1364): some 0.1 s.
   const rows = touchesIterators([...changed, ...branch])
-    ? changePicks(caseParts(machine().cores)).reduce((sum, p) => sum + p.rows, 0)
+    ? changePicks(caseParts(allCores())).reduce((sum, p) => sum + p.rows, 0)
     : undefined;
-  const check = jobs({ all, changed, branch, mutations, extra, cores: machine().cores, picked, forms, rows, capped });
-  const cores = machine().cores;
+  // Its work cut by the machine's own cores, so each part's name and usual
+  // are the same however busy the machine is; and run in those free as the
+  // pool asks, the work beside it measured as it goes (#2684).
+  const check = jobs({ all, changed, branch, mutations, extra, cores: allCores(), picked, forms, rows, capped });
+  const cores = { all: allCores(), free: () => machine().cores };
   const clock: Clock = { began: Date.now(), samples: [] };
   const logs = checkLogRun();
   const listed = given === undefined ? check.jobs : check.jobs.filter((job) => job.cmd[0] === "bun" && job.cmd[1] === "test");

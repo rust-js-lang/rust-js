@@ -9,7 +9,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { join } from "node:path";
-import { machine } from "./shard";
+import { allCores } from "./shard";
 
 const root = join(import.meta.dir, "..");
 const file = join(root, "target", "timings.jsonl");
@@ -88,7 +88,7 @@ export function loadScale(load: number, cores: number): number {
  * then said about ×1, and a 60 s test failed at 63 s (#857). */
 export function underLoad(ms: number): number {
   const given = Number(process.env.RUST_JS_LOAD_SCALE);
-  const now = loadScale(loadavg()[0], machine().cores);
+  const now = loadScale(loadavg()[0], allCores());
   return Math.round(ms * Math.max(now, given >= 1 ? given : 1));
 }
 
