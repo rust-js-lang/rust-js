@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-05 (#2679, ADR 1104 amended): test/metamorphic.test.ts gains "a JS run stopped past its limit runs native no more, nor does one past the case's deadline", "a failure says the JS's stderr's start, its end and its last panic, where a run stopped past its limit was", "a case past the net's deadline judges no more of its rewrites, and says which" and "observe's probes brand nothing and ask a length only where they say it"; six mutations. No file more; the `bun run test` row not recounted.
+
 Changed on 2026-12-05 (#2681, ADR 0093 and ADR 1154 amended): test/mutations.test.ts gains "a mutant whose test runs out of time each run, passing as the compiler is beside it, is caught by its hang" and "a fresh build out of time on the test that caught its incremental build agrees with it"; test/source-mutations.test.ts gains "a source preparation's limit is read as it starts, a second scaled by the load then, of the child's own time"; 13 mutations, one retargeted.
 
 Changed on 2026-12-04 (#2680, ADR 0104 amended): the nightly's suite runs in 3 shards at once, not 2 (nightly.yml's `test_shards` and `max_parallel`), each expected within 85% of the suite's 25 minutes, now `SUITE_DEADLINE_SECONDS` in scripts/shard.ts. test/shards.test.ts gains "the nightly's suite takes the fewest shards each expected within 85% of its deadline, three, all at once", of nightly 47380804861's kept timings, test/fixtures/test-timings-nightly-47380804861/; two mutations. No file more; the `bun run test` row not recounted.

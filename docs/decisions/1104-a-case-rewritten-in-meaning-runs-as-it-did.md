@@ -595,3 +595,27 @@ is now run again up to `hashOrderTries`, 128 times. An output native gives
 1 time in 24, a fourth entry's order, is then missed about 1 time in 240.
 Any other program keeps `nativeTries`, so a real disagreement costs no more
 than before. A test runs a program that agrees on its 20th try both ways.
+
+## Amendment: a case's variants past their limits end at the net's deadline (#2679)
+
+On 11-28, 11-30, 12-02 and 12-03, the nightly's `observe-borrows` and `observe-lens` variants of `btree_nodes_unwinds.rs` didn't finish in their JS's 10 s, in every build. Each time their case ran past bun's 900 s timeout, and its part's job went red after 15 minutes. On 11-29 and 12-01 the case passed in 111 s and 130 s.
+
+**The JS was slow, not looping.** The case's own JS takes 81 ms on the M5 Pro, where native takes 66 ms. Its observe variant took 1.55 s, where native took 430 ms. Its probes print nothing, because the case's one cell is a `thread_local!`, not a local, but the JS paid for every probe after every statement of `Ord::cmp`:
+
+- 361 ms in `$brand`, plus most of 194 ms of garbage collection: the probe's `Seen`, made at each probe, is a type only its crate can make, which rust-js brands as each one is made (ADR 1196).
+- 206 ms counting a `String`'s UTF-8 bytes: a length asked by every probe of `LOG`, said by none.
+
+Run 30 at once on 15 cores, the variant's JS took 8.3–8.6 s, and 12.8–13.2 s at 45 at once. Every one of those 75 runs printed native's output. CI runs four parts on four vCPUs, which are two cores, so on a slow night the JS ran past 10 s.
+
+**Native was run again 128 times in each build, which held the case.** A JS run the harness stopped has a string outcome, `didn't finish in 10s`, and no native run agrees with it (`agree`, `agreesUpToHashOrder`). But `againAgrees` ran native again for it anyway, 128 times, because the probes' module names `HashMap` (`hashOrdered`). That took 60 s a build on the M5 Pro, about 180 s on CI's runners, so five builds passed 900 s. The reductions then found "no time left".
+
+Now:
+
+- **The probes cost the JS what they cost native.** `Seen`'s fields are `pub`, so it's no type rust-js brands. `len` takes a closure, called only where the length is said. The variant's JS takes 0.55 s alone (from 1.55 s), 3.4–3.6 s at 30 at once (from 8.3–8.6 s), and 5.1–5.3 s at 45 (from 12.8–13.2 s), its output native's in each. The case's two observe rewrites take 10 s here, where they took 15 s. Held by "observe's probes brand nothing and ask a length only where they say it".
+- **No native run again for a JS run with no outcome**, nor past the net's deadline (`againAgrees`' `by`). Held by "a JS run stopped past its limit runs native no more, nor does one past the case's deadline".
+- **The net's own deadline ends a case.** That deadline is the one its reductions keep, `deadlineOf(started, caseTimeout)`. Past it, `judged` judges no more of the case's rewrites and says which it left: `<case>: the net's deadline passed with N of its M rewrites unjudged: ..`. Held by "a case past the net's deadline judges no more of its rewrites, and says which". A step under way, a compile or a JS run, ends at its own limit.
+- **A failure says where the JS was.** It now gives its stderr's first 200 and last 400 characters, and its last whole panic, `its last panic: at <place>: "<message>"`, each on a line of its own. Bun's diff keeps the end of a line it cuts. Before, the first 300 characters said the first of a hundred caught panics, cut off before its place. Held by "a failure says the JS's stderr's start, its end and its last panic, where a run stopped past its limit was".
+
+With its JS stopped at 0.3 s, the case's two observe rewrites failed in 7.6 s, each failure naming its last panic. Before, they took 297 s, 60 s of each build spent running native again. #2695 has what's left: native and Miri asked once for each build of a variant that disagrees, and `hashOrdered` reading the probes' module. #2696 has the cost of a brand made where the value never leaves Rust. 149f05e14 (#2677), which changed pointer records, has no bearing on this: this case's JS uses none, and the case first failed on 11-28, before that commit.
+
+ADR 0262's case: none. The compiler's JS is unchanged.

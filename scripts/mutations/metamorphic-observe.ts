@@ -1,7 +1,9 @@
 // Mutations of the metamorphic net's harness for its observe rewrites
 // (#2481, ADR 1104 amended): the rewrites the nightly's alone, and a rewrite
 // whose every variant is refused failing; and a list of several cases in
-// one process refused, naming parts.ts (#2618). The rewriter's own Rust,
+// one process refused, naming parts.ts (#2618); and a case whose variants
+// run past their limits ending at the net's own deadline, saying where each
+// JS run was (#2679). The rewriter's own Rust,
 // `scripts/metamorph`, is no source the runner mutates; its tests hold it.
 import type { Mutation } from "../mutations";
 
@@ -45,5 +47,53 @@ export const mutations: Mutation[] = [
     find: "split < 0 || count < 2 ||",
     replace: "split < 0 || count < 1e9 ||",
     tests: ["test/metamorphic.test.ts", "-t", "a list of more than one case in one process is refused"],
+  },
+  {
+    name: "stopped-js-run-native-again",
+    breaks: "a JS run the harness stopped past its limit, no answer, has native run again for it, up to 128 times a build, which held btree_nodes_unwinds' observe variants past bun's 900 s (#2679)",
+    file: "test/metamorphic.test.ts",
+    find: 'if (again === undefined || typeof ran.outcome === "string") return false;',
+    replace: "if (again === undefined) return false;",
+    tests: ["test/metamorphic.test.ts", "-t", "a JS run stopped past its limit runs native no more"],
+  },
+  {
+    name: "native-again-past-the-deadline",
+    breaks: "native is run again past the net's deadline, every try, as long as each run takes",
+    file: "test/metamorphic.test.ts",
+    find: "i < (hashed ? hashOrderTries : nativeTries) && Date.now() < by; i++",
+    replace: "i < (hashed ? hashOrderTries : nativeTries); i++",
+    tests: ["test/metamorphic.test.ts", "-t", "a JS run stopped past its limit runs native no more"],
+  },
+  {
+    name: "net-deadline-unheeded",
+    breaks: "a case past the net's deadline judges each rewrite left, each variant to its limit, till bun's timeout stops it unsaid (#2679)",
+    file: "test/metamorphic.test.ts",
+    find: "    if (Date.now() >= by) {\n      problems.push(`${name}: the net's deadline passed",
+    replace: "    if (Date.now() >= Infinity) {\n      problems.push(`${name}: the net's deadline passed",
+    tests: ["test/metamorphic.test.ts", "-t", "a case past the net's deadline judges no more of its rewrites"],
+  },
+  {
+    name: "net-deadline-rewrites-left-unsaid",
+    breaks: "a case past the net's deadline stops without saying which rewrites it left unjudged",
+    file: "test/metamorphic.test.ts",
+    find: "${rewrites.length - i} of its ${rewrites.length} rewrites unjudged: ${rewrites.slice(i).join(\", \")}",
+    replace: "${rewrites.length - i} of its ${rewrites.length} rewrites unjudged",
+    tests: ["test/metamorphic.test.ts", "-t", "a case past the net's deadline judges no more of its rewrites"],
+  },
+  {
+    name: "stderr-start-alone",
+    breaks: "a failure says the JS's stderr's first 300 characters alone, the first of a hundred caught panics, cut off before its place (#2679)",
+    file: "test/metamorphic.test.ts",
+    find: "const said = stderr.length <= 600 ? JSON.stringify(stderr) : `${JSON.stringify(stderr.slice(0, 200))} … ${JSON.stringify(stderr.slice(-400))}`;",
+    replace: "const said = JSON.stringify(stderr.slice(0, 300));",
+    tests: ["test/metamorphic.test.ts", "-t", "a failure says the JS's stderr's start, its end and its last panic"],
+  },
+  {
+    name: "stderr-last-panic-unsaid",
+    breaks: "a failure doesn't say the JS's last whole panic, where a run stopped past its limit was, its stderr's end cut in the panic it was writing",
+    file: "test/metamorphic.test.ts",
+    find: "${last === undefined ? \"\" : `\\n  its last panic: at ${last[1]}: ${JSON.stringify(last[2])}`}",
+    replace: "",
+    tests: ["test/metamorphic.test.ts", "-t", "a failure says the JS's stderr's start, its end and its last panic"],
   },
 ];

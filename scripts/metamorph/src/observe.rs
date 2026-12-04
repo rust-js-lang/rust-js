@@ -408,11 +408,14 @@ fn prelude(how: Observed, places: &[Place], off: &BTreeSet<usize>, budget: usize
             const LENS: bool = #lens;
             static PRINTED: AtomicUsize = AtomicUsize::new(0);
 
-            /// What a probe found, and how deep it is.
+            /// What a probe found, and how deep it is. Its fields `pub`, so
+            /// it's no type only its crate can make, which rust-js brands
+            /// as each is made (ADR 1196): a `WeakSet`'s add at each probe,
+            /// 361 ms of btree_nodes_unwinds' 1.5 s as JS (#2679).
             pub struct Seen {
-                lines: Vec<String>,
-                depth: usize,
-                guarded: bool,
+                pub lines: Vec<String>,
+                pub depth: usize,
+                pub guarded: bool,
             }
 
             impl Seen {
@@ -465,10 +468,11 @@ fn prelude(how: Observed, places: &[Place], off: &BTreeSet<usize>, budget: usize
                 }
             }
 
-            /// A length, behind a guard.
-            fn len(seen: &mut Seen, path: &str, n: usize) {
+            /// A length, behind a guard: asked only where it's said, as a
+            /// `String`'s counts its UTF-8 bytes in JS (#2679).
+            fn len(seen: &mut Seen, path: &str, n: impl FnOnce() -> usize) {
                 if LENS && seen.guarded {
-                    seen.lines.push(format!("{path}.len()={n}"));
+                    seen.lines.push(format!("{path}.len()={}", n()));
                 }
             }
 
@@ -481,19 +485,19 @@ fn prelude(how: Observed, places: &[Place], off: &BTreeSet<usize>, budget: usize
 
             impl<T: Observe> Observe for Vec<T> {
                 fn observe(&self, path: &str, seen: &mut Seen) {
-                    len(seen, path, self.len());
+                    len(seen, path, || self.len());
                     items(seen, path, self.iter());
                 }
             }
             impl<T: Observe> Observe for VecDeque<T> {
                 fn observe(&self, path: &str, seen: &mut Seen) {
-                    len(seen, path, self.len());
+                    len(seen, path, || self.len());
                     items(seen, path, self.iter());
                 }
             }
             impl Observe for String {
                 fn observe(&self, path: &str, seen: &mut Seen) {
-                    len(seen, path, self.len());
+                    len(seen, path, || self.len());
                 }
             }
             impl<T: Observe> Observe for [T] {

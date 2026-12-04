@@ -149,8 +149,12 @@ firstPart("a rewrite whose every variant rust-js refuses judged nothing, and say
 
 /** What went wrong of `rewrite` of a case in each build, or nothing: its
  * JS run otherwise than native, or rust-js's crash. A refusal is safe, and
- * no wrong answer. */
-async function wrong(rewrite: Rewrite, name: string, edition: string, target: "host" | "wasm32"): Promise<{ problems: Map<string, string>; program?: string } | undefined> {
+ * no wrong answer. Native isn't run again past the net's deadline, `by`. */
+/** `wrong`'s answer: what went wrong in each build, and the program a
+ * failure is reduced from. */
+type Found = { problems: Map<string, string>; program?: string };
+
+async function wrong(rewrite: Rewrite, name: string, edition: string, target: "host" | "wasm32", by: number): Promise<Found | undefined> {
   const file = join(corpus, name);
   const dir = fixture(`metamorphic-${rewrite}-${name.replace(/\.rs$/, "")}`);
   const variant = join(dir, "variant.rs");
@@ -245,7 +249,7 @@ async function wrong(rewrite: Rewrite, name: string, edition: string, target: "h
     // JS's is right where it's one of them: native run again, up to
     // `nativeTries` times, till one agrees with it (the loud triage's class
     // (b), ADR 1104, amended).
-    if (againAgrees(again, native, ran, hashOrdered(made.program + (made.library ?? "")))) continue;
+    if (againAgrees(again, native, ran, hashOrdered(made.program + (made.library ?? "")), by)) continue;
     // A variant Miri finds undefined behaviour in, a loud rewrite's `Drop`
     // of a value `raw_pointers` reads twice through a pointer, has no answer
     // to compare: skipped, its reason tallied (#1453).
@@ -257,7 +261,7 @@ async function wrong(rewrite: Rewrite, name: string, edition: string, target: "h
     const at = a.findIndex((line, i) => line !== b[i]);
     problems.set(
       build,
-      `ended ${show(ran.outcome)} where native ended ${show(native.outcome)}; native ${JSON.stringify(a.slice(at, at + 3))}, JS ${JSON.stringify(b.slice(at, at + 3))}${ran.stderr ? `; stderr ${JSON.stringify(ran.stderr.slice(0, 300))}` : ""}`,
+      `ended ${show(ran.outcome)} where native ended ${show(native.outcome)}; native ${JSON.stringify(a.slice(at, at + 3))}, JS ${JSON.stringify(b.slice(at, at + 3))}${stderrSaid(ran.stderr)}`,
     );
   }
   // The program that goes wrong, which a failure's reduced from (#1088):
@@ -271,6 +275,19 @@ async function wrong(rewrite: Rewrite, name: string, edition: string, target: "h
  * JS disagrees. */
 function undefinedVariant(variant: string, text: string, edition: string): boolean {
   return mayBeUndefined(text) && miriInstalled() && undefinedBehaviour(variant, edition) !== undefined;
+}
+
+/** What a failure says of the JS's stderr, `stderr`, each on a line of
+ * its own: all of it, or of a long one its start and its end; and its last
+ * panic whole, where a run stopped past its limit was, though it was
+ * stopped writing another (#2679). Its first 300 characters alone said the
+ * first of a hundred panics a case caught, cut off before its place; and
+ * bun's diff, where it cuts a long line, keeps its end. */
+function stderrSaid(stderr: string): string {
+  if (stderr === "") return "";
+  const said = stderr.length <= 600 ? JSON.stringify(stderr) : `${JSON.stringify(stderr.slice(0, 200))} … ${JSON.stringify(stderr.slice(-400))}`;
+  const last = [...stderr.matchAll(/thread '[^']*' panicked at ([^\n]*):\n([^\n]*)\n/g)].at(-1);
+  return `\n  stderr ${said}${last === undefined ? "" : `\n  its last panic: at ${last[1]}: ${JSON.stringify(last[2])}`}`;
 }
 
 /** How often a native run is run again, where the JS's disagrees with it,
@@ -301,11 +318,14 @@ function hashOrdered(program: string): boolean {
  * random seed, a `HashMap`'s order, has more than one right answer. Or,
  * of them all, `native` first, where they differ only in a hash table's
  * drops, the JS's are those drops in another order (`agreesUpToHashOrder`,
- * #1453). */
-function againAgrees(again: (() => Run | string) | undefined, native: Run, ran: Run, hashed: boolean): boolean {
-  if (again === undefined) return false;
+ * #1453). None of a JS run with no outcome, one the harness stopped past
+ * its limit, which no run agrees with: run again 128 times for each build
+ * of btree_nodes_unwinds' observe variants, it held their case past bun's
+ * timeout (#2679). And none past the net's deadline, `by`. */
+function againAgrees(again: (() => Run | string) | undefined, native: Run, ran: Run, hashed: boolean, by = Number.POSITIVE_INFINITY): boolean {
+  if (again === undefined || typeof ran.outcome === "string") return false;
   const runs = [native];
-  for (let i = 0; i < (hashed ? hashOrderTries : nativeTries); i++) {
+  for (let i = 0; i < (hashed ? hashOrderTries : nativeTries) && Date.now() < by; i++) {
     const rerun = again();
     if (typeof rerun === "string") continue;
     if (agree(ran, rerun)) return true;
@@ -402,30 +422,43 @@ firstPart("a hash table's drops in another order with another outcome don't agre
 
 const caseTimeout = 900_000;
 
-for (const { name, edition, native } of all.filter(({ name }) => chosen.has(name))) {
-  test(`${name}, rewritten`, async () => {
-    const started = Date.now();
-    const problems: string[] = [];
-    // Its failures' programs, each reduced once every rewrite has run
-    // (#1365).
-    const failing: { at: number; reduction: Reduction }[] = [];
-    for (const rewrite of rewritesRun) {
-      const found = await wrong(rewrite, name, edition, native);
-      for (const [build] of buildsOf(rewrite)) {
-        const listedAs = known.find((k) => k.name === name && k.rewrite === rewrite && k.builds.includes(build));
-        const problem = found?.problems.get(build);
-        // One whose native output its seed decides, difference 5's, runs as
-        // Rust does where a seed agrees: listed, it may (#1453).
-        if (listedAs !== undefined && problem === undefined && listedAs.issue !== "difference 5") {
-          problems.push(`${build} ${rewrite} ${name} runs as Rust does now: take it off ${knownFileOf("metamorphic", listedAs.issue)}`);
-        } else if (listedAs === undefined && problem !== undefined) {
-          // With its program reduced (#1088), where it's one crate.
-          if (found?.program !== undefined) failing.push({ at: problems.length, reduction: toReduce(found.program, build, edition) });
-          problems.push(`${build} ${rewrite} ${name}: ${problem}`);
-        }
+/** `name`'s problems, of each of `rewrites` judged by `judge` (`wrong`),
+ * those its known list lists left out, and the failures to reduce, each
+ * once every rewrite has run (#1365), with its program where it's one
+ * crate (#1088). Till the net's deadline, `by`, the one its reductions
+ * keep: past it, those left are said unjudged, so a case whose variants
+ * each run to their limit ends, saying so, before bun's timeout stops it
+ * unsaid (#2679). */
+async function judged(name: string, edition: string, rewrites: readonly Rewrite[], by: number, judge: (rewrite: Rewrite) => Promise<Found | undefined>) {
+  const problems: string[] = [];
+  const failing: { at: number; reduction: Reduction }[] = [];
+  for (const [i, rewrite] of rewrites.entries()) {
+    if (Date.now() >= by) {
+      problems.push(`${name}: the net's deadline passed with ${rewrites.length - i} of its ${rewrites.length} rewrites unjudged: ${rewrites.slice(i).join(", ")}`);
+      break;
+    }
+    const found = await judge(rewrite);
+    for (const [build] of buildsOf(rewrite)) {
+      const listedAs = known.find((k) => k.name === name && k.rewrite === rewrite && k.builds.includes(build));
+      const problem = found?.problems.get(build);
+      // One whose native output its seed decides, difference 5's, runs as
+      // Rust does where a seed agrees: listed, it may (#1453).
+      if (listedAs !== undefined && problem === undefined && listedAs.issue !== "difference 5") {
+        problems.push(`${build} ${rewrite} ${name} runs as Rust does now: take it off ${knownFileOf("metamorphic", listedAs.issue)}`);
+      } else if (listedAs === undefined && problem !== undefined) {
+        if (found?.program !== undefined) failing.push({ at: problems.length, reduction: toReduce(found.program, build, edition) });
+        problems.push(`${build} ${rewrite} ${name}: ${problem}`);
       }
     }
-    const repros = await reducedRepros(failing.map((f) => f.reduction), deadlineOf(started, caseTimeout));
+  }
+  return { problems, failing };
+}
+
+for (const { name, edition, native } of all.filter(({ name }) => chosen.has(name))) {
+  test(`${name}, rewritten`, async () => {
+    const by = deadlineOf(Date.now(), caseTimeout);
+    const { problems, failing } = await judged(name, edition, rewritesRun, by, (rewrite) => wrong(rewrite, name, edition, native, by));
+    const repros = await reducedRepros(failing.map((f) => f.reduction), by);
     failing.forEach((f, i) => (problems[f.at] += repros[i]));
     // What isn't listed: an issue to file, and `<builds> <rewrite> <case>`
     // to list under it.
@@ -768,6 +801,79 @@ firstPart("observe-lens says each length behind a guard, the guard's own too", (
     "~observe 16 shelf.items.*.len()=2",
   ]);
 });
+
+// A JS run the harness stopped past its limit is no answer, which no run of
+// native's agrees with (`agree`, `agreesUpToHashOrder`): native isn't run
+// again for it. Run 128 times, as of a program whose probes name a hash
+// table, it took 60 s a build of btree_nodes_unwinds' observe variants on
+// the M5 Pro, about 180 s on CI's, five builds past bun's 900 s (#2679).
+// Nor is it run again past the case's deadline, which ends its judging.
+firstPart("a JS run stopped past its limit runs native no more, nor does one past the case's deadline", () => {
+  let tries = 0;
+  const counted = () => (tries++, natives[0]);
+  const stopped: Run = { ...run(["~loud 1 drop Holder"]), outcome: "didn't finish in 10s", stopped: true };
+  expect(againAgrees(counted, natives[0], stopped, true)).toBe(false);
+  expect(tries).toBe(0);
+  expect(againAgrees(counted, natives[1], natives[0], false, Date.now() - 1)).toBe(false);
+  expect(tries).toBe(0);
+  expect(againAgrees(counted, natives[1], natives[0], false, Date.now() + 60_000)).toBe(true);
+  expect(tries).toBe(1);
+});
+
+// The panic a run stopped past its limit was at is its stderr's last
+// whole one: its first 300 characters said the first of a hundred caught
+// panics and cut off its place, `panicked at
+// target/fixtures/…/metamorphic-observe-borrows-btree_nod` (#2679). Its
+// start, its end and its last panic are said, each on a line of its own,
+// which bun's diff keeps the end of where it cuts a long one.
+firstPart("a failure says the JS's stderr's start, its end and its last panic, where a run stopped past its limit was", () => {
+  const at = (i: number) => `fixtures/x1/metamorphic-observe-borrows-btree_nodes_unwinds/variant.rs:${i}:17`;
+  const panics = Array.from({ length: 40 }, (_, i) => `\nthread 'main' panicked at ${at(i)}:\ncmp ${i} ${i + 1}\n`).join("");
+  // Stopped as it wrote a 41st.
+  const said = stderrSaid(`${panics}\nthread 'main' panicked at target/fix`);
+  expect(said).toStartWith("\n  stderr ");
+  expect(said).toContain(at(0));
+  expect(said).toContain('\\nthread \'main\' panicked at target/fix"');
+  expect(said).toEndWith(`\n  its last panic: at ${at(39)}: "cmp 39 40"`);
+  expect(stderrSaid("short")).toBe('\n  stderr "short"');
+  expect(stderrSaid("")).toBe("");
+});
+
+// A case whose every variant runs to its limit, each build's 10 s, ends at
+// the net's deadline, the one its reductions keep, saying which rewrites it
+// left unjudged, before bun's timeout stops it unsaid (#2679).
+firstPart("a case past the net's deadline judges no more of its rewrites, and says which", async () => {
+  const [a, b, c] = ["boxed", "outline", "option"] as const;
+  const asked: Rewrite[] = [];
+  const by = Date.now() + 200;
+  const { problems } = await judged("late.rs", "2024", [a, b, c], by, async (rewrite) => {
+    asked.push(rewrite);
+    await Bun.sleep(300);
+    return { problems: new Map([["plain", "ended didn't finish in 10s"]]) };
+  });
+  expect(asked).toEqual([a]);
+  expect(problems).toEqual([`plain ${a} late.rs: ended didn't finish in 10s`, `late.rs: the net's deadline passed with 2 of its 3 rewrites unjudged: ${b}, ${c}`]);
+});
+
+// The probes cost the JS what they cost native Rust (#2679): `Seen`, made at
+// each probe, is no type the JS brands, each `$brand` a `WeakSet`'s add,
+// 361 ms of btree_nodes_unwinds' 1.5 s, its garbage collection 194 ms
+// more; and a length is asked only where it's said, a `String`'s its UTF-8
+// bytes counted, 206 ms, said of none in `observe-borrows`.
+firstPart("observe's probes brand nothing and ask a length only where they say it", () => {
+  const dir = fixture("metamorphic-observe-cost-harness");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "case.rs");
+  writeFileSync(file, observeCase);
+  const made = rewritten("observe-borrows", file, "2024");
+  expect(made).toBeDefined();
+  expect(made!.program.replaceAll(/\s+/g, " ")).toContain("fn len (seen : & mut Seen , path : & str , n : impl FnOnce () -> usize)");
+  const variant = join(dir, "observed.rs");
+  writeFileSync(variant, made!.program);
+  const compiled = compileJs(variant, dir, "2024");
+  if (!("js" in compiled)) throw new Error(compiled.reason);
+  expect(readFileSync(join(dir, "metamorph_observe.js"), "utf8")).not.toContain("$brand");
+}, underLoad(60_000));
 
 firstPart("a push's sample runs no nightly-only rewrite", () => {
   expect(nightlyOnly.every((rewrite) => (rewrites as readonly string[]).includes(rewrite))).toBe(true);
