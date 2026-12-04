@@ -58,9 +58,8 @@ function $charsBack() {
 // `as_str()`: the text of the `char`s it has left (#118), a long one's
 // facts of where it is in its text's.
 function $charsRest() {
-  const part = this.s.slice(this.at, this.end);
-  if (part.length >= $textLong) $textPart(part, this.s, this.byte, this.at, $byteLen(this.s) - this.backBytes - this.byte);
-  return part;
+  if (this.end - this.at < $textLong) return this.s.slice(this.at, this.end);
+  return $textPart(this.s, this.byte, this.at, this.end, $byteLen(this.s) - this.backBytes - this.byte);
 }
 
 function $charsClone() {

@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-04 (#2689, ADR 0126 amended): test/runtime-package.test.ts gains "a long text's kept facts are found by ===, never hashed in a Map": a long text read by slices a step at a time asks no `Map` of a long text, a part asked twice at one place is sliced once, and parts of one length at different places, and of different texts at one place, are each their own; its kept facts test reads the list; six mutations, six retargeted.
+
 Changed on 2026-12-03 (Node 26, ADR 0351 amended): CI's jobs run Node 26; test/libraries.test.ts installs the packed library with pnpm by `npx --yes pnpm@10.0.0`, as Node 25 on ships no corepack; node/coverage.txt marks `buffer#SlowBuffer`, gone from Node 25, `x`.
 
 Changed on 2026-12-03 (#2658, ADR 1210 amended): test/test-map-edges.test.ts gains "an inherent method's lines reach its callers, not every namer of its type; a trait impl's item and an inherent const still do", the fixture crate compiled by the edges' driver and read into a map; the driver's test holds no edge from an inherent `impl` to its fn, and one from a trait `impl` to its fn and from an inherent `impl` to its const; three mutations.

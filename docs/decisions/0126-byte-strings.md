@@ -81,6 +81,8 @@ semver's file a shorter timeout.
   counted each time, in fewer steps than a lookup. **At most 8 texts'
   facts are kept** (`$textKept`), the one asked longest ago forgotten
   first: a loop that reads two texts at once, a comparison's, keeps both.
+  (Amended, #2689: they're found by `===`, not in a `Map`, and a part is
+  found by its place; below.)
 - **`as_bytes()` is lent, frozen**: nothing writes through a `&[u8]`, and a
   write to the array would be one to every reader of the same text's
   bytes, so it's an error (a `TypeError` in a module), never a change.
@@ -121,3 +123,52 @@ semver's file a shorter timeout.
   cap of 8; `test/diagnostics.test.ts` the refusals.
 - Still of the text's length each step: `s.chars().next()`, which makes
   every `char` of the text (`Array.from(s)[0]`).
+
+## Amendment: the kept facts are found by `===`, a part by its place (#2689)
+
+Case: none of ADR 0262's for results, which are the same: what changes is
+the time, a program quadratic again where native Rust's is linear.
+
+**Context.** The facts were kept in a `Map` keyed by text, and a `Map`
+hashes its key's content. Each `&s[i..]`'s part is a new string, so each
+step's lookup hashed it again; Node 26's V8 hashes a long slice's whole
+content on its first lookup, so each step cost the text's length again,
+and #1184's loops were quadratic on Node 26. Main's check failed the two
+`long_text` corpus cases at 10 s on CI after the move to Node 26
+(68f3b64f6). Measured, the hash cost on Node 24 too: a cursor asking
+`rest()` twice a step over a 4 MB text took 5.9 s there and 28.5 s on
+Node 26.
+
+**Decision.**
+
+- The facts of at most `$textKept` texts are a list, the one asked last
+  first, searched with `===` (`$textFound`): `===` never hashes; the same
+  string is found at once, and one of another length is passed over at
+  once. Only two strings of one length that aren't the same string compare
+  content.
+- A long part, `&s[a..b]` or a `Chars`' `as_str()`, is made by
+  `$textPart(s, byte, from, to, bytes)`, which gives the part kept of the
+  same place, its root, where in it it starts and its length, again, the
+  same string, before it slices a new one: a cursor's `rest()` asked
+  twice a step is then one string, found by `===` at once, not two equal
+  ones whose content is compared each time the second is asked. All of
+  `s` is `s` itself. Text is a value, so a part kept of the same place in
+  the same root is the same text, whichever string it is.
+- Still dropping facts for parts was rejected: `cursor.rest().len()` asks
+  a long part's length each step, which counted would be quadratic again.
+
+**Consequences.**
+
+- On Node 26.14.0, the `long_text_read_char_by_char` case 1,225 ms before,
+  115 ms after; `long_text_read_byte_by_byte` 1,111 ms before, 164 ms
+  after, each alike minified and with `--std-iterators`; on Node 24.23.0,
+  532 to 117 ms and 258 to 167 ms. #1184's semver `identifier` and a
+  cursor's `rest()` twice a step over a 4 MB text: 28.5 s to 0.55 s on
+  Node 26, 5.9 s to 0.55 s on Node 24, and linear in the text's length.
+- `test/runtime-package.test.ts` holds that a text read by slices asks no
+  `Map` of a long text, that the same place's part is never sliced again,
+  and that parts of one length at different places, and of different
+  texts at one place, are each their own.
+- Still of the text's length each step: two different strings of the same
+  length and content, two equal texts made apart, read alternately, as
+  any lookup by text compares them.

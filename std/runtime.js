@@ -23418,37 +23418,65 @@ export function $debugDuration(duration, precision) {
 // over a long text was quadratic. Text is a value, never changed, so what's
 // kept of it is always its own. Text shorter than `$textLong` units is
 // counted each time, in fewer steps than a lookup; the facts of at most
-// `$textKept` long ones are kept, the one asked longest ago forgotten first.
+// `$textKept` long ones are kept, the one asked last first, the one asked
+// longest ago forgotten first.
+// They're found by `===` among those few, never in a `Map` (#2689): a `Map`
+// keyed by text hashes its whole content, which Node 26's V8 does on a
+// fresh slice's first lookup, so each `&s[i..]` cost the text's length
+// again. `===` never hashes: the same string is found at once, and one of
+// another length is passed over at once; only two strings of one length,
+// not the same string, compare their content, which a part never asks
+// (`$textPart`).
 export const $textLong = 64;
 export const $textKept = 8;
 export const $textStep = 64;
-export const $textFactsKept = new Map();
+export const $textFactsKept = [];
+
+export function $textFound(s) {
+  for (let i = 0; i < $textFactsKept.length; i++) if ($textFactsKept[i][0] === s) return $textFirst(i)[1];
+  return undefined;
+}
+
+// The `[text, facts]` kept `i`th, put first: the one asked last is
+// forgotten last.
+export function $textFirst(i) {
+  const kept = $textFactsKept[i];
+  $textFactsKept.splice(i, 1);
+  $textFactsKept.unshift(kept);
+  return kept;
+}
 
 export function $textFacts(s) {
-  let facts = $textFactsKept.get(s);
-  if (facts !== undefined) {
-    // The one asked last is the last one kept, forgotten last.
-    $textFactsKept.delete(s);
-    $textFactsKept.set(s, facts);
-    return facts;
-  }
+  const facts = $textFound(s);
+  if (facts !== undefined) return facts;
   const bytes = $bytesCounted(s);
   return $textKeep(s, { bytes, ascii: bytes === s.length, stops: undefined, utf8: undefined, root: undefined, rootByte: 0, rootUnit: 0 });
 }
 
 export function $textKeep(s, facts) {
-  $textFactsKept.set(s, facts);
-  if ($textFactsKept.size > $textKept) $textFactsKept.delete($textFactsKept.keys().next().value);
+  $textFactsKept.unshift([s, facts]);
+  if ($textFactsKept.length > $textKept) $textFactsKept.pop();
   return facts;
 }
 
-// The facts of `part`, a long text that's `s`'s from its byte `byte` and
-// unit `unit` on, `bytes` long, of `s`'s, which needn't count it again.
-export function $textPart(part, s, byte, unit, bytes) {
-  if ($textFactsKept.has(part)) return;
+// `s.slice(from, to)`, a long part of `s` from its byte `byte`, `bytes`
+// long, its facts of where it is in its root's, which needn't count it
+// again. The part kept of the same place in the same root is given again,
+// the same string, not a fresh one equal to it: a cursor's `rest()` asked
+// twice a step would otherwise find its facts by comparing the two
+// strings' content, the text's length each step again. All of `s` is `s`.
+export function $textPart(s, byte, from, to, bytes) {
+  if (to - from === s.length) return s;
   const of = $textFacts(s);
-  const root = of.ascii ? undefined : (of.root ?? s);
-  $textKeep(part, { bytes, ascii: of.ascii, stops: undefined, utf8: undefined, root, rootByte: of.rootByte + byte, rootUnit: of.rootUnit + unit });
+  const root = of.root ?? s;
+  const rootUnit = of.rootUnit + from;
+  for (let i = 0; i < $textFactsKept.length; i++) {
+    const [text, facts] = $textFactsKept[i];
+    if (text.length === to - from && facts.rootUnit === rootUnit && facts.root === root) return $textFirst(i)[0];
+  }
+  const part = s.slice(from, to);
+  $textKeep(part, { bytes, ascii: of.ascii, stops: undefined, utf8: undefined, root, rootByte: of.rootByte + byte, rootUnit });
+  return part;
 }
 
 export function $bytesCounted(s) {
@@ -23518,10 +23546,9 @@ export function $strSlice(s, start, raisedAt, end, inclusive) {
   if (start > end) throw $stringPanic(`byte range starts at ${start} but ends at ${end}`, raisedAt);
   const from = $unitAt(s, start, "start", raisedAt);
   if (past) throw $stringPanic(`end byte index ${end} is out of bounds for string of length ${length}`, raisedAt);
-  const part = s.slice(from, $unitAt(s, end, "end", raisedAt));
+  const to = $unitAt(s, end, "end", raisedAt);
   // A long part's facts are of where it is in `s` (#1184).
-  if (part.length >= $textLong) $textPart(part, s, start, from, end - start);
-  return part;
+  return to - from >= $textLong ? $textPart(s, start, from, to, end - start) : s.slice(from, to);
 }
 
 // The UTF-16 unit byte `at` of `s` starts at, `at` within it, or Rust's
@@ -23605,9 +23632,8 @@ export function $charsBack() {
 // `as_str()`: the text of the `char`s it has left (#118), a long one's
 // facts of where it is in its text's.
 export function $charsRest() {
-  const part = this.s.slice(this.at, this.end);
-  if (part.length >= $textLong) $textPart(part, this.s, this.byte, this.at, $byteLen(this.s) - this.backBytes - this.byte);
-  return part;
+  if (this.end - this.at < $textLong) return this.s.slice(this.at, this.end);
+  return $textPart(this.s, this.byte, this.at, this.end, $byteLen(this.s) - this.backBytes - this.byte);
 }
 
 export function $charsClone() {

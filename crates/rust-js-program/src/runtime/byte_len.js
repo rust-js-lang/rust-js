@@ -8,37 +8,65 @@
 // over a long text was quadratic. Text is a value, never changed, so what's
 // kept of it is always its own. Text shorter than `$textLong` units is
 // counted each time, in fewer steps than a lookup; the facts of at most
-// `$textKept` long ones are kept, the one asked longest ago forgotten first.
+// `$textKept` long ones are kept, the one asked last first, the one asked
+// longest ago forgotten first.
+// They're found by `===` among those few, never in a `Map` (#2689): a `Map`
+// keyed by text hashes its whole content, which Node 26's V8 does on a
+// fresh slice's first lookup, so each `&s[i..]` cost the text's length
+// again. `===` never hashes: the same string is found at once, and one of
+// another length is passed over at once; only two strings of one length,
+// not the same string, compare their content, which a part never asks
+// (`$textPart`).
 const $textLong = 64;
 const $textKept = 8;
 const $textStep = 64;
-const $textFactsKept = new Map();
+const $textFactsKept = [];
+
+function $textFound(s) {
+  for (let i = 0; i < $textFactsKept.length; i++) if ($textFactsKept[i][0] === s) return $textFirst(i)[1];
+  return undefined;
+}
+
+// The `[text, facts]` kept `i`th, put first: the one asked last is
+// forgotten last.
+function $textFirst(i) {
+  const kept = $textFactsKept[i];
+  $textFactsKept.splice(i, 1);
+  $textFactsKept.unshift(kept);
+  return kept;
+}
 
 function $textFacts(s) {
-  let facts = $textFactsKept.get(s);
-  if (facts !== undefined) {
-    // The one asked last is the last one kept, forgotten last.
-    $textFactsKept.delete(s);
-    $textFactsKept.set(s, facts);
-    return facts;
-  }
+  const facts = $textFound(s);
+  if (facts !== undefined) return facts;
   const bytes = $bytesCounted(s);
   return $textKeep(s, { bytes, ascii: bytes === s.length, stops: undefined, utf8: undefined, root: undefined, rootByte: 0, rootUnit: 0 });
 }
 
 function $textKeep(s, facts) {
-  $textFactsKept.set(s, facts);
-  if ($textFactsKept.size > $textKept) $textFactsKept.delete($textFactsKept.keys().next().value);
+  $textFactsKept.unshift([s, facts]);
+  if ($textFactsKept.length > $textKept) $textFactsKept.pop();
   return facts;
 }
 
-// The facts of `part`, a long text that's `s`'s from its byte `byte` and
-// unit `unit` on, `bytes` long, of `s`'s, which needn't count it again.
-function $textPart(part, s, byte, unit, bytes) {
-  if ($textFactsKept.has(part)) return;
+// `s.slice(from, to)`, a long part of `s` from its byte `byte`, `bytes`
+// long, its facts of where it is in its root's, which needn't count it
+// again. The part kept of the same place in the same root is given again,
+// the same string, not a fresh one equal to it: a cursor's `rest()` asked
+// twice a step would otherwise find its facts by comparing the two
+// strings' content, the text's length each step again. All of `s` is `s`.
+function $textPart(s, byte, from, to, bytes) {
+  if (to - from === s.length) return s;
   const of = $textFacts(s);
-  const root = of.ascii ? undefined : (of.root ?? s);
-  $textKeep(part, { bytes, ascii: of.ascii, stops: undefined, utf8: undefined, root, rootByte: of.rootByte + byte, rootUnit: of.rootUnit + unit });
+  const root = of.root ?? s;
+  const rootUnit = of.rootUnit + from;
+  for (let i = 0; i < $textFactsKept.length; i++) {
+    const [text, facts] = $textFactsKept[i];
+    if (text.length === to - from && facts.rootUnit === rootUnit && facts.root === root) return $textFirst(i)[0];
+  }
+  const part = s.slice(from, to);
+  $textKeep(part, { bytes, ascii: of.ascii, stops: undefined, utf8: undefined, root, rootByte: of.rootByte + byte, rootUnit });
+  return part;
 }
 
 function $bytesCounted(s) {

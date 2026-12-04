@@ -46,8 +46,8 @@ export const mutations: Mutation[] = [
     name: "chars-rest-past-its-back",
     breaks: "`as_str()` gives what was stepped from its back too",
     file: "crates/rust-js-program/src/runtime/char_indices.js",
-    find: "  const part = this.s.slice(this.at, this.end);",
-    replace: "  const part = this.s.slice(this.at);",
+    find: "  if (this.end - this.at < $textLong) return this.s.slice(this.at, this.end);",
+    replace: "  if (this.end - this.at < $textLong) return this.s.slice(this.at);",
     tests: ["test/corpus.test.ts", "-t", "^chars_size_hint.rs$"],
   },
   {

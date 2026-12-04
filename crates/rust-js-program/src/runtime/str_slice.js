@@ -10,10 +10,9 @@ function $strSlice(s, start, raisedAt, end, inclusive) {
   if (start > end) throw $stringPanic(`byte range starts at ${start} but ends at ${end}`, raisedAt);
   const from = $unitAt(s, start, "start", raisedAt);
   if (past) throw $stringPanic(`end byte index ${end} is out of bounds for string of length ${length}`, raisedAt);
-  const part = s.slice(from, $unitAt(s, end, "end", raisedAt));
+  const to = $unitAt(s, end, "end", raisedAt);
   // A long part's facts are of where it is in `s` (#1184).
-  if (part.length >= $textLong) $textPart(part, s, start, from, end - start);
-  return part;
+  return to - from >= $textLong ? $textPart(s, start, from, to, end - start) : s.slice(from, to);
 }
 
 // The UTF-16 unit byte `at` of `s` starts at, `at` within it, or Rust's

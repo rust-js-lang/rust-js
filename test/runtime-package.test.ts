@@ -982,15 +982,75 @@ test("a long text's kept facts are its own, at every byte, and at most $textKept
   // A long text more than are kept: the first forgotten, and one asked
   // again kept longer than one asked before it.
   const texts = Array.from({ length: $textKept + 3 }, (_, i) => `${i}`.padEnd($textLong, "-"));
+  const kept = (text: string) => $textFactsKept.some(([was]: [string]) => was === text);
   for (const text of texts) $byteLen(text);
-  expect($textFactsKept.size).toBe($textKept);
-  expect($textFactsKept.has(texts[0])).toBe(false);
-  expect($textFactsKept.has(texts.at(-1))).toBe(true);
+  expect($textFactsKept.length).toBe($textKept);
+  expect(kept(texts[0])).toBe(false);
+  expect(kept(texts.at(-1)!)).toBe(true);
   const oldest = texts[texts.length - $textKept];
   $byteLen(oldest);
   $byteLen("next".padEnd($textLong, "-"));
-  expect($textFactsKept.has(oldest)).toBe(true);
-  expect($textFactsKept.has(texts[texts.length - $textKept + 1])).toBe(false);
+  expect(kept(oldest)).toBe(true);
+  expect(kept(texts[texts.length - $textKept + 1])).toBe(false);
+});
+
+// A long text's kept facts are found by `===`, never by a `Map` (#2689):
+// a `Map` keyed by text hashes its whole content, which Node 26's V8 does
+// on a fresh slice's first lookup, so each `&s[i..]` of a loop cost the
+// text's length again, and #1184's loops were quadratic. A text read by
+// slices a step at a time asks no `Map` of a long text, and a cursor's
+// `rest()` asked twice a step is the one part kept, not a fresh one whose
+// facts are found by comparing its content. A part is found by its place,
+// its root and where in it it starts, and by its length: parts of one
+// length at different places, and of different texts at one place, are
+// each their own.
+test("a long text's kept facts are found by ===, never hashed in a Map", async () => {
+  const { $byteLen, $strSlice, $textLong } = await import(helpersModule);
+  const s = `${"a".repeat(10_000)}${"é".repeat(10_000)}`;
+  const own = { get: Map.prototype.get, has: Map.prototype.has, set: Map.prototype.set, delete: Map.prototype.delete };
+  const slice = String.prototype.slice;
+  let hashed = 0;
+  let sliced = 0;
+  for (const [name, method] of Object.entries(own)) {
+    (Map.prototype as unknown as Record<string, unknown>)[name] = function (this: Map<unknown, unknown>, key: unknown, ...rest: unknown[]) {
+      if (typeof key === "string" && key.length >= $textLong) hashed++;
+      return (method as (...args: unknown[]) => unknown).call(this, key, ...rest);
+    };
+  }
+  String.prototype.slice = function (this: string, ...args: [number?, number?]) {
+    const part = slice.apply(this, args);
+    if (part.length >= $textLong) sliced++;
+    return part;
+  };
+  let read = 0;
+  let long = 0;
+  try {
+    for (let i = 0; i < $byteLen(s); i += i < 10_000 ? 1 : 2) {
+      const rest = $strSlice(s, i);
+      if ($byteLen(rest) > 0 && $strSlice(s, i) === rest) read++;
+      // All of `s`, at 0, is `s` itself, sliced from nothing.
+      if (i > 0 && rest.length >= $textLong) long++;
+    }
+  } finally {
+    Object.assign(Map.prototype, own);
+    String.prototype.slice = slice;
+  }
+  expect(read).toBe(20_000);
+  expect(hashed).toBe(0);
+  expect(sliced).toBe(long);
+  // Texts of 2-byte characters, each unlike the one before it.
+  const twoBytes = (step: number) => Array.from({ length: 300 }, (_, k) => String.fromCharCode(0xc0 + ((k * step) % 64))).join("");
+  const x = `${"a".repeat(100)}${twoBytes(7)}`;
+  const y = `${"b".repeat(100)}${twoBytes(11)}`;
+  for (let at = 100; at <= 500; at += 2) {
+    for (const text of [x, y]) {
+      const part = $strSlice(text, at, undefined, at + 200);
+      const unit = 100 + (at - 100) / 2;
+      expect(part, `${at}`).toBe(text.slice(unit, unit + 100));
+      expect($byteLen(part)).toBe(200);
+      expect($strSlice(part, 2)).toBe(text.slice(unit + 1, unit + 100));
+    }
+  }
 });
 
 // How a map or a set keyed by a tuple or an array finds its keys, of its

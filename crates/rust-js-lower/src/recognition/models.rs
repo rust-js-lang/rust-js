@@ -588,6 +588,8 @@ pub const MODELS: &[Entry] = &[
     entry("taking", Model(Pitted, &[Path("core::iter::Take")]), ""),
     entry("testRuns", Glue, ""),
     entry("tests", Glue, ""),
+    entry("textFirst", Glue, ""),
+    entry("textFound", Glue, ""),
     entry("toVec", Form(&[Path("alloc::slice::<[T]>::to_vec")]), "the lowering's, items.rs and std_types/vec.rs: a map of each item's clone"),
     entry("took", Glue, ""),
     entry("traitImpl", Glue, ""),
