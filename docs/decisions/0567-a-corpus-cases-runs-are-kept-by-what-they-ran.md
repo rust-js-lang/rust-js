@@ -248,3 +248,54 @@ chain's stdout. Its runs kept before 8a0b9a197 stay right, as what's read
 of them is. Test: "a chain of crates' native run is kept, but where a
 crate reads the world" (an ending of another form passes, another stdout
 fails); mutation `crates-recheck-of-the-whole-run`.
+
+## Amendment (2026-12-05, #2714): CI saves the stores as one archive, held to their bound, and a save that failed fails its step
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): N, as above: no run's
+answer changes, only what CI keeps of them.
+
+From 11-24 every metamorphic net job's save printed `Maximum call stack
+size exceeded` as a warning and saved nothing, so each night restored
+11-24's store and built and ran again every native program newer: 4,665–5,636
+s a part (nightly 47380804861). Each store is flat, an entry each program
+or run in one directory, and actions/cache's save lists the paths it's
+given by @actions/glob, whose walk spreads a directory's every entry into
+one call, `stack.push(...childItems.reverse())`. Past about 120,000 of
+them, Node's stack overflows (on Node 24, the action's: 120,000 entries
+listed, 125,000 threw). The net's jobs run no `bun run test`, so their
+stores were never pruned and grew with each run (part 1's archive 33 MB as
+nightly 45309220022 saved it, 45 MB as 45324499668 saved it, both of
+11-24) until one crossed it. The test shards' stores, a
+few thousand entries and pruned as each suite starts, saved.
+
+- **Saved as one archive** (`scripts/saved-outcomes.ts`): before main's
+  save, the two stores are archived as `.cache/native-outcomes.tar`, which
+  the cache lists as one file whatever it holds; after a restore it's
+  unpacked and removed. Each entry is archived whole, its time of last use
+  with it, so the stores are what they were, their entries' keys and
+  version checks unchanged; the cache's own zstd compresses it. A run of a
+  key saved before as directories restores nothing once, its paths
+  another version of the cache.
+- **Held to their bound before it**: each store pruned by its owner's rule
+  (`pruneKept`: what's unused for a week, then the least recently used past
+  its cap), as a suite's start prunes it, so a job that runs none keeps no
+  more.
+- **A save that failed fails its step**: the cache's action says a failure
+  only as a warning and passes. The step after main's save asks the
+  Actions cache for its key (`gh cache list`), three times 2 s apart, and
+  where it isn't there fails, saying so in the job's summary.
+- **One way, every job's**: the shared action does this for each job that
+  keeps native outcomes, the test shards and the nightly's nets alike; no
+  workflow names the stores' paths (`test/ci.test.ts`).
+
+Tests: test/saved-outcomes.test.ts, "the stores are saved as one archive
+and restored as they were" (5,000 verified runs and 500 programs' runs,
+each entry's text and time of last use the same after, two unused for a
+week dropped; at the net's size, 130,000, the same, but 66-92 s on the M5
+Pro's APFS, past the push's mutation job with three mutants of it), "a
+missed restore unpacks nothing, and a job that kept nothing saves its
+stores empty" and "a save that failed fails its step, and says so in the job's summary";
+test/ci.test.ts, "the native outcomes are saved as their stores' one
+archive, and a save that failed fails its step". Six mutations in
+scripts/mutations/saved-outcomes.ts; the action's own steps, YAML, which
+no mutation's proof loads, are held by that test of test/ci.test.ts.

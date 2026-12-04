@@ -1,5 +1,5 @@
 name: Native outcomes
-description: The native programs' runs kept by what they were built from, and the corpus's verified runs (test/native-outcomes.ts, ADR 0567 amended), restored before a job's tests and, of main's runs alone, saved after them.
+description: The native programs' runs kept by what they were built from, and the corpus's verified runs (test/native-outcomes.ts, ADR 0567 amended), restored before a job's tests and, of main's runs alone, saved after them, as one archive of the two stores (scripts/saved-outcomes.ts).
 inputs:
   step:
     description: "`restore`, before the tests, or `save`, after them"
@@ -17,24 +17,38 @@ runs:
     # was made of, so any earlier run's is as good, and a run's new ones
     # are added to it. A few MB: the native programs' builds themselves,
     # 1.4 GB of the corpus's alone, don't fit the repository's caches
-    # (docs/dev-loop.md).
+    # (docs/dev-loop.md). One archive of the stores, never their
+    # directories: the metamorphic net's, an entry each run, grew past
+    # 120,000 in one, and the cache's listing of it threw, a warning that
+    # saved nothing each night from 11-24 (#2714).
     - if: inputs.step == 'restore'
       uses: actions/cache/restore@v6
       with:
-        path: |
-          .cache/native-outcomes
-          .cache/verified-runs
+        path: .cache/native-outcomes.tar
         key: native-outcomes-${{ runner.os }}-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: native-outcomes-${{ runner.os }}-${{ inputs.name }}-
+    - if: inputs.step == 'restore'
+      shell: bash
+      run: bun scripts/saved-outcomes.ts unpack
     - if: inputs.step == 'restore' && inputs.nightly == 'true'
       shell: bash
       run: echo "RUST_JS_NATIVE_RECHECK=0.02" >> "$GITHUB_ENV"
     # Only main's runs write them: a branch's restores them and keeps
-    # nothing another run reads.
+    # nothing another run reads. Each store held to its owner's bound, then
+    # archived.
+    - if: inputs.step == 'save' && github.ref == 'refs/heads/main'
+      shell: bash
+      run: bun scripts/saved-outcomes.ts pack
     - if: inputs.step == 'save' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@v6
       with:
-        path: |
-          .cache/native-outcomes
-          .cache/verified-runs
+        path: .cache/native-outcomes.tar
         key: native-outcomes-${{ runner.os }}-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+    # The cache's save says a failure as a warning alone, and passes: asked
+    # for after it, a key not there fails the step and says so in the
+    # job's summary.
+    - if: inputs.step == 'save' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bun scripts/saved-outcomes.ts saved "native-outcomes-${{ runner.os }}-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}"

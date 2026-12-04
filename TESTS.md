@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-05 (#2714, ADR 0567 amended): test/saved-outcomes.test.ts, new, "the stores are saved as one archive and restored as they were" (5,000 verified runs and 500 programs' runs; at the net's size, 130,000, 66–92 s on the M5 Pro's APFS, too slow for the push's mutation job), "a missed restore unpacks nothing, and a job that kept nothing saves its stores empty" and "a save that failed fails its step, and says so in the job's summary"; test/ci.test.ts gains "the native outcomes are saved as their stores' one archive, and a save that failed fails its step"; six mutations, scripts/mutations/saved-outcomes.ts new. One file more; the `bun run test` row not recounted.
+
 Changed on 2026-12-05 (#2693, ADR 1182 amended): test/worker.test.ts gains "a job that gives no answer by its deadline is its builds out of time, not compiled again apart", a stand-in worker that never answers; three mutations. No file more; the `bun run test` row not recounted.
 
 Changed on 2026-12-05 (#2680): the nightly's suite in 3 shards, proved by nightly 47391208921 (6a5494cb6), the first night of three, its native outcomes cold: each shard's suite step 1,105 s, 934 s and 697 s of its 1,500 s, its jobs 12–19 min, where two shards took 1,282 s and were stopped at 1,500 s. No file more; the `bun run test` row not recounted.

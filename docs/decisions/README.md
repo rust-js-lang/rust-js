@@ -1063,7 +1063,7 @@ line is an entry, so two changes adding decisions at once both land.
 - [0564 A std body's JS is tidied as the app's is: decided tests, once-read temporaries, shared tails](0564-a-std-body-is-tidied-as-the-apps-are.md) *(extended by 0743: a part of a chain a test decides; amended: an `if` the program wrote stays; amended by 0879: a `let … else`'s exit stays)*
 - [0565 How the generated JS reads is a gate, as what it computes is](0565-readability-is-a-gate.md) *(amended: a share that shrank asks a bless by one in 10,000 lines or more)*
 - [0566 `Fuse` is std's; a specialization is picked by its caller's fact](0566-fuse-is-stds.md)
-- [0567 A corpus case's runs are kept by what they ran](0567-a-corpus-cases-runs-are-kept-by-what-they-ran.md) *(amended: the machine's, and the metamorphic net's runs too, #1047)*
+- [0567 A corpus case's runs are kept by what they ran](0567-a-corpus-cases-runs-are-kept-by-what-they-ran.md) *(amended: the machine's, and the metamorphic net's runs too, #1047; CI saves the stores as one archive, held to their bound, a failed save failing its step, #2714)*
 - [0568 A backtrace is disabled unless forced](0568-a-backtrace-is-disabled-unless-forced.md)
 - [0569 A temporary is named as rust-analyzer suggests](0569-a-temporary-is-named-as-rust-analyzer-suggests.md) *(amended: a temporary a drop guard's `try` sets; amended: one a `const` takes apart, rd439; amended: not after a positional field)*
 - [0570 A closing source is dropped when it's done](0570-a-closing-source-is-dropped-when-done.md)

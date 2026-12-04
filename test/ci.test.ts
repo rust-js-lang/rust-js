@@ -12,7 +12,8 @@ import { readersOf } from "./part-settings";
 import { runSync } from "./child";
 import { downloaded } from "../scripts/artifacts";
 import { corpusRows, crashes, declarationOf, dependency, labelProblems, lockedVersion, lockOf, namesMachine, sampledHeader, sampledIn, sampledOneIn, snapshotProblems, written } from "../scripts/crate-corpus";
-import { cargoHome, checkout } from "./bounded";
+import { cargoHome, checkout, mainCheckoutOf } from "./bounded";
+import { saved } from "../scripts/saved-outcomes";
 import { judgedInTheWasmJob, mutations, refusedFlags } from "../scripts/mutations";
 import { installNeeded, jobs, leftToCi, manifestsHash, readabilityPaths, type Scope, touchesReadability, variantFamilies } from "../scripts/checkFast";
 import { lostObject } from "../scripts/testMap";
@@ -995,6 +996,35 @@ test("each test shard whose suite ran keeps its JUnit reports, or fails", () => 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The native outcomes CI keeps are saved and restored as their stores'
+// one archive (scripts/saved-outcomes.ts), never as the directories: the
+// metamorphic net's, an entry each run in one, grew past 120,000, and
+// actions/cache's listing of it threw, a warning that saved nothing each
+// night from 11-24 (#2714). Every job saves so, by this action; main's
+// save is asked for after it, and a key not there fails the step.
+test("the native outcomes are saved as their stores' one archive, and a save that failed fails its step", () => {
+  type Step = { uses?: string; run?: string; if?: string; with?: Record<string, string>; env?: Record<string, string> };
+  const action = Bun.YAML.parse(readFileSync(join(root, ".github/actions/native-outcomes/action.yml"), "utf8")) as { runs: { steps: Step[] } };
+  const steps = action.runs.steps;
+  const archive = relative(mainCheckoutOf(root), saved.archive);
+  const restore = steps.find((step) => step.uses?.startsWith("actions/cache/restore@"))!;
+  const save = steps.find((step) => step.uses?.startsWith("actions/cache/save@"))!;
+  expect([restore.with?.path, save.with?.path]).toEqual([archive, archive]);
+  expect(save.with?.key).toBe(restore.with?.key!);
+  const order = steps.map((step) => step.uses ?? step.run!.trim());
+  const at = (what: string) => order.indexOf(what);
+  const script = "bun scripts/saved-outcomes.ts";
+  const asked = `${script} saved "${save.with!.key}"`;
+  expect([at(restore.uses!) < at(`${script} unpack`), at(`${script} pack`) < at(save.uses!), at(save.uses!) < at(asked)]).toEqual([true, true, true]);
+  const saving = "inputs.step == 'save' && github.ref == 'refs/heads/main'";
+  expect([`${script} pack`, save.uses!, asked].map((what) => steps[at(what)]!.if)).toEqual([saving, saving, saving]);
+  expect(steps[at(asked)]!.env?.GH_TOKEN).toBe("${{ github.token }}");
+  // No other job saves or restores the stores by a path of its own.
+  const dir = join(root, ".github/workflows");
+  const own = readdirSync(dir).filter((file) => /\.cache\/(native-outcomes|verified-runs)/.test(readFileSync(join(dir, file), "utf8")));
+  expect(own).toEqual([]);
 });
 
 // Miri judges the program native Rust runs, its arithmetic wrapping: at
