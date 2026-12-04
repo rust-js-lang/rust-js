@@ -459,6 +459,24 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^ptr_eq_through_refs.rs$"],
   },
   {
+    name: "reborrowed-box-pointer-the-slots",
+    breaks:
+      "a pointer made of a reference to what a box in a tuple holds, `&*owned.0 as *const P`, `r = &*owned.0`, is read by `*r`'s own place alone, so it's the tuple's slot, `$ptr(owned, 0)`, an address 84 past for 4 on wasm32 (#2716)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                if let Some((base, PlaceElem::Deref)) = referred.as_ref().last_projection()\n",
+    replace: "                if let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_in_a_tuple_holds.rs$"],
+  },
+  {
+    name: "reborrowed-box-held-in-its-slot",
+    breaks:
+      "what a box read from a slot holds is no allocation of its own, only what a reference read from one refers to, so `&*owned.0 as *const P` is the tuple's slot while `&*refs.0` is the object (#2716)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                    && (held.is_ref() || held.is_box())\n",
+    replace: "                    && held.is_ref()\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_in_a_tuple_holds.rs$"],
+  },
+  {
     name: "registered-read-some-unknown",
     breaks:
       "a value read as the registry's symbol, only tested against them, is tested for its `Some`, `if (ty != null) { switch (ty) { .. } }`",

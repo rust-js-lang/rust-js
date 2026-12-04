@@ -982,8 +982,17 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 // as (ADR 0562), a box's value an allocation of its own
                 // (#1114). And of what a reference std lent from inside what
                 // holds it as the object refers to, `o.get_or_insert(p)`'s,
-                // read as the `Option`'s place (#1114).
-                if let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()
+                // read as the `Option`'s place (#1114). Of what a reference
+                // made once of a place refers to, `*r` of `r = &s.n`, that
+                // place, so a reference made of such an object's, `&*owned.0
+                // as *const P`, `r = &*owned.0`, is the object's too, never
+                // the slot's that holds its box (#2716).
+                let made_of = match place.projection.as_slice() {
+                    [PlaceElem::Deref] => rust_js_lower::pointers::made_once_of(state.body, place.local),
+                    _ => None,
+                };
+                let referred = made_of.unwrap_or(*place);
+                if let Some((base, PlaceElem::Deref)) = referred.as_ref().last_projection()
                     && (!base.projection.is_empty() || self.lent_from_a_holder(state.body, base.local))
                     && let held = Place::ty_from(base.local, base.projection, decls, tcx).ty
                     && (held.is_ref() || held.is_box())
@@ -995,11 +1004,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 // Its byte offset in its struct, where the struct's layout is
                 // known here (ADR 0562); of what a reference made once of a
                 // field refers to, `*r` of `r = &mut s.n`, that field's (#1471).
-                let field = match place.projection.as_slice() {
-                    [PlaceElem::Deref] => rust_js_lower::pointers::made_once_of(state.body, place.local),
-                    _ => None,
-                };
-                let offset = self.field_offset(field.unwrap_or(*place), decls);
+                let offset = self.field_offset(referred, decls);
                 // Of a place reached through more than one field or item, its
                 // root's and its offset there, so its address is in the
                 // root's allocation, `$ptr(items[1], "b", 0, items, 8)` (#1089).

@@ -1860,3 +1860,41 @@ generic struct's method walks. Also held by the metamorphic net's
 `stored-record-stride-forgotten`, `stored-items-stride-replaced` and
 `stored-stride-replaced` are new; `stored-record-unwritten` was
 retargeted.
+
+## Amendment: a pointer made through a reference to what a box in a slot holds is the object's (2026-12-05, #2716)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): a wrong address.
+
+A pointer to the object a reference or a box read from a slot or a field
+refers to is the object's, `$ptrTo(object)` (#1114 above): what a box
+holds is an allocation of its own. The rule read the raw borrow's own
+place. The usual way to write it, a reference cast,
+`&*owned.0 as *const P`, is in MIR a reborrow, `r = &*owned.0`, then
+`&raw const *r`. That place's base is the bare local `r`, so the rule
+didn't fire. Then `pointer_to` got `r`'s JS, `owned[0]`, an index, and
+gave the tuple's slot handle, `$ptr(owned, 0)`, before its rule for an
+object. With `owned = (Box::new(P { a: 1, b: 2 }), 6u8)`, a field of
+the boxed `P` was 84 bytes past it where wasm32 gives 4. A
+`Box<RefCell<P>>` gave 96 for 4, and the same held for a box of a tuple
+struct, nested tuples, an array of boxes (`&*boxes[1]`), a `&mut`, and a
+reference in a tuple (`(&p, 7u8)`, 84 for 4). A struct's field holding a
+box was right: its place is a member, which reaches the object rule.
+
+Now the rule reads the place a reference made once was made of, as
+#1471's offset does (`made_once_of`): `*r` of `r = &*owned.0` is
+`*owned.0`, a deref of a box read from a slot, so the pointer is
+`object_pointer`'s: `$ptrTo(owned[0])`, or `$ptrOuter(cell[0], 4)` of a
+`RefCell` held as the object it holds. One place answers both questions
+asked of `*r`, the object rule and the field's offset.
+
+Held by the corpus case `address_of_what_a_box_in_a_tuple_holds`,
+against wasm32 in both builds. It has the rows above. Its guards were
+right before: a struct's field, an `Option<Box<P>>`, an `Rc`, a box
+alone, `&*` and `&raw const *` of a box of a number, and a reference
+chosen in either branch, which is a variable, not a place. Mutations:
+`reborrowed-box-pointer-the-slots` (the rule as it was) and
+`reborrowed-box-held-in-its-slot` are new. #1471's
+`reborrowed-field-offset-unsaid` now mutates both readers of the made
+place. A box of a number held in a tuple's slot is held as the number
+itself, so a pointer to it is the slot's: that's #2717, a
+representation gap of its own.
