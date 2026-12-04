@@ -130,7 +130,7 @@ pub(super) fn split_written<'s, 'tcx>(
         item_cx((shared, &settled), local.to_def_id(), (module, &names)).split();
     }
     let split = found.get_or_init_default();
-    rust_js_lower::boundary::split::written((split, shared.krate.library), fns, references, functions);
+    rust_js_lower::boundary::split::written(split, fns, references, functions);
     split
 }
 

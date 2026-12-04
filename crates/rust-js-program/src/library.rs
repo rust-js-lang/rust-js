@@ -192,9 +192,11 @@ pub struct Item {
     /// its library's public one, by its facts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub internal: bool,
-    /// Where it's split, the name its file exports its body by, `f$`, past
-    /// the checks its entry makes of what JS gives it: what a consumer's
-    /// direct call calls (#2403 step 2b(a), ADR 1193).
+    /// Where it's split and its consumers are offered its body, a
+    /// library's, never a `--tested` program's (`Split::offered`, #2672):
+    /// the name its file exports its body by, `f$`, past the checks its
+    /// entry makes of what JS gives it, what a consumer's direct call calls
+    /// (#2403 step 2b(a), ADR 1193).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unchecked: Option<String>,
     /// Whether its own JS checks what JS gives it, as JS may call it there

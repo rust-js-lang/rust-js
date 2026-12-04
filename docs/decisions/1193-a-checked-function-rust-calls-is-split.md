@@ -158,3 +158,12 @@ mutation `split-body-named-after-its-entry`). No temporary is named for an
 entry whose body its item reads, the module's own or an import's, its own
 name's too (`reclaim::entries_read`); no local reclaims the module's own
 entry's word but its item's own, as before the split.
+
+## Amendment: a tested program's split bodies are its own (#2672, 2026-12-05)
+
+[1216](1216-a-tested-programs-split-bodies-are-its-own.md): whether a consumer is offered a split function's body
+is one answer, `Split::offered`, which the contract's `Item.unchecked` and
+`written`'s export of the body both read: a library's, never a `--tested`
+program's. A `--tested` program's contract named `levenshtein$`, which its
+JS, `rust-js build`'s, kept private, so strsim's integration tests failed
+to load.

@@ -12,6 +12,15 @@ export const mutations: Mutation[] = [
     tests: ["test/crates.test.ts", "-t", "three crates: library_type_changed_by_another_library"],
   },
   {
+    name: "tested-program-contract-names-its-body",
+    breaks:
+      "a `--tested` program's contract names each split function's body, `distance$`, which its JS keeps private, so its integration tests' module fails to load, strsim's `levenshtein$` (#2672)",
+    file: "crates/rust-js-lower/src/library/exports.rs",
+    find: "            unchecked: split.offered(id).map(str::to_owned),\n",
+    replace: "            unchecked: split.unchecked(id).map(str::to_owned),\n",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "two crates: split_body_of_a_tested_program"],
+  },
+  {
     name: "library-default-type-imported-by-name",
     breaks:
       "a consumer's declarations import a library's default class by its name, `import type { Complex }`, which its module doesn't export (ADR 0210, amended)",

@@ -295,6 +295,12 @@ error: rust-js: this `dyn app::Named` holds a `Loud`, whose drop runs code, but 
 A value of its type parameter that drops is fine: the test compiles its own
 copy of that function.
 
+An integration test calls each of its functions by the entry its JS
+exports, which checks what it's given, as JS's calls do: a function it
+splits for its own Rust's calls, `f` and its body `f$`, keeps its body
+private, as `rust-js build` does
+([ADR 1216](../../decisions/1216-a-tested-programs-split-bodies-are-its-own.md)).
+
 ### A DOM
 
 A test of the DOM needs one, which is the runner's own setup, as for any

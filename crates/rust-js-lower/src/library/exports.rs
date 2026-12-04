@@ -103,7 +103,7 @@ pub fn exports<'tcx>(
                 .then(|| crate::default_exports::exported_as(tcx, id, info.exported()))
                 .filter(|exported| *exported != info.name),
             internal: false,
-            unchecked: split.unchecked(id).map(str::to_owned),
+            unchecked: split.offered(id).map(str::to_owned),
             checked: id.as_local().is_some_and(|local| js_reached.may_call(tcx, local)),
             calling: rust_js_program::library::Calling {
                 params: type_params(tcx, id, contracts),

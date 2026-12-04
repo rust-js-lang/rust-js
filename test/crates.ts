@@ -66,9 +66,13 @@ export function nativeCratesOutput(crates: { name: string; file: string; uses: s
  * it, `dep.rs` the crate `dep`, but where its first line says otherwise,
  * `//@ crate-name: core`; one named `std` is given to a `#![no_std]` crate
  * alone, as another's `std` is std's (ADR 1054); and each is given those
- * before it, or those its `//@ uses: dep` names. Where `refused` is given,
- * the app's compile is refused instead, saying each of them: what the
- * native program prints. Each rust-js compile is given `env`. */
+ * before it, or those its `//@ uses: dep` names. A library whose file
+ * says `//@ tested` is built as `rust-js test` builds a lone crate's for its
+ * integration tests, a program writing a contract, `--tested`, not
+ * `--library` (ADR 1076's #597 amendment;
+ * 1216, #2672). Where `refused`
+ * is given, the app's compile is refused instead, saying each of them: what
+ * the native program prints. Each rust-js compile is given `env`. */
 export function chain(cases: string, name: string, files: string[], refused?: string[], throws?: string, env: Record<string, string> = {}): string {
   const dir = fixture(`${files.length === 2 ? "pair" : "triple"}-${name}`);
   const out = join(dir, "js");
@@ -95,8 +99,9 @@ export function chain(cases: string, name: string, files: string[], refused?: st
   );
   const compile = (crate: string, i: number) => {
     const used = before(i);
+    const tested = /^\/\/@ tested\n/m.test(readFileSync(source(files[i]), "utf8"));
     const library = i < crates.length - 1
-      ? ["--library", "--manifest", join(out, crate, "lib.manifest.json")]
+      ? [tested ? "--tested" : "--library", "--manifest", join(out, crate, "lib.manifest.json")]
       : [];
     const metadata = i < crates.length - 1 ? [`--emit=metadata=${join(out, crate, `lib${crate}.rmeta`)}`] : [];
     run([compiler, source(files[i]), "-o", join(out, crate, "lib.js"), ...library,

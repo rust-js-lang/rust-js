@@ -159,6 +159,31 @@ test("a program's function only JS calls is one function; one Rust calls too is 
   expect(appJs).toContain("triple$(n) + triple$(n)");
 });
 
+// A `--tested` program, `rust-js test`'s build of a crate's library for its
+// integration tests, is the JS `rust-js build` makes (ADR 1076, #597): a
+// function its own Rust calls is split, its body private, and its contract
+// offers its consumers the entry alone (`Split::offered`). strsim's
+// contract named `levenshtein$`, which its JS never exported, and its
+// tests' module failed to load (#2672).
+test("a tested program's split body is its own: its JS is rust-js build's, its contract offering the entry alone", () => {
+  const at = fixture("boundary-split-tested");
+  const source = join(at, "tested.rs");
+  mkdirSync(join(at, "tested"), { recursive: true });
+  mkdirSync(join(at, "built"), { recursive: true });
+  writeFileSync(source, "pub fn triple(n: u32) -> u32 {\n    n * 3\n}\n\npub fn twice(n: u32) -> u32 {\n    triple(n) + triple(n)\n}\n");
+  run([compiler, source, "-o", join(at, "tested", "lib.js"), "--tested", "--manifest", join(at, "tested", "lib.manifest.json"),
+    "--", "--crate-name", "tested", ...js]);
+  run([compiler, source, "-o", join(at, "built", "lib.js"), "--", "--crate-name", "tested", ...js]);
+  const tested = readFileSync(join(at, "tested", "lib.js"), "utf8");
+  expect(tested).toContain("function triple$(n) {");
+  expect(tested).not.toContain("export function triple$");
+  expect(tested).toBe(readFileSync(join(at, "built", "lib.js"), "utf8"));
+  const manifest = JSON.parse(readFileSync(join(at, "tested", "lib.manifest.json"), "utf8"));
+  const triple = manifest.library.items.find((item: { export: string }) => item.export === "triple");
+  expect(triple).toBeDefined();
+  expect(triple.unchecked).toBeUndefined();
+});
+
 test("TypeScript sees the entry alone", () => {
   expect(depDts).toContain("export function double(n: number): number;");
   expect(depDts).not.toContain("double$");

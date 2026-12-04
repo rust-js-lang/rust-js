@@ -29,10 +29,13 @@ use rustc_span::def_id::{DefId, LocalModId};
 
 use crate::{FnCx, FnInfo};
 
-/// The crate's split functions, each by the name of its body, `f$`.
+/// The crate's split functions, each by the name of its body, `f$`, and
+/// whether its consumers are offered the bodies.
 #[derive(Default)]
 pub struct Split {
     functions: IndexMap<DefId, String>,
+    /// A library's consumers call the body of each it exports (`offered`).
+    offered: bool,
 }
 
 impl Split {
@@ -40,6 +43,16 @@ impl Split {
     /// split.
     pub fn unchecked(&self, id: DefId) -> Option<&str> {
         self.functions.get(&id).map(String::as_str)
+    }
+
+    /// The name of `id`'s body where the crate's consumers call it: a
+    /// library's split function's, which its contract names
+    /// (`Item.unchecked`) and its JS exports beside an exported entry. Not a
+    /// `--tested` program's, whose JS is what `rust-js build` makes, so its
+    /// integration tests call its entry, as they call each function it
+    /// doesn't split (#2672). The one answer of both.
+    pub fn offered(&self, id: DefId) -> Option<&str> {
+        self.unchecked(id).filter(|_| self.offered)
     }
 
     /// Each split function, and its body's name.
@@ -91,7 +104,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             })
             .map(|(&id, _)| (id, format!("{}$", self.krate.fns[&id].name)))
             .collect();
-        Split { functions }
+        Split {
+            functions,
+            offered: self.krate.library,
+        }
     }
 
     /// The body of the crate's split function `def_id` where the path at
@@ -240,10 +256,11 @@ pub type Written<'a> = (
 
 /// Each split function of `functions`, each module's, written in two: its
 /// entry, by its own name, its checks first, then its body's call given
-/// its parameters; and its body, by `f$`, exported where a library's entry
-/// is, for its consumers, or another module calls it.
+/// its parameters; and its body, by `f$`, exported where its consumers are
+/// offered it beside its exported entry (`offered`), or another module
+/// calls it.
 pub fn written(
-    (split, library): (&Split, bool),
+    split: &Split,
     fns: &IndexMap<DefId, FnInfo>,
     called_elsewhere: &IndexSet<(LocalModId, DefId)>,
     (functions, namespaces): Written<'_>,
@@ -277,9 +294,10 @@ pub fn written(
         let entry = &mut module[at];
         let export = entry.export;
         let mut body = split_in_two(entry, unchecked, |name| Expr::var(js::Name::module(name)).item());
-        // A library's consumers call it; a program's other modules may.
-        body.export =
-            (library && export) || (called_elsewhere.iter()).any(|&(from, of)| of == id && from != info.module);
+        // A library's consumers call it (`offered`); a program's other
+        // modules may.
+        body.export = (export && split.offered(id).is_some())
+            || (called_elsewhere.iter()).any(|&(from, of)| of == id && from != info.module);
         module.insert(at + 1, body);
     }
 }
