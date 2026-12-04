@@ -366,3 +366,74 @@ Separately, no test shard had kept its JUnit reports: bun writes none
 into a directory that isn't there. `junitReport` makes it, and
 check.yml's `junit-<shard>` upload now fails a shard whose suite ran and
 kept none. Mutation: `test-junit-directory-unmade`.
+
+## Amended: the nightly's own files are timed, and the slowest start first (#2680, 2026-12-04)
+
+The nightly's `check / test (2/2)` was stopped at its 25 minutes on
+11-28, 11-29, 11-30, 12-01 and 12-03 (runs 46094739132, 46205289161,
+46332673212, 46610535678, 47191904220), each time in the iterator
+matrix's 134 batches. No test had failed. Two causes, both measured from
+the runs' logs, JUnit reports and kept timings:
+
+- **The nightly's own files were dealt by name.** `plan` reads the newest
+  six runs that kept timings. Those are a day's push checks, which never
+  run the 33 files only the nightly runs. On the nightlies of 11-26 to
+  12-01, none of the 33 had a time. Each was dealt at the timed ones'
+  median, 0.6 s, so in turn by name. Shard 2 took the iterator matrix,
+  the tidy stages, three of the export net's six parts (added 11-25),
+  `declarations-conformance` and `react-versions`. On 11-27 its files
+  recorded 4,667 s against shard 1's 3,231 (nightly 45925877921). A shard
+  stopped at its deadline also keeps no timings, so the night after had
+  even fewer times.
+- **The slowest file started last.** `bun test --parallel` deals its
+  workers contiguous runs of files by their times and starts each
+  worker's slowest first. It was given only the checkout's own timings
+  file, which on CI is new and empty, so it started files by name. The
+  matrix is one file of 530 to 800 s on one core, and it started 600 to
+  1,092 s into its shard's run. On 12-03 the deal was balanced, every
+  file timed, 1,083 s of shares each, and shard 2 was still stopped: its
+  matrix started at 839 s and was at batch 113 of 134 at 1,500 s.
+
+Now:
+
+- The nightly's `plan`, `--nightly` (check.yml passes it to the suite's
+  plan), reads the newest runs' timings, then the nightly's own runs, the
+  newest first, while a file its shards' rest runs (`restFiles`) has no
+  time, at most `NIGHTLY_TIMINGS_RUNS`, seven (`timingsRead`). Each file's
+  time is still the newest run's that timed it. A push's plan reads the
+  newest runs alone, as before. On 2026-12-04 the nightly's plan read the
+  newest six and one nightly, 46914366032, as 47191904220's shard 2
+  had kept none. Every one of its 494 files was timed, and each shard
+  was dealt 1,180 s of shares.
+- `bun run test` gives `bun test` the plan's times after its own
+  (`timingsArgs`), so `--parallel` starts the slowest first. Bun writes
+  every time it read back into the checkout's file, the plan's among
+  them. `timingsKept` keeps bun's times of the files the run ran and what
+  the file held before of the rest. Otherwise a shard's timings would
+  hand the next plan the plan's times as its own, newer than the run that
+  took them.
+
+The rest's files are one function, `restFiles`, which `bun run test`
+runs and the nightly's plan times. The browsers' files are not among
+them. They run after, without keeping any time, so no run ever times
+them, and the plan would read every nightly for them.
+
+A third shard or a longer budget was not needed for this. The cause was
+the deal and the order, not the files' own time: the matrix's slice is
+the same 134 batches on green and red nights, at 2.7 to 6.7 s a batch by
+runner. Even balanced, a shard is about 1,200 s of the 1,500 s budget,
+since its pool of the files of cases runs 680 to 1,170 s beside the rest.
+That margin is the next thing to watch.
+
+Held by test/shards.test.ts's "the nightly's own files are timed by the
+nightly's runs, so its shards are dealt by time, not by name". It uses a
+push's and a nightly's kept timings (`test/fixtures/test-timings-47356218847/`,
+`test/fixtures/test-timings-nightly-46914366032/`). Also by "bun test is
+given the plan's times beside its own, so the slowest starts first, and
+keeps only its own", which runs `bun test --parallel` itself. Mutations:
+`timings-read-newest-alone`, `timings-read-older-whatever-timed`,
+`timings-read-run-twice`, `timings-read-not-told-nightly`,
+`timings-read-needs-the-push-suite`, `rest-files-nightly-left-out`,
+`rest-files-cases-in-the-rest`, `rest-files-browsers-in-the-rest`,
+`timings-planned-not-given`, `timings-kept-planned`,
+`timings-kept-of-others-dropped` and `timings-kept-unwritten-dropped`.

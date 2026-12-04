@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { stopGroup } from "../test/child";
 import { currentBuild, prune } from "../test/compiles";
 import { pruneKeptStores } from "../test/kept";
-import { browsers, caseFiles, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, type ShardRun, shardArg, shardTimings, testFileSeconds, testShardFiles } from "./shard";
+import { browsers, caseFiles, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, restFiles, type ShardRun, shardArg, shardTimings, testFileSeconds, testShardFiles, timingsArgs, timingsKept } from "./shard";
 import { machine } from "./shard";
 
 const root = join(import.meta.dir, "..");
@@ -83,20 +83,21 @@ const caseJobs = casePoolJobs(index, count, cores)
   .filter(({ file }) => !selected || (file === caseFiles.corpus ? selected.cases.length > 0 || selected.files.includes(file) : selected.files.includes(file)))
   .map((job) => (selected && job.file === caseFiles.corpus ? { ...job, part: `${job.part}:${caseList}` } : job));
 // How long each file took, this checkout's, and the last CI run's shards'
-// where `bun scripts/ci.ts test-timings` put them: `bun test` balances the
-// shards by them all, and writes this run's to the first.
+// where `bun scripts/ci.ts test-timings` put them: the shards are dealt by
+// them all, and `bun test --parallel` starts the slowest first by them,
+// writing this run's to the first (`timingsArgs`, `timingsKept`).
 const kept = join(root, shardTimings);
-const timings = ["--timings=target/test-timings.json"];
+const keptPaths = existsSync(kept) ? [...new Bun.Glob("**/*.json").scanSync(kept)].sort().map((file) => join(kept, file)) : [];
+const written = join(root, "target", "test-timings.json");
+const before = existsSync(written) ? readFileSync(written, "utf8") : undefined;
+const timings = timingsArgs(written, keptPaths);
 // Each shard's test files, dealt by what each took, the longest first, to
 // the shard with the least so far, as `plan` expected them
 // (`testShardFiles`): `bun test --shard` gave check 44022102403's shards
 // 101 and 261 of 362 files, 1,127 and 1,894 of their measured seconds,
 // 282 s and 474 s of wall, and the second shard ended 4.5 minutes after
 // the first.
-const seconds = testFileSeconds([
-  join(root, "target", "test-timings.json"),
-  ...(existsSync(kept) ? [...new Bun.Glob("**/*.json").scanSync(kept)].sort().map((file) => join(kept, file)) : []),
-]);
+const seconds = testFileSeconds([written, ...keptPaths]);
 const dealt = (files: string[]) => (count > 1 ? testShardFiles(files, index, count, seconds) : files);
 // And past 25 minutes, it's stopped, and fails: a test worker on CI spun
 // for 34 minutes in a `spawnSync` of rustc, which had ended unreaped, past
@@ -143,11 +144,7 @@ let restRunning = true;
 // Of a selection, the files it selected but the case files' and the
 // browsers', named; none where it selected none.
 const everyFile = readdirSync(join(root, "test")).filter((name) => name.endsWith(".test.ts")).map((name) => `test/${name}`);
-const rest = dealt(
-  (selected?.files ?? everyFile).filter(
-    (file) => !(Object.values(caseFiles) as string[]).includes(file) && !browsers.includes(file) && (atNight || !nightly.includes(file)),
-  ),
-);
+const rest = dealt(restFiles(selected?.files ?? everyFile, atNight));
 // What the shard measures of its parts, kept beside its files' times
 // (`ShardRun`), by which `plan` expects a shard's time (`testShards`).
 const began = performance.now();
@@ -203,9 +200,12 @@ measured.browsers = { wall: pageFiles.length === 0 ? 0 : wall(paged), files: pag
 const ranCorpus = caseJobs.some((job) => job.file === caseFiles.corpus);
 const corpusCases = selected ? selected.cases.length : readdirSync(join(root, "test", "corpus")).filter((name) => name.endsWith(".rs")).length;
 measured.pool.corpus.cases = ranCorpus ? Math.round(corpusCases / count) : 0;
-const written = join(root, "target", "test-timings.json");
-if (existsSync(written) && rest.length > 0) {
-  const kept: { files?: Record<string, number> } = JSON.parse(readFileSync(written, "utf8"));
+// Of the timings file, bun's times of the files it ran and what it held
+// before of the rest (`timingsKept`), never the plan's it read; none where
+// bun wrote none, a run stopped at its deadline.
+const keptHere = timingsKept(before, existsSync(written) ? readFileSync(written, "utf8") : undefined, rest);
+if (keptHere !== undefined && rest.length > 0) {
+  const kept: { files?: Record<string, number> } = JSON.parse(keptHere);
   measured.recorded = rest.reduce((sum, file) => sum + (kept.files?.[file] ?? 0) / 1000, 0);
   writeFileSync(written, `${JSON.stringify({ ...kept, shard: measured }, null, 2)}\n`);
 }

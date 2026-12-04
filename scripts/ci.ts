@@ -26,7 +26,7 @@ import { changedSince, controlRuns, corpusCaseNames, type Mutation, mutationFile
 import { outcome, type Selection, selectChange, suiteFiles } from "./select";
 import { downloaded } from "./artifacts";
 import { failedInDir, missesAcross, type Verdict, verdictOf, verdictRead } from "./selector-audit";
-import { browsers, caseFiles, controlParts, dealtByGroup, machine, drivesBrowser, fewestShards, type ShardFacts, shardFacts, shardTimings, testFileSeconds, timingsByShard, timingsUnder } from "./shard";
+import { browsers, caseFiles, controlParts, dealtByGroup, machine, drivesBrowser, fewestShards, restFiles, type ShardFacts, shardFacts, shardTimings, testFileSeconds, timingsByShard, timingsUnder } from "./shard";
 import { timed, timings } from "./timing";
 
 const root = join(import.meta.dir, "..");
@@ -427,7 +427,7 @@ async function check(branch: string, shards: string | undefined, since?: string)
  * or the formatting code or the numbers', which run the formatting grid's
  * and the numbers grid's
  * (scripts/iteratorSlice.ts): as GitHub's step outputs. */
-async function plan(given?: string, testShardsGiven?: string) {
+async function plan(given?: string, testShardsGiven?: string, atNight = false) {
   let since = given ?? "HEAD~1";
   let retry: string[] = [];
   // What the last checks found latent, whose shard runs them again at its
@@ -477,7 +477,7 @@ async function plan(given?: string, testShardsGiven?: string) {
   console.log(`cells=${touchesCells(changed)}`);
   console.log(`mutations=${mutating}`);
   console.log(`mutation_timings=${timings}`);
-  const testTimes = plannedTestTimings();
+  const testTimes = plannedTestTimings(atNight);
   console.log(`test_timings=${testTimes ? encodedTestTimings(testTimes.seconds) : ""}`);
   console.log(`wasm=${touchesWasm(changed)}`);
   // Whether any chosen mutation needs rust-js.wasm, which the wasm job
@@ -694,6 +694,38 @@ export function timingsRuns(artifacts: Artifact[], count = TIMINGS_RUNS): number
  * time, planned 2 shards of the last run's 144. */
 export const TIMINGS_RUNS = 6;
 
+/** The runs whose timings `plan` reads, the newest first: each of
+ * `newest`, the newest runs that kept any (`timingsRuns`), then of
+ * `older`, newest first, each not among them, while a file of `needed`
+ * has a time in none read, `timedBy`'s of each, which reads a run's when
+ * asked and not before. Each file's time is then the newest run's that
+ * timed it (`testFileSeconds`). A file only the nightly runs is timed by
+ * a nightly alone, and the newest six runs, a day's pushes' checks, held
+ * none of its 33 on the nightlies of 11-26 to 12-01: each was dealt at the
+ * timed ones' median, 0.6 s, so by its name, and shard 2 took the
+ * iterator matrix, the tidy stages and three of the export net's parts,
+ * 4,667 of the suite's 7,898 recorded seconds (nightly 45925877921), and
+ * was stopped at its 25 minutes four nights running (#2680). Of the
+ * nightly, `older` is the nightly's runs and `needed` every file its
+ * shards deal; of a push, neither, and the newest runs are all it reads. */
+export function timingsRead(newest: readonly number[], older: readonly number[], needed: readonly string[], timedBy: (run: number) => ReadonlySet<string>): number[] {
+  const read = [...newest];
+  const timed = new Set(newest.flatMap((run) => [...timedBy(run)]));
+  for (const run of older) {
+    if (needed.every((file) => timed.has(file))) break;
+    if (read.includes(run)) continue;
+    read.push(run);
+    for (const file of timedBy(run)) timed.add(file);
+  }
+  return read;
+}
+
+/** How many of the nightly's newest runs its `plan` may read for the
+ * times of its own files (`timingsRead`): a week's, as long as GitHub
+ * keeps a run's timings, so a file a shard stopped at its budget left
+ * untimed, which keeps no times, is timed by the night before it. */
+export const NIGHTLY_TIMINGS_RUNS = 7;
+
 /** In CI, `plan`'s: the test files' times of the last run's `timings-*`
  * artifacts, read once and handed to every test shard alike as its output
  * (`encodedTestTimings`), as the mutations' times are: each shard
@@ -703,38 +735,50 @@ export const TIMINGS_RUNS = 6;
  * The runs are those whose first shard kept its timings, `timings-1`, as
  * each that ran the suite has: GitHub lists those by name, where its list
  * of all the repository's artifacts fails as often as not with a 500 that
- * three asks don't get past (#606). */
-function plannedTestTimings(): { seconds: Map<string, number>; facts: ShardFacts } | undefined {
+ * three asks don't get past (#606). Of the nightly, `atNight`, the
+ * nightly's own runs after them, until every file its shards deal is
+ * timed (`timingsRead`). */
+function plannedTestTimings(atNight: boolean): { seconds: Map<string, number>; facts: ShardFacts } | undefined {
   try {
     const listed: { name: string; workflow_run: { id: number }; created_at: string; expired: boolean }[] = JSON.parse(
       gh(["api", "repos/{owner}/{repo}/actions/artifacts?per_page=100&name=timings-1", "--jq", "[.artifacts[] | {name, workflow_run, created_at, expired}]"]),
     );
-    const runs = timingsRuns(listed.map((a) => ({ name: a.name, run: a.workflow_run.id, createdAt: a.created_at, expired: a.expired })));
-    if (runs.length === 0) {
+    const newest = timingsRuns(listed.map((a) => ({ name: a.name, run: a.workflow_run.id, createdAt: a.created_at, expired: a.expired })));
+    if (newest.length === 0) {
       console.error("no run has kept its timings yet: the test shards split by file count");
       return undefined;
     }
-    // Each file's time the newest run's that timed it.
-    const paths: string[] = [];
-    for (const run of runs) {
+    // Each run's timings, downloaded as `timingsRead` asks for them.
+    const pathsOf = new Map<number, string[]>();
+    const timedBy = (run: number): ReadonlySet<string> => {
       const dir = join(root, "target", "test-timings-ran", String(run));
       if (!downloaded(run, ["--pattern=timings-*"], dir)) {
         console.error(`run ${run}'s timings couldn't be read: passed over`);
-        continue;
+        pathsOf.set(run, []);
+        return new Set();
       }
       const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".json"));
-      paths.push(...files.map((entry) => join(entry.parentPath, entry.name)).sort());
-    }
+      const paths = files.map((entry) => join(entry.parentPath, entry.name)).sort();
+      pathsOf.set(run, paths);
+      return new Set(testFileSeconds(paths, true).keys());
+    };
+    const nightlies = atNight ? runs("nightly.yml", NIGHTLY_TIMINGS_RUNS).filter((run) => run.status === "completed").map((run) => run.databaseId) : [];
+    const needed = atNight ? restFiles(readdirSync(join(root, "test")), true) : [];
+    const read = timingsRead(newest, nightlies, needed, timedBy);
     // Of the runs that kept what their shards measured, each file's share
-    // of its rest's wall (`testFileSeconds`), and the pool's and browsers'
-    // measures (`shardFacts`).
+    // of its rest's wall (`testFileSeconds`), the newest that timed it,
+    // and the pool's and browsers' measures (`shardFacts`).
+    const paths = read.flatMap((run) => pathsOf.get(run) ?? []);
     const seconds = testFileSeconds(paths, true);
     const facts = shardFacts(paths);
     if (seconds.size === 0 || facts === undefined) {
       console.error("no run kept its shards' measures yet: the test shards split by file count");
       return undefined;
     }
-    console.error(`the test shards balance by runs ${runs.join(", ")}'s timings, ${seconds.size} files', each the newest that timed it, expected at their slowest pace, ${facts.pace.toFixed(2)}`);
+    const untimed = needed.filter((file) => !seconds.has(file));
+    console.error(
+      `the test shards balance by runs ${read.join(", ")}'s timings, ${seconds.size} files', each the newest that timed it, expected at their slowest pace, ${facts.pace.toFixed(2)}${untimed.length > 0 ? `; of the nightly's files ${untimed.length} no run kept timed, dealt at the median: ${untimed.join(", ")}` : ""}`,
+    );
     return { seconds, facts };
   } catch (error) {
     console.error(`the test files' times couldn't be read, ${error instanceof Error ? error.message : error}: the test shards split by file count`);
@@ -1065,7 +1109,7 @@ if (import.meta.main) {
     if (command === "status") status();
     else if (command === "check") await check(branch, shards, since);
     else if (command === "bless") bless(branch);
-    else if (command === "plan") await plan(since, testShardsGiven);
+    else if (command === "plan") await plan(since, testShardsGiven, rest.includes("--nightly"));
     else if (command === "test-timings") writeTestTimings(rest[0] ?? "");
     else if (command === "mutation-timings") writeMutationTimings(rest[0] ?? "");
     else if (command === "merge-mutation-timings") mergeMutationTimings(process.env.TIMES ?? "", rest[0] ?? "");
@@ -1075,7 +1119,7 @@ if (import.meta.main) {
     else if (command === "shadow-missed") shadowMissed(rest[0] ?? "", rest[1] ?? "", rest[2] ?? "", rest.includes("--narrowing"));
     else if (command === "shadow-misses") shadowMisses(Number(rest.find((arg) => arg.startsWith("--runs="))?.slice("--runs=".length) ?? 30));
     else {
-      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run] | shadow-missed <junit dir> <selection.json> <out> [--narrowing] | shadow-misses [--runs=30]");
+      console.error("usage: bun scripts/ci.ts check [branch] [--shards=1|2|4] [--since=<rev>] | status | bless [branch] | plan [--since=<rev>] [--test-shards=<n>] [--nightly] | test-timings <times> | mutation-timings <times> | merge-mutation-timings <ran> | control-parts | nets | prune-cache [--dry-run] | shadow-missed <junit dir> <selection.json> <out> [--narrowing] | shadow-misses [--runs=30]");
       process.exit(2);
     }
   } catch (error) {

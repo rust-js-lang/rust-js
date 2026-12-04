@@ -8,14 +8,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
-import { decodedTestTimings, decodedTimings, MERGED_MUTATION_TIMES, encodedTestTimings, encodedTimings, mergedTimings, mergedTimingsRun, MUTATION_SHARDS, mutationShards, mutationShardPlan, heldJobs, freeJobs, normalizedShardTimes, shardSummary, CONCURRENT_JOBS, SHARD_BUDGET_SECONDS, TEST_SHARD_SETUP_SECONDS, TEST_SHARDS, shardList, testShards, testShardSeconds, timingsRuns, controlPartsOutput } from "../scripts/ci";
+import { decodedTestTimings, decodedTimings, MERGED_MUTATION_TIMES, encodedTestTimings, encodedTimings, mergedTimings, mergedTimingsRun, MUTATION_SHARDS, mutationShards, mutationShardPlan, heldJobs, freeJobs, normalizedShardTimes, shardSummary, CONCURRENT_JOBS, SHARD_BUDGET_SECONDS, TEST_SHARD_SETUP_SECONDS, TEST_SHARDS, shardList, testShards, testShardSeconds, timingsRead, timingsRuns, controlPartsOutput } from "../scripts/ci";
 import { controlRuns, mutations, testsAsItIsRuns, testsAsItIsSeconds } from "../scripts/mutations";
 import { jobs } from "../scripts/checkFast";
 import { runs } from "../scripts/iteratorSlice";
-import { balancedByGroup, browsers, casePartCores, dealtByGroup, fewestShards, shardFacts, shareOfShard, slots, testFileSeconds, testShardFiles, timingsByShard, wholeCorpusCaseSeconds, wholeCorpusParts, controlParts } from "../scripts/shard";
+import { balancedByGroup, browsers, casePartCores, dealtByGroup, fewestShards, restFiles, shardFacts, shareOfShard, slots, testFileSeconds, testShardFiles, timingsArgs, timingsByShard, timingsKept, wholeCorpusCaseSeconds, wholeCorpusParts, controlParts } from "../scripts/shard";
 import { corpusCaseNames, testTimeout } from "../scripts/mutations";
 import { atOnce, caseFiles, caseParts, casePoolJobs, casePoolParts, casePoolWidth, caseShardParts, compilerBuilds, compilerBuildsAsked, memoryBudget, nightly, parts, peakGB, pooledParts, shard, timedShard, balanced } from "../scripts/shard";
-import { fixture, root } from "./support";
+import { bunTest, fixture, root } from "./support";
 
 const files = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `test/${name}.test.ts`);
 
@@ -599,6 +599,120 @@ test("the shards balance by the newest kept timings", () => {
   expect(timingsRuns(artifacts, 1)).toEqual([3]);
   expect(timingsRuns(artifacts.filter((a) => a.run !== 3))).toEqual([2]);
   expect(timingsRuns([artifact("bless-test-1", 7, "2026-10-21T12:00:00Z")])).toEqual([]);
+});
+
+// A file only the nightly runs is timed by a nightly alone, and the newest
+// six runs, a day's pushes' checks, held none of its 33 on the nightlies of
+// 11-26 to 12-01: dealt at the median, so by name, shard 2 took the
+// iterator matrix, the tidy stages and three of the export net's parts and
+// was stopped at its 25 minutes four nights running (#2680). The nightly's
+// plan reads the nightly's own runs after the newest, until every file its
+// shards deal is timed. Of push check 47356218847's five shards and nightly
+// 46914366032's two, both kept here.
+test("the nightly's own files are timed by the nightly's runs, so its shards are dealt by time, not by name", () => {
+  const push = 47356218847;
+  const night = 46914366032;
+  const dirOf = new Map([[push, "test-timings-47356218847"], [night, "test-timings-nightly-46914366032"]]);
+  const pathsOf = (run: number) => {
+    const dir = join(root, "test/fixtures", dirOf.get(run)!);
+    return readdirSync(dir).sort().map((file) => join(dir, file));
+  };
+  const asked: number[] = [];
+  const timedBy = (run: number) => {
+    asked.push(run);
+    return new Set(testFileSeconds(pathsOf(run), true).keys());
+  };
+  // What the nightly's shards ran, each file's time as it ran there.
+  const ran = testFileSeconds(pathsOf(night), true);
+  const needed = restFiles([...ran.keys()], true);
+  expect(needed.filter((file) => nightly.includes(file)).length).toBeGreaterThan(30);
+  const read = timingsRead([push], [night], needed, timedBy);
+  expect(read).toEqual([push, night]);
+  // Each shard's time, as the files it's dealt ran that night.
+  const loads = (seconds: ReadonlyMap<string, number>) => [1, 2].map((index) => testShardFiles(needed, index, 2, seconds).reduce((sum, file) => sum + ran.get(file)!, 0));
+  const spread = (seconds: ReadonlyMap<string, number>) => Math.max(...loads(seconds)) / Math.min(...loads(seconds));
+  const seconds = testFileSeconds(read.flatMap(pathsOf), true);
+  expect(needed.filter((file) => !seconds.has(file))).toEqual([]);
+  expect(spread(seconds)).toBeLessThan(1.05);
+  // The push's alone, as plan read them: every file only the nightly runs
+  // untimed, each dealt at the median, by its name.
+  const pushed = testFileSeconds(pathsOf(push), true);
+  expect(needed.filter((file) => !pushed.has(file))).toEqual(needed.filter((file) => nightly.includes(file)));
+  // A push's plan reads the newest runs alone, and asks no nightly.
+  asked.length = 0;
+  expect(timingsRead([push], [night], [], timedBy)).toEqual([push]);
+  expect(asked).toEqual([push]);
+  // Where the newest timed every file, no older run is read.
+  asked.length = 0;
+  expect(timingsRead([night], [push], needed, timedBy)).toEqual([night]);
+  expect(asked).toEqual([night]);
+  // A nightly whose shard was stopped kept none of that shard's times:
+  // the night before it times them, and one already read isn't again.
+  const times = new Map([[1, ["a", "b"]], [2, ["c"]], [3, ["d"]], [4, ["d", "e"]], [5, ["f"]]]);
+  const of = (run: number) => new Set(times.get(run)!);
+  expect(timingsRead([1, 3], [3, 2, 4, 5], ["a", "c", "d", "e"], of)).toEqual([1, 3, 2, 4]);
+  // A file no run timed reads every one, and is dealt at the median.
+  expect(timingsRead([1], [2, 3], ["z"], of)).toEqual([1, 2, 3]);
+  // The files a shard's rest runs, whose times it keeps: the nightly's own
+  // of the nightly's alone, never the files of cases, which run in their
+  // pool, nor the browsers', run after without keeping any.
+  const folder = ["corpus.test.ts", "metamorphic.test.ts", "a.test.ts", "iterator-matrix.test.ts", "vite.test.ts", "support.ts"];
+  expect(restFiles(folder, false)).toEqual(["test/a.test.ts"]);
+  expect(restFiles(folder, true)).toEqual(["test/a.test.ts", "test/iterator-matrix.test.ts"]);
+  // The nightly's suite's plan is told so, and its needs are those files.
+  const workflow = readFileSync(join(root, ".github/workflows/check.yml"), "utf8");
+  expect(workflow).toContain("${{ inputs.nightly && inputs.part != 'mutations' && '--nightly' || '' }} >> \"$GITHUB_OUTPUT\"");
+  const ci = readFileSync(join(root, "scripts/ci.ts"), "utf8");
+  expect(ci).toContain('await plan(since, testShardsGiven, rest.includes("--nightly"))');
+  expect(ci).toContain('const needed = atNight ? restFiles(readdirSync(join(root, "test")), true) : [];');
+  expect(ci).toContain("const read = timingsRead(newest, nightlies, needed, timedBy);");
+});
+
+// `bun test --parallel` starts the slowest files first by its timings
+// files; on CI the checkout's was new, and the plan's times weren't given
+// it, so it had none, and started the iterator matrix's 134 batches, one
+// file of 530 to 800 s, 600 to 1,092 s into its shard's 25 minutes
+// (#2680). `bun run test` gives it the plan's after its own, and keeps of
+// what bun wrote back only the files it ran.
+test("bun test is given the plan's times beside its own, so the slowest starts first, and keeps only its own", () => {
+  const dir = mkdtempSync(join(tmpdir(), "slowest-first-"));
+  try {
+    const names = Array.from({ length: 12 }, (_, i) => `f${String(i).padStart(2, "0")}.test.ts`);
+    for (const name of names) writeFileSync(join(dir, name), `import { test } from "bun:test";\ntest("x", async () => { console.log("started ${name}", performance.timeOrigin + performance.now()); await Bun.sleep(50); });\n`);
+    // The plan's times, f07 the slowest, in the middle of its names; the
+    // checkout's own, none, as on CI.
+    const planned = join(dir, "plan.json");
+    writeFileSync(planned, JSON.stringify({ version: 1, files: Object.fromEntries(names.map((name, i) => [name, name === "f07.test.ts" ? 600_000 : 1000 + 10 * i])) }));
+    const own = join(dir, "test-timings.json");
+    const tested = bunTest(["--parallel=2", ...timingsArgs(own, [planned]), "--update-timings", ...names.map((name) => `./${name}`)], { cwd: dir, timeout: 60_000 });
+    const said = tested.stdout + tested.stderr;
+    expect(tested.code).toBe(0);
+    const started = [...said.matchAll(/started (\S+) ([\d.]+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).map((m) => m[1]);
+    expect(started.length).toBe(names.length);
+    expect(started.slice(0, 2)).toContain("f07.test.ts");
+    // Bun wrote back what it read of the plan's too: kept, only the times
+    // of the files this run ran.
+    const after = readFileSync(own, "utf8");
+    const ran = names.slice(0, 6);
+    expect(Object.keys(JSON.parse(after).files)).toContain("f07.test.ts");
+    const kept = JSON.parse(timingsKept(undefined, after, ran)!);
+    expect(Object.keys(kept.files).sort()).toEqual(ran);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The checkout's own times are kept as they were where it ran none, and
+  // a run stopped at its deadline, bun writing nothing, keeps what was.
+  const before = `${JSON.stringify({ version: 1, files: { "test/a.test.ts": 5000, "test/b.test.ts": 7000 } })}\n`;
+  const wrote = JSON.stringify({ version: 1, files: { "test/a.test.ts": 4000, "test/b.test.ts": 7000, "test/c.test.ts": 9000 } });
+  expect(JSON.parse(timingsKept(before, wrote, ["test/a.test.ts"])!).files).toEqual({ "test/a.test.ts": 4000, "test/b.test.ts": 7000 });
+  expect(timingsKept(before, undefined, ["test/a.test.ts"])).toBe(before);
+  expect(timingsKept(undefined, undefined, ["test/a.test.ts"])).toBeUndefined();
+  expect(timingsArgs("own.json", ["plan.json"])).toEqual(["--timings=own.json", "--timings=plan.json"]);
+  // `bun run test` gives bun its timings so, and keeps them so.
+  const suite = readFileSync(join(root, "scripts/test.ts"), "utf8");
+  expect(suite.match(/--timings=/g)).toBeNull();
+  expect(suite).toContain("const timings = timingsArgs(written, keptPaths);");
+  expect(suite).toContain("const keptHere = timingsKept(before, existsSync(written) ? readFileSync(written, \"utf8\") : undefined, rest);");
 });
 
 // A shard runs its mutations' tests as the compiler is before any mutant,

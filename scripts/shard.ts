@@ -575,6 +575,48 @@ export function shardArg(args: string[]): { index: number; count: number } | und
  * `bun run test` reads each file in it. */
 export const shardTimings = "target/shard-timings";
 
+/** The test files `bun run test` runs as its rest (`bun test --parallel`),
+ * of `files`: every test file but the files of cases, which run in their
+ * pool, and the browsers' (`browsers`), which run after both, and of a
+ * push's, not `atNight`, the nightly's alone (`nightly`) left out too. The
+ * files whose times its runs keep, and the nightly's `plan` reads
+ * (scripts/ci.ts's `timingsRead`). */
+export function restFiles(files: string[], atNight: boolean): string[] {
+  const cases: readonly string[] = Object.values(caseFiles);
+  return files
+    .map((file) => (file.startsWith("test/") ? file : `test/${file}`))
+    .filter((file) => file.endsWith(".test.ts") && !cases.includes(file) && !browsers.includes(file) && (atNight || !nightly.includes(file)))
+    .sort();
+}
+
+/** `bun test`'s timings files, `own`, the checkout's, which it writes this
+ * run's times to (`--update-timings`), and after it `planned`, the CI
+ * runs' times `plan` read (`shardTimings`): it deals its `--parallel`
+ * workers their files by them and starts the slowest first. Given the
+ * checkout's alone, on CI a new checkout's, none, it started its files by
+ * name, so the iterator matrix's 134 batches, one file of 530 to 800 s on
+ * one core, started 600 to 1,092 s into its shard's run and ran past its
+ * 25 minutes (#2680). Bun writes every time it read into `own`, the
+ * plan's among them: what `timingsKept` keeps of it after. */
+export function timingsArgs(own: string, planned: readonly string[]): string[] {
+  return [own, ...planned].map((file) => `--timings=${file}`);
+}
+
+/** What `bun run test` keeps of its timings file after its runs, of
+ * `before`, what it held before them, and `after`, what's there now: of
+ * each file it ran, `ran`, bun's time, and of every other what it held
+ * before, never a time bun wrote of the plan's (`timingsArgs`), which a
+ * shard's timings would hand the next plan as its own, newer than the run
+ * that took it. Where bun wrote none, a run stopped at its deadline, what
+ * it held before, or nothing where it held nothing. */
+export function timingsKept(before: string | undefined, after: string | undefined, ran: readonly string[]): string | undefined {
+  if (after === undefined) return before;
+  const wrote: { files?: Record<string, number> } = JSON.parse(after);
+  const held: { files?: Record<string, number> } = before === undefined ? {} : JSON.parse(before);
+  const measured = Object.entries(wrote.files ?? {}).filter(([file]) => ran.includes(file));
+  return `${JSON.stringify({ ...wrote, files: { ...held.files, ...Object.fromEntries(measured) } }, null, 2)}\n`;
+}
+
 /** Where the suite's runs keep their JUnit reports (`junitReport`), which
  * check.yml uploads as each test shard's `junit-<shard>`. */
 export const junitReports = "target/junit";

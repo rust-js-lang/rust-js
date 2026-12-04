@@ -130,11 +130,14 @@ jobs:
           path: .cache/test-maps
           key: test-map-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.run_id }}
           restore-keys: test-map-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      # Of the nightly's suite, `--nightly`: its files' times, those only
+      # it runs of the nightly's own runs too (scripts/ci.ts's
+      # `timingsRead`, #2680).
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           RUST_JS_ROWS_BASE: ${{ github.event.before }}
-        run: bun scripts/ci.ts plan ${{ inputs.since && format('--since={0}', inputs.since) || '' }} ${{ inputs.test_shards && format('--test-shards={0}', inputs.test_shards) || '' }} >> "$GITHUB_OUTPUT"
+        run: bun scripts/ci.ts plan ${{ inputs.since && format('--since={0}', inputs.since) || '' }} ${{ inputs.test_shards && format('--test-shards={0}', inputs.test_shards) || '' }} ${{ inputs.nightly && inputs.part != 'mutations' && '--nightly' || '' }} >> "$GITHUB_OUTPUT"
       # What the suite's shards run of it.
       - if: ${{ inputs.part != 'mutations' }}
         uses: actions/upload-artifact@v7
@@ -752,6 +755,9 @@ jobs:
         with:
           pattern: junit-*
           path: junit
+      # Of the nightly's suite, `--nightly`: its files' times, those only
+      # it runs of the nightly's own runs too (scripts/ci.ts's
+      # `timingsRead`, #2680).
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
