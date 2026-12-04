@@ -13051,15 +13051,6 @@ export function iterator_rev(
             dropP,
             dropSelfItem,
           ),
-        ownRfind: (iterator, predicate, dropP) =>
-          revDoubleEndedIterator_rfind(
-            iterator,
-            predicate,
-            SelfIterator,
-            dropSelf,
-            dropP,
-            dropSelfItem,
-          ),
       },
     },
   );
@@ -17018,6 +17009,20 @@ export function flattenCompatIUDoubleEndedIterator2_advanceBackBy(
           undefined,
           dropIItem,
         ),
+      undefined,
+      {
+        ownRfind: (iterator, predicate, dropP) =>
+          fuseDoubleEndedIterator_rfind(
+            iterator,
+            predicate,
+            IIterator,
+            IDoubleEndedIterator,
+            IFused,
+            dropI,
+            dropP,
+            dropIItem,
+          ),
+      },
     ),
     0,
     undefined,

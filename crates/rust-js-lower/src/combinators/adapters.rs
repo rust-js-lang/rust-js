@@ -469,7 +469,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 let b = next();
                 self.zipped((items, receiver_ty), (b, generic_args.type_at(1)), span)?
             }
-            IterComb::Chain => Expr::call(Expr::helper("$lazyChain"), vec![items, next()]),
+            // And its items' drop, where it's given one (#2653).
+            IterComb::Chain => {
+                let mut args = vec![items, next()];
+                args.extend(rest.next());
+                Expr::call(Expr::helper("$lazyChain"), args)
+            }
             // Not fused, as Rust's `MapWhile` isn't: `$lazyMapWhile`.
             IterComb::MapWhile => unboxed(
                 Expr::call(Expr::helper("$lazyMapWhile"), vec![items, next(), present()]),

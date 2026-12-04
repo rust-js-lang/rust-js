@@ -330,4 +330,20 @@ export const mutations: Mutation[] = [
     replace: "  for (const key of []) {\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_provided_methods_a_type_writes_are_its_own.rs$"],
   },
+  {
+    name: "knowing-provided-untold",
+    breaks: "a compiled `fuse()`'s back use site's `rfind`, `Fuse::rfind` forwarding to the crate's own, isn't passed to the struct, so generic code's `rfind` of `C(0).fuse()` runs std's default, `Some(2)` where native runs the own `Some(44)` (#2653)",
+    file: "crates/rust-js-program/src/runtime/iterator.js",
+    find: "  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy, provided);\n",
+    replace: "  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy);\n",
+    tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_forwarded_by_fuse\\.rs$"],
+  },
+  {
+    name: "given-provided-a-step",
+    breaks: "std's compiled struct given by a dictionary that carries its `DoubleEndedIterator` provided methods is taken to have a step not its own and made a JS iterator that carries the dictionary's alone, losing what its value carries of `Iterator`'s, `Chain::find`: a field's `W<Chain<C, C>>`'s `find` runs std's default, `Some(2)` where native runs the own `Some(88)` (#2653)",
+    file: "crates/rust-js-program/src/runtime/iterator.js",
+    find: "  if (own(value instanceof $Steps ? stepping : iterator) && ",
+    replace: "  if (own(iterator) && ",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_chain\\.rs$"],
+  },
 ];

@@ -766,4 +766,12 @@ export const mutations: Mutation[] = [
     replace: "            && let Some(instance) = self.resolve_self_instance(id, generic_args)?\n            && self.is_rust_fn(instance.def_id())\n",
     tests: ["test/corpus.test.ts", "-t", "^copied_and_cloned_of_types_debug_doesnt_show.rs$"],
   },
+  {
+    name: "forwarded-entries-taken-plain",
+    breaks: "a chain of an iterator whose own `find` asks a fact of what it's given is taken to carry it, so its entry is given `p` where it asks the fact first, and reads the closure as that fact (#2653)",
+    file: "crates/rust-js-lower/src/traits/calls.rs",
+    find: "            |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided) && entries_plain();\n",
+    replace: "            |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided);\n",
+    tests: ["test/diagnostics.test.ts", "-t", "a chain of an iterator whose own find asks a fact of what it's given"],
+  },
 ];

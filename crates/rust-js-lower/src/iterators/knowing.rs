@@ -884,9 +884,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         {
             let a = stepped_value(a).unwrap_or_else(|| a.clone());
             let b = stepped_value(b).unwrap_or_else(|| b.clone());
+            let drop_item = chain.arg("dropItem").cloned();
             let a = self.as_double_ended(a, first.peel_refs(), span)?;
             let b = self.as_double_ended(b, second, span)?;
-            return Ok(Expr::call_helper(back_form("Chain"), vec![a, b]));
+            let args = [vec![a, b], drop_item.into_iter().collect()].concat();
+            return Ok(Expr::call_helper(back_form("Chain"), args));
         }
         if let Some(zipped) = self.zip_knowing(&value, ty, true, span)? {
             return Ok(zipped);
@@ -1136,16 +1138,30 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     _ => None,
                 });
             }
+            // And the provided methods of `DoubleEndedIterator` its impl
+            // writes itself, std's compiled bodies, `Fuse::rfind`, which
+            // forward them to what it holds: given with its back, as its
+            // maker, which doesn't know it's one, can't (#2653).
+            let provided = match double_ended {
+                Some(back) => self.std_own_provided(ty, back, span)?,
+                None => Vec::new(),
+            };
             let mut given = vec![
                 back.unwrap_or_else(Expr::js_undefined),
                 len.unwrap_or_else(Expr::js_undefined),
             ];
-            let last = own.iter().rposition(Option::is_some).map_or(0, |at| at + 1);
+            let last = match provided.is_empty() {
+                true => own.iter().rposition(Option::is_some).map_or(0, |at| at + 1),
+                false => own.len(),
+            };
             given.extend(
                 own.into_iter()
                     .take(last)
                     .map(|entry| entry.unwrap_or_else(Expr::js_undefined)),
             );
+            if !provided.is_empty() {
+                given.push(Expr::object(provided));
+            }
             return Ok(Some(IterValue::of(Form::Knowing { it, given }).emit()));
         }
         Ok(None)

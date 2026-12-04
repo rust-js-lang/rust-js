@@ -490,8 +490,8 @@ export const mutations: Mutation[] = [
     name: "own-provided-undictionaried",
     breaks: "a crate's iterator's `Iterator` dictionary carries no `provided` object, so the JS iterator `$given` makes of it carries none of its own, and generic code given it by a dictionary runs std's `partition` (#2414, #2421)",
     file: "crates/rust-js-lower/src/iterators/dictionaries.rs",
-    find: "        if self.is_user_iterator(ty) {\n            let provided: Vec<js::Prop> =",
-    replace: "        if false {\n            let provided: Vec<js::Prop> =",
+    find: "            true => (self.own_provided(ty, span)?.into_iter())\n",
+    replace: "            true => (self.own_provided(ty, span)?.into_iter().take(0))\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_provided_methods_a_type_writes_are_its_own.rs$"],
   },
   {
@@ -502,5 +502,13 @@ export const mutations: Mutation[] = [
     replace: "                        .reaches_its_own(ty, OwnStep::Count, Reach::Sure)\n",
     tests: ["test/corpus.test.ts", "-t", "^skip_try_fold.rs$"],
     snapshots: true,
+  },
+  {
+    name: "std-struct-dictionary-unprovided",
+    breaks: "std's compiled struct's `Iterator` dictionary carries none of what its impl writes of `DoubleEndedIterator`, so generic code given a `W<Fuse<C>>`'s field runs std's `rfind`, `Some(2)` where native runs the own `Some(44)` (#2653)",
+    file: "crates/rust-js-lower/src/iterators/dictionaries.rs",
+    find: "            false if crate::recognition::is_compiled_std_iterator(self.tcx, ty) => {\n",
+    replace: "            false if false => {\n",
+    tests: ["test/corpus.test.ts", "-t", "^rfind_an_iterator_writes_forwarded_by_fuse\\.rs$"],
   },
 ];

@@ -130,13 +130,15 @@ function $iterator(
 
 // `it`, a compiled std iterator's struct (ADR 0561), `$stdIterator`'s,
 // given its back and length, a use site's, and its compiled `rfold` and
-// `nth_back`, which pass the crate's own on (#224). Given back to JS by an
-// exported function, its `back()` and `len()` are public API, as
+// `nth_back`, which pass the crate's own on (#224), and the provided
+// methods of `DoubleEndedIterator` its impl writes, `provided`, `Fuse`'s
+// `rfind`, which forward them to what it holds (#2653). Given back to JS by
+// an exported function, its `back()` and `len()` are public API, as
 // `$iterator`'s are (ADR 1169, #1999).
-function $knowing(it, back, len, rfold, nthBack, tryRfold, advanceBackBy) {
+function $knowing(it, back, len, rfold, nthBack, tryRfold, advanceBackBy, provided) {
   let source = it;
   while (source.knowing === undefined && source.iter !== undefined) source = source.iter;
-  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy);
+  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy, provided);
   return it;
 }
 
@@ -176,7 +178,11 @@ function $given(value, iterator, boxed = false, back, len) {
       ([name, step]) =>
         name === "getUnchecked" || name === "lent" || (lends && step === undefined) || $askedStep(step, boxed) === name,
     );
-  if (own(iterator) && len === undefined && (back === undefined || own(back))) {
+  // Of a JS iterator, not what its impl writes of the provided methods,
+  // `provided`, which no step asks: std's struct's of
+  // `DoubleEndedIterator`, which `$owned` puts beside it (#2653).
+  const { provided, ...stepping } = iterator;
+  if (own(value instanceof $Steps ? stepping : iterator) && len === undefined && (back === undefined || own(back))) {
     return value;
   }
   const it = $iterator(

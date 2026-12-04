@@ -290,11 +290,14 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
         }
         props.extend(self.source_iter_steps(ty, span)?);
-        // The provided methods its impl writes itself, std's
+        // The provided methods of `Iterator` its impl writes itself, std's
         // compiled bodies, `Fuse::find`, which forward them to what it holds
         // and so run what that carries: its value carries each, as a crate's
-        // iterator's does, for `$provided` (#2653).
-        let provided = self.std_own_provided(ty, span)?;
+        // iterator's does, for `$provided` (#2653). Those of
+        // `DoubleEndedIterator` its back's use site gives, as it gives its
+        // `next_back` (`knowing_held`).
+        let iterator = std_item(self.tcx, StdItem::Iterator);
+        let provided = self.std_own_provided(ty, iterator, span)?;
         if !provided.is_empty() {
             props.push(rust_js_program::js::Prop::Field(
                 "provided".into(),
@@ -326,23 +329,25 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             .collect())
     }
 
-    /// Of std's compiled struct `ty`, each provided method of `Iterator` and
-    /// `DoubleEndedIterator` generic code's call of which dispatches
-    /// (`dispatched_override`) that its impl writes itself and `@rust-js/std`
-    /// compiles, `Fuse::find`, by its key, `ownFind`, and its entry, as a
-    /// crate's iterator's (`own_provided`): what its value carries (#2653).
-    /// Of `DoubleEndedIterator`'s, those of a `ty` that's one where it's
-    /// made, `Rev`'s `rfind`; not a `Fuse`'s, whose `next_back` its use
-    /// site gives (`$knowing`), which gives no `rfind` yet (`forms_carry`).
-    fn std_own_provided(&mut self, ty: ty::Ty<'tcx>, span: Span) -> R<Vec<rust_js_program::js::Prop>> {
+    /// Of std's compiled struct `ty`, each provided method of `of`,
+    /// `Iterator` or `DoubleEndedIterator`, generic code's call of which
+    /// dispatches (`dispatched_override`) that its impl writes itself and
+    /// `@rust-js/std` compiles, `Fuse::find`, by its key, `ownFind`, and its
+    /// entry, as a crate's iterator's (`own_provided`): what its value
+    /// carries (#2653). `Iterator`'s where it's made, `std_iterator_steps`';
+    /// `DoubleEndedIterator`'s, a `Fuse`'s, a `Chain`'s and a `Rev`'s
+    /// `rfind`, where its back is given, by its use site (`knowing_held`),
+    /// as its `next_back` is.
+    pub(crate) fn std_own_provided(
+        &mut self,
+        ty: ty::Ty<'tcx>,
+        of: DefId,
+        span: Span,
+    ) -> R<Vec<rust_js_program::js::Prop>> {
         let tcx = self.tcx;
         let held = crate::recognition::iterator_held(ty);
         let mut provided = Vec::new();
-        let traits = [StdItem::Iterator, StdItem::DoubleEndedIterator].map(|item| std_item(tcx, item));
-        for item in traits
-            .into_iter()
-            .flat_map(|of| tcx.associated_items(of).in_definition_order())
-        {
+        for item in tcx.associated_items(of).in_definition_order() {
             let id = item.def_id;
             if !matches!(item.kind, ty::AssocKind::Fn { .. }) || !crate::recognition::dispatched_override(tcx, id) {
                 continue;
@@ -358,6 +363,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             if instance.def_id() == id
                 || !crate::recognition::is_std_crate(tcx, instance.def_id())
                 || !crate::recognition::compiled_instance(tcx, instance.def_id(), instance.args)
+                || !crate::recognition::may_forward_an_override(
+                    tcx,
+                    self.typing_env,
+                    (instance.def_id(), instance.args),
+                )
             {
                 continue;
             }

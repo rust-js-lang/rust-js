@@ -653,3 +653,80 @@ Proof: corpus `provided_method_dispatched_drops_a_moved_closure_once`
 `count` and `last` of an iterator with a destructor; each beside a range's
 default), against native in both builds; `std/iter.js` made again;
 mutation `provided-default-drops-nothing`.
+
+## Amended: a `chain()` and a `fuse()`'s back carry what they forward (2026-12-05, #2653)
+
+After the amendment above, a library's iterator inside a `chain()`, and a
+library iterator's own `rfind` inside a `fuse()`, still gave std's
+default, `Some(2)` where native runs the own `Some(88)` or `Some(44)`, and
+the crate's own were refused. Probed against native, plain and
+`--std-iterators`, the forms that carried nothing were three: `$lazyChain`,
+the plain build's chain in place; a compiled struct's back, which its use
+site gives (`$knowing`), not its maker, so the maker's `steps.provided`
+had `Iterator`'s alone; and a compiled struct given by its `Iterator`
+dictionary, in a generic field's `W<Fuse<C>>` or inside std's compiled
+`Rev`, `Fuse` or `Chain`, which `$owned` asked of a dictionary that
+carried no `provided`.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **`$lazyChain` forwards to its sides, as std's `Chain` does.** Where a
+  side carries `ownFind` (`ownRfind`), the chain carries one that runs
+  std's `Chain::find` (`Chain::rfind`): the side ahead's own, or std's
+  default over its steps, given `p` by `&mut`; where that finds nothing the
+  side is let go, closed, as `and_then_or_clear` clears it; then the other
+  side's, given `p`, which it drops. The side behind is kept, as
+  `b.as_mut()?.find(p)` keeps it. `p` is dropped once, by whichever takes
+  it last, or as the side ahead unwinds. A side's default drops each item it
+  passes over, so the chain is given its items' drop, `$lazyChain(a, b,
+  dropItem)`, where std's type forwards an override
+  (`forwards_an_override`), both where the lowering makes the chain and
+  where the MIR call does.
+- **A compiled struct's back carries its `DoubleEndedIterator` provided
+  methods, given where its back is.** `knowing_held` passes
+  `std_own_provided(ty, DoubleEndedIterator)` as `$knowing`'s last
+  argument, which `$stdIterator`'s `knowing` installs as its maker's are
+  (`carrying`). `std_own_provided` takes the one trait it's asked, and
+  std's maker asks `Iterator`'s alone: `iterator_rev` no longer carries
+  `ownRfind` from its maker, which its back's use site gives now.
+- **A compiled struct's `Iterator` dictionary carries them too.** Of a
+  type `is_compiled_std_iterator` says, the dictionary's `provided` is its
+  `DoubleEndedIterator`'s `std_own_provided`. `$owned` of a JS iterator
+  given as it is puts those beside it, each called of the value; `$given`
+  doesn't count `provided` as a step of a JS iterator, so the value is
+  still stepped as it is, its own steps kept.
+- **Only what can reach an override is carried.** `std_own_provided`
+  skips a body that can't reach an impl's own not std's
+  (`may_forward_an_override`), so a `Fuse<Range<u32>>` carries nothing and
+  runs as before; in `@rust-js/std`'s build, any.
+- **Generic code's `find` dispatches where an impl writes its `rfind`.**
+  `Rev::find` is its source's `rfind`, so generic code's `find` of a
+  `rev()` of an iterator that writes `rfind` alone runs it:
+  `dispatched_override` counts the method `reversed_provided` names too.
+- **`forms_carry` covers `Chain` and `Fuse`'s `find` and `rfind`**,
+  beside `Rev`'s. The forms pass a call on as it's given, `p` and its
+  drop, so an own entry that asks a fact of what it's given
+  (`provided_fact_convention`), `size_of::<P>()`, is still refused, its
+  message saying so; as is `is_sorted()` of one that writes
+  `is_sorted_by`. #2653 stays open for those two refusals; no wrong answer
+  of its table is left.
+
+Proof: corpus `find_an_iterator_writes_forwarded_by_chain` (concrete,
+held, generic, a side that finds nothing let go, closures that drop, items
+that drop, a field's and std's adapters around it) and
+`rfind_an_iterator_writes_forwarded_by_fuse` (likewise, and generic code's
+`find` of a `rev()`), each against native in both builds; the pair
+`library_iterator_find_forwarded_by_std_adapters` gains a library's chain
+and fuse rows, each against native in both builds; diagnostics rows of a
+chain whose own `find` asks a fact, called there and given to generic
+code; the metamorphic net's rewrites of the cases agree; `std/iter.js`
+made again. Mutations `chain-find-unforwarded`,
+`chain-rfind-front-first`, `chain-side-kept`,
+`chain-side-default-drops-nothing`, `chain-found-closure-undropped`,
+`knowing-provided-untold`, `given-provided-a-step`,
+`std-iterator-knowing-carries-nothing`, `owned-dictionary-provided-unset`,
+`knowing-held-provided-ungiven`, `std-struct-dictionary-unprovided`,
+`std-own-provided-unreached`, `forms-carry-no-chain`,
+`dispatched-override-unreversed`, `forwards-an-override-never`,
+`forwarded-entries-taken-plain` and `chain-forwarding-undropped`, each
+caught; ten retargeted.

@@ -499,6 +499,9 @@ mod tests {
                 .into_iter()
                 .map(|step| js(step).expect("a back step's `$forward` name")),
         );
+        // And the provided methods of `DoubleEndedIterator` its impl writes,
+        // `knowing_held`'s, last (#2653).
+        steps.push("provided");
         assert_eq!(params, steps);
     }
 

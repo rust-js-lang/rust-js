@@ -166,8 +166,12 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                         }
                         _ => None,
                     };
+                    // And a chain's, where a side's own `find` or `rfind`
+                    // is what it forwards, which `$lazyChain` runs, and the
+                    // other side's default drops what it passes over (#2653).
                     if let Some(item) = dropping
-                        && matches!(comb, IterComb::SkipWhile | IterComb::TakeWhile)
+                        && (matches!(comb, IterComb::SkipWhile | IterComb::TakeWhile)
+                            || comb == IterComb::Chain && this.forwards_an_override(output))
                     {
                         this.flush(state, out)?;
                         this.dropping_discarded(item, &mut exprs, span)?;

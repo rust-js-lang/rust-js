@@ -258,4 +258,12 @@ export const mutations: Mutation[] = [
     replace: "                        false if false => {\n",
     tests: ["test/corpus.test.ts", "-t", "^std_adapter_given_to_generic_code_that_asks_its_hint.rs$"],
   },
+  {
+    name: "chain-forwarding-undropped",
+    breaks: "a chain made by a MIR call, whose side's own `find` it forwards, isn't given its items' drop, so its other side's default never drops what it passes over (#2653)",
+    file: "crates/rust-js-mir/src/std_calls/iterators.rs",
+    find: "                            || comb == IterComb::Chain && this.forwards_an_override(output))\n",
+    replace: "                            || false)\n",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_chain\\.rs$"],
+  },
 ];

@@ -114,11 +114,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             // theirs.
             InPlaceForm::LazyChain => {
                 if let Some((first, second)) = crate::recognition::chained_sources(self.tcx, ty)
-                    && let Some([a, b]) = helper_call(&value, "$lazyChain").as_deref()
+                    && let Some([a, b, drop_item @ ..]) = helper_call(&value, "$lazyChain").as_deref()
                 {
                     let a = self.as_hint_knowing(a.clone(), first.peel_refs());
                     let b = self.as_hint_knowing(b.clone(), second.peel_refs());
-                    return Expr::call_helper("$lazyChain", vec![a, b]);
+                    // And its items' drop, where it's given one (#2653).
+                    return Expr::call_helper("$lazyChain", [vec![a, b], drop_item.to_vec()].concat());
                 }
             }
             // A flatten's, `$flatMap` of its source made so, whose

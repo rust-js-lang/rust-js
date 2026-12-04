@@ -392,13 +392,26 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // takes, which `$given` passes on to the JS iterator it makes, which
         // generic code's `$provided` asks (#2414, #2421); of a `&mut` or a
         // `Box` of it none, its impl's, which writes none, as std's pass none on.
-        if self.is_user_iterator(ty) {
-            let provided: Vec<js::Prop> = (self.own_provided(ty, span)?.into_iter())
+        // Of std's compiled struct, `Fuse<C>`, those of `DoubleEndedIterator`
+        // its impl writes, `rfind`, which forward them to what it holds and
+        // which its value carries only where its back's use site gave them
+        // (`knowing_held`), not where it was made, its maker not knowing it's
+        // one: so generic code given it with this dictionary, a field's
+        // `W<I>` or std's compiled `Rev`, runs them (`$owned`, #2653).
+        let provided: Vec<js::Prop> = match self.is_user_iterator(ty) {
+            true => (self.own_provided(ty, span)?.into_iter())
                 .map(|(id, own)| js::Prop::Field(crate::iterators::own_provided_key(self.tcx, id), own))
-                .collect();
-            if !provided.is_empty() {
-                props.push(js::Prop::Field("provided".into(), Expr::object(provided)));
+                .collect(),
+            false if crate::recognition::is_compiled_std_iterator(self.tcx, ty) => {
+                match self.recognition().double_ended_iterator() {
+                    Some(back) => self.std_own_provided(ty, back, span)?,
+                    None => Vec::new(),
+                }
             }
+            false => Vec::new(),
+        };
+        if !provided.is_empty() {
+            props.push(js::Prop::Field("provided".into(), Expr::object(provided)));
         }
         // And its own `fold`, `nth` and `last`, which std's consumers of it
         // call, `$foldBy`'s (#162, #182).

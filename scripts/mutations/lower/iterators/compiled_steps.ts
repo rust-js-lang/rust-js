@@ -326,4 +326,13 @@ export const mutations: Mutation[] = [
     replace: "            provided: Vec::new(),\n",
     tests: ["test/corpus.test.ts", "-t", "^rev_of_an_iterator_writing_its_own_find_stepped_from_its_back\\.rs$"],
   },
+  {
+    name: "std-own-provided-unreached",
+    breaks: "std's compiled struct carries its own `rfind` though what it holds can't reach an impl's own, a `Fuse<Range<u32>>`'s, its value given an entry that runs as the default does (#2653)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "                || !crate::recognition::may_forward_an_override(\n                    tcx,\n                    self.typing_env,\n                    (instance.def_id(), instance.args),\n                )\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_through_adapters_that_dont_forward_it\\.rs$"],
+    snapshots: true,
+  },
 ];

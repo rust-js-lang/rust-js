@@ -835,6 +835,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         crate::recognition::dispatched_call(self.tcx, id, self_ty)
     }
 
+    /// Whether std's adapter `made` writes a provided method that forwards
+    /// to an impl's own, `Chain<C, R>`'s `find` to `C`'s
+    /// (`recognition::forwards_an_override`), so its in-place form, which
+    /// forwards it as it runs, `$lazyChain`, is given its items' drop
+    /// (#2653).
+    pub fn forwards_an_override(&self, made: Ty<'tcx>) -> bool {
+        crate::recognition::forwards_an_override(self.tcx, self.typing_env, made)
+    }
+
     /// Where the call of `id`, given `args`, which makes a `made`, runs std's
     /// body as it reaches an impl's own provided method that std's JS runs
     /// the default of (`recognition::forwarded_override`, #2653), of every
@@ -851,7 +860,25 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     ) -> R<bool> {
         use crate::recognition::Forwarded;
         use crate::recognition::Writers;
-        let carried = |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided);
+        // The in-place forms pass a call of `find` or `rfind` on to what
+        // they hold as it's given, `$rev` the one as the other and
+        // `$lazyChain` to each side, so each entry must take what the other's
+        // call gives: `p` and its drop alone, no fact an override asks
+        // (`provided_fact_convention`); else refused, never misread.
+        let plain = std::cell::OnceCell::new();
+        let entries_plain = || {
+            *plain.get_or_init(|| {
+                let iterator = crate::recognition::std_item(self.tcx, crate::recognition::StdItem::Iterator);
+                let find = crate::recognition::trait_method(self.tcx, iterator, "find");
+                let rfind = crate::recognition::reversed_provided(self.tcx, find);
+                [Some(find), rfind]
+                    .into_iter()
+                    .flatten()
+                    .all(|method| self.provided_fact_convention(method).is_empty())
+            })
+        };
+        let carried =
+            |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided) && entries_plain();
         let found = |writers| {
             crate::recognition::forwarded_override(self.tcx, self.typing_env, (id, args), made, (writers, carried))
         };
@@ -867,6 +894,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             },
         };
         let what = match forwarded {
+            // Of a form that would carry it but for what its entry asks.
+            Forwarded::Called(body, of) | Forwarded::Made(body, of)
+                if crate::iterators::in_place_forms::forms_carry(self.tcx, of, body) =>
+            {
+                format!(
+                    "a `{of}`, whose `{}` runs what it holds' own, where an iterator's own `find` or `rfind` asks a fact of what it's given, which rust-js's `{of}` doesn't pass on (#2653)",
+                    self.tcx.def_path_str(body),
+                )
+            }
             Forwarded::Called(body, of) => format!(
                 "a call of std's `{}` of `{of}`, which runs an iterator's own provided method, where rust-js runs std's default (#2653)",
                 self.tcx.def_path_str(body),

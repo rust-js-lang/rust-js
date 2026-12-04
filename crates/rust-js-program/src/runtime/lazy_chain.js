@@ -10,9 +10,13 @@
 // `nth`, `try_fold`, `count` and `advance_by` (#162), from the back
 // `rfold`, `try_rfold`, `nth_back` and `advance_back_by` (#220). Closing it
 // closes `a`, then `b`, the second though the first's drop throws, as drop
-// glue drops each field (`$closeEach`, #743).
+// glue drops each field (`$closeEach`, #743). Where a side carries its own
+// `find` or `rfind` (`ownFind`), so does it, std's `Chain::find` and
+// `Chain::rfind`, which forward to each side's; `dropItem`, its items'
+// drop, given where they have one, drops what a side's default passes
+// over (#2653).
 // gives: an iterator
-function $lazyChain(a, b) {
+function $lazyChain(a, b, dropItem) {
   const done = { done: true, value: undefined };
   let first = $stepsOf(a);
   let second = $stepsOf(b);
@@ -143,6 +147,60 @@ function $lazyChain(a, b) {
     return second === undefined ? m : advanced(second, m, drop);
   };
   $forward(chained, first, { fold, last, nth, tryFold, count, advanceBy });
+  // A side's `find` or `rfind`, `key`'s: its own, given `p` and, where it
+  // takes it, its drop, `dropP`, which it drops itself; else std's default
+  // over its steps, each it passes over dropped, `p` dropped after it or as
+  // it unwinds, where it's taken (#2653, #2669).
+  const searched = (side, key, p, dropP) => {
+    if (side[key] !== undefined) return side[key](p, dropP);
+    const found = $unwinds(
+      () =>
+        key === "ownFind" ? $findDropping($lent(side), p, dropItem, true) : $findBack($lent(side), p, $some, dropItem),
+      dropP && (() => dropP(p)),
+    );
+    dropP?.(p);
+    return found;
+  };
+  // Std's `Chain::find` and `Chain::rfind` (chain.rs:165, 251): the side
+  // stepped first, `ahead`, given `p` by `&mut`, then the other, given it;
+  // the first let go, dropped, where it finds nothing, as
+  // `and_then_or_clear` clears it, the other kept, as `b.as_mut()?.find(p)`
+  // keeps it, closed only where it ran to its end and the chain isn't held,
+  // as its steps close it (#243). `p` dropped once: by the other, which
+  // takes it, or where it's gone, or as the first unwinds.
+  const search = (key, ahead, behind, letGo) => (p, dropP) => {
+    if (ahead() !== undefined) {
+      const found = $unwinds(() => {
+        const found = searched(ahead(), key, p);
+        if (found === undefined) letGo();
+        return found;
+      }, dropP && (() => dropP(p)));
+      if (found !== undefined) {
+        dropP?.(p);
+        return found;
+      }
+    }
+    if (behind() === undefined) {
+      dropP?.(p);
+      return undefined;
+    }
+    const other = behind();
+    const ran = other[key] === undefined;
+    const found = searched(other, key, p, dropP);
+    if (found === undefined && ran && !chained.held) $closeBare(other);
+    return found;
+  };
+  if (first.ownFind !== undefined || second.ownFind !== undefined) {
+    chained.ownFind = search(
+      "ownFind",
+      () => first,
+      () => second,
+      () => {
+        $closeBare(first);
+        first = undefined;
+      },
+    );
+  }
   if (first.back !== undefined && second.back !== undefined) {
     chained.back = () => {
       if (second !== undefined) {
@@ -232,7 +290,21 @@ function $lazyChain(a, b) {
       return $nthBackOf(first, n, first.dropItem ?? drop);
     };
     $forward(chained, first, { rfold, tryRfold, advanceBackBy, nthBack });
+    if (first.ownRfind !== undefined || second.ownRfind !== undefined) {
+      chained.ownRfind = search(
+        "ownRfind",
+        () => second,
+        () => first,
+        () => {
+          $closeBare(second);
+          second = undefined;
+        },
+      );
+    }
   }
+  // Which it carries, which what holds it as the same value passes on,
+  // `$closing` (#2653).
+  chained.ownProvided = ["ownFind", "ownRfind"].filter((key) => chained[key] !== undefined);
   // Its `nth` drops what it passes over itself where each side's does, a
   // `Vec`'s (#250).
   // Its `count`, each side's, the crate's own where one writes it (#505).

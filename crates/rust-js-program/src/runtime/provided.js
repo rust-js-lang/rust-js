@@ -17,6 +17,15 @@ function $provided(dictionary, key, entry, byDefault) {
 // made of nothing, as `$given`'s would carry none. std's compiled bodies ask
 // it of every call that may dispatch, `Filter::next`'s `find`, made a JS
 // iterator of each step it was 65% slower (#2653).
+// Of std's struct given as it is, whose dictionary carries what its impl
+// writes of `DoubleEndedIterator`, `Fuse<C>`'s `rfind`, which its value
+// may not, made where it wasn't known to be one: it, with those of its
+// dictionary, each called of it (#2653).
 function $owned(value, iterator, boxed = false) {
-  return iterator.provided === undefined && !(value instanceof $Steps) ? undefined : $given(value, iterator, boxed);
+  if (iterator.provided === undefined && !(value instanceof $Steps)) return undefined;
+  const it = $given(value, iterator, boxed);
+  if (it !== value || iterator.provided === undefined) return it;
+  const owned = Object.create(value);
+  for (const [key, entry] of Object.entries(iterator.provided)) owned[key] = (...args) => entry(value, ...args);
+  return owned;
 }

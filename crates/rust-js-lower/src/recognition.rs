@@ -35,8 +35,8 @@ pub(crate) use wrappers::{IntNewtype, PinTarget, pin_pointer};
 mod overrides;
 pub(crate) use overrides::{
     Forwarded, OVERRIDE_WALK_BOUND, Override, OverrideReach, Writers, dispatched_call, dispatched_override,
-    forwarded_override, given_by_dispatch, may_hold_an_override, overridden_in_reach, overrides_in_reach,
-    reaches_an_override, reversed_provided,
+    forwarded_override, forwards_an_override, given_by_dispatch, may_forward_an_override, may_hold_an_override,
+    overridden_in_reach, overrides_in_reach, reaches_an_override, reversed_provided,
 };
 mod own_steps;
 mod std_steps;

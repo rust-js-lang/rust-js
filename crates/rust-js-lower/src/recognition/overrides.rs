@@ -35,11 +35,17 @@ pub(crate) fn overridden_in_reach(tcx: TyCtxt<'_>, provided: DefId) -> bool {
 /// default, or std's own impl's, whose body may forward it (#2653). In
 /// `@rust-js/std`'s build, whose consumers' impls it can't see, every
 /// `dispatchable` one: std's bodies that forward it to what they hold,
-/// `Fuse::find`'s `I::find`, run what that carries (#2653). The one
-/// answer of where a call dispatches and of what a crate's iterator carries
-/// (`own_provided`).
+/// `Fuse::find`'s `I::find`, run what that carries (#2653). And where one
+/// writes its own of what std's `Rev` runs it as, `rfind` of `find`
+/// (`reversed_provided`): generic code's `find` of a `rev()` of an iterator
+/// that writes its `rfind` alone runs that, as Rust's `Rev::find` does
+/// (#2653). The one answer of where a call dispatches and of what a crate's
+/// iterator carries (`own_provided`).
 pub(crate) fn dispatched_override(tcx: TyCtxt<'_>, provided: DefId) -> bool {
-    dispatchable(tcx, provided) && (crate::session::caches(tcx).std_bodies || written_not_by_std(tcx, provided))
+    dispatchable(tcx, provided)
+        && (crate::session::caches(tcx).std_bodies
+            || written_not_by_std(tcx, provided)
+            || reversed_provided(tcx, provided).is_some_and(|reversed| written_not_by_std(tcx, reversed)))
 }
 
 /// Whether `provided` is a provided method of `Iterator` or of
@@ -183,6 +189,54 @@ pub(crate) fn forwarded_override<'tcx>(
     {
         return Some(Forwarded::Called(def, self_ty.unwrap_or(made)));
     }
+    forwarding(tcx, typing_env, made, (reached, carried)).map(|def| Forwarded::Made(def, made))
+}
+
+/// Whether std's type `made` writes a provided method that forwards to an
+/// impl's own not std's, a library's too (`Writers::NotStd`), `Chain<C,
+/// R>`'s `find` to `C`'s: what a form that forwards it as it runs,
+/// `$lazyChain`, is given its items' drop for, which the default of a side
+/// that writes none drops what it passes over by (#2653).
+pub(crate) fn forwards_an_override<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    made: rustc_middle::ty::Ty<'tcx>,
+) -> bool {
+    let reached = |call: (DefId, rustc_middle::ty::GenericArgsRef<'tcx>)| {
+        may_hold_an_override(tcx, call.1)
+            && reaches_an_override(tcx, typing_env, call, Writers::NotStd) != OverrideReach::None
+    };
+    any_written_not_by_std(tcx) && forwarding(tcx, typing_env, made, (reached, |_, _| false)).is_some()
+}
+
+/// Whether std's compiled body `call`, a provided method std's adapter
+/// writes, `Fuse<C>::rfind`, may reach an impl's own not std's, which a
+/// value of it then carries (`std_own_provided`), so one that can't,
+/// `Fuse<Range<u32>>`'s, carries nothing it would run as the default does;
+/// any in std's build, whose consumers it can't see (#2653).
+pub(crate) fn may_forward_an_override<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    call: (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+) -> bool {
+    crate::session::caches(tcx).std_bodies
+        || may_hold_an_override(tcx, call.1)
+            && reaches_an_override(tcx, typing_env, call, Writers::NotStd) != OverrideReach::None
+}
+
+/// Of std's type `made`, std's own provided method of `Iterator` or
+/// `DoubleEndedIterator`, not one its value carries, `carried`, whose body
+/// reaches an override, `reached`: `forwarded_override`'s `Made`.
+fn forwarding<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    made: rustc_middle::ty::Ty<'tcx>,
+    (reached, carried): (
+        impl Fn((DefId, rustc_middle::ty::GenericArgsRef<'tcx>)) -> bool,
+        impl Fn(rustc_middle::ty::Ty<'tcx>, DefId) -> bool,
+    ),
+) -> Option<DefId> {
+    use rustc_middle::ty;
     let ty::Adt(adt, _) = made.kind() else {
         return None;
     };
@@ -215,7 +269,7 @@ pub(crate) fn forwarded_override<'tcx>(
                 && super::is_std_crate(tcx, def)
                 && reached((def, instance.args))
             {
-                return Some(Forwarded::Made(def, made));
+                return Some(def);
             }
         }
     }

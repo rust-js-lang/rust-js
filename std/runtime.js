@@ -1435,13 +1435,15 @@ export function $iterator(
 
 // `it`, a compiled std iterator's struct (ADR 0561), `$stdIterator`'s,
 // given its back and length, a use site's, and its compiled `rfold` and
-// `nth_back`, which pass the crate's own on (#224). Given back to JS by an
-// exported function, its `back()` and `len()` are public API, as
+// `nth_back`, which pass the crate's own on (#224), and the provided
+// methods of `DoubleEndedIterator` its impl writes, `provided`, `Fuse`'s
+// `rfind`, which forward them to what it holds (#2653). Given back to JS by
+// an exported function, its `back()` and `len()` are public API, as
 // `$iterator`'s are (ADR 1169, #1999).
-export function $knowing(it, back, len, rfold, nthBack, tryRfold, advanceBackBy) {
+export function $knowing(it, back, len, rfold, nthBack, tryRfold, advanceBackBy, provided) {
   let source = it;
   while (source.knowing === undefined && source.iter !== undefined) source = source.iter;
-  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy);
+  source.knowing?.(back, len, rfold, nthBack, tryRfold, advanceBackBy, provided);
   return it;
 }
 
@@ -1481,7 +1483,11 @@ export function $given(value, iterator, boxed = false, back, len) {
       ([name, step]) =>
         name === "getUnchecked" || name === "lent" || (lends && step === undefined) || $askedStep(step, boxed) === name,
     );
-  if (own(iterator) && len === undefined && (back === undefined || own(back))) {
+  // Of a JS iterator, not what its impl writes of the provided methods,
+  // `provided`, which no step asks: std's struct's of
+  // `DoubleEndedIterator`, which `$owned` puts beside it (#2653).
+  const { provided, ...stepping } = iterator;
+  if (own(value instanceof $Steps ? stepping : iterator) && len === undefined && (back === undefined || own(back))) {
     return value;
   }
   const it = $iterator(
@@ -21439,23 +21445,30 @@ export function $stdIterator(struct, steps, knows) {
     nth: steps.nth && ((k) => step(steps.nth(it, k))),
     last: steps.last && (() => step(taking("last", () => steps.last(it, globalThis[$infiniteAtKey])))),
   });
-  // The provided methods its impl writes itself, std's compiled bodies,
-  // `Fuse::find`, each called of it, as `$iterator`'s own are, for generic
-  // code's `$provided`: they forward them to what it holds (#2653).
-  for (const key of steps.provided === undefined ? [] : Object.keys(steps.provided)) {
-    it[key] = (...args) => steps.provided[key](it, ...args);
-  }
-  if (steps.provided !== undefined) it.ownProvided = Object.keys(steps.provided);
   if (steps.nth !== undefined) $owns(it, "nth");
   if (steps.last !== undefined) $owns(it, "last");
   // Its `count`, std's body, a flatten's of each inner iterator's own, which
   // what holds it passes on, a `skip`'s, as std's `Skip::count` asks its
   // source's: `ownCount` (#1048).
   if (steps.count !== undefined) $owns(it, "count");
-  it.knowing = (back, len, rfold, nthBack, tryRfold, advanceBackBy) => {
+  // Each of `provided`, the provided methods its impl writes itself, std's
+  // compiled bodies, `Fuse::find`, called of it, as `$iterator`'s own are,
+  // for generic code's `$provided`: they forward them to what it holds
+  // (#2653). Which it carries, `ownProvided`, what holds it as the same
+  // value passes on (`$closing`).
+  const carrying = (provided) => {
+    for (const key of Object.keys(provided)) it[key] = (...args) => provided[key](it, ...args);
+    const carried = it.ownProvided ?? [];
+    it.ownProvided = carried.concat(Object.keys(provided).filter((key) => !carried.includes(key)));
+  };
+  if (steps.provided !== undefined) carrying(steps.provided);
+  it.knowing = (back, len, rfold, nthBack, tryRfold, advanceBackBy, provided) => {
     // Each given kept, what an earlier use gave where this one gives none.
     const known = it.$knows ?? [];
-    it.$knows = [back, len, rfold, nthBack, tryRfold, advanceBackBy].map((given, at) => given ?? known[at]);
+    it.$knows = [back, len, rfold, nthBack, tryRfold, advanceBackBy, provided].map((given, at) => given ?? known[at]);
+    // Its back's, `DoubleEndedIterator`'s, `Fuse`'s `rfind`, a use site's,
+    // as its back is.
+    if (provided !== undefined) carrying(provided);
     if (back !== undefined) it.back = () => step(back(it));
     if (len !== undefined) it.len = () => len(it);
     // Its compiled `rfold` and `nth_back`, and `try_rfold`, which `rfind`
@@ -21483,8 +21496,8 @@ export function $stdIterator(struct, steps, knows) {
     if (nthBack !== undefined) $owns(it, "nthBack");
   };
   if (knows !== undefined) {
-    const [back, len, rfold, nthBack, tryRfold, advanceBackBy] = knows;
-    it.knowing(back, len, rfold, nthBack, tryRfold, advanceBackBy);
+    const [back, len, rfold, nthBack, tryRfold, advanceBackBy, provided] = knows;
+    it.knowing(back, len, rfold, nthBack, tryRfold, advanceBackBy, provided);
   }
   // Its fields, the struct's, are what a move copies and what a write of
   // the whole replaces; its methods step `it` itself (#537). Moved out
@@ -24109,9 +24122,13 @@ export function $zip(a, b) {
 // `nth`, `try_fold`, `count` and `advance_by` (#162), from the back
 // `rfold`, `try_rfold`, `nth_back` and `advance_back_by` (#220). Closing it
 // closes `a`, then `b`, the second though the first's drop throws, as drop
-// glue drops each field (`$closeEach`, #743).
+// glue drops each field (`$closeEach`, #743). Where a side carries its own
+// `find` or `rfind` (`ownFind`), so does it, std's `Chain::find` and
+// `Chain::rfind`, which forward to each side's; `dropItem`, its items'
+// drop, given where they have one, drops what a side's default passes
+// over (#2653).
 // gives: an iterator
-export function $lazyChain(a, b) {
+export function $lazyChain(a, b, dropItem) {
   const done = { done: true, value: undefined };
   let first = $stepsOf(a);
   let second = $stepsOf(b);
@@ -24242,6 +24259,60 @@ export function $lazyChain(a, b) {
     return second === undefined ? m : advanced(second, m, drop);
   };
   $forward(chained, first, { fold, last, nth, tryFold, count, advanceBy });
+  // A side's `find` or `rfind`, `key`'s: its own, given `p` and, where it
+  // takes it, its drop, `dropP`, which it drops itself; else std's default
+  // over its steps, each it passes over dropped, `p` dropped after it or as
+  // it unwinds, where it's taken (#2653, #2669).
+  const searched = (side, key, p, dropP) => {
+    if (side[key] !== undefined) return side[key](p, dropP);
+    const found = $unwinds(
+      () =>
+        key === "ownFind" ? $findDropping($lent(side), p, dropItem, true) : $findBack($lent(side), p, $some, dropItem),
+      dropP && (() => dropP(p)),
+    );
+    dropP?.(p);
+    return found;
+  };
+  // Std's `Chain::find` and `Chain::rfind` (chain.rs:165, 251): the side
+  // stepped first, `ahead`, given `p` by `&mut`, then the other, given it;
+  // the first let go, dropped, where it finds nothing, as
+  // `and_then_or_clear` clears it, the other kept, as `b.as_mut()?.find(p)`
+  // keeps it, closed only where it ran to its end and the chain isn't held,
+  // as its steps close it (#243). `p` dropped once: by the other, which
+  // takes it, or where it's gone, or as the first unwinds.
+  const search = (key, ahead, behind, letGo) => (p, dropP) => {
+    if (ahead() !== undefined) {
+      const found = $unwinds(() => {
+        const found = searched(ahead(), key, p);
+        if (found === undefined) letGo();
+        return found;
+      }, dropP && (() => dropP(p)));
+      if (found !== undefined) {
+        dropP?.(p);
+        return found;
+      }
+    }
+    if (behind() === undefined) {
+      dropP?.(p);
+      return undefined;
+    }
+    const other = behind();
+    const ran = other[key] === undefined;
+    const found = searched(other, key, p, dropP);
+    if (found === undefined && ran && !chained.held) $closeBare(other);
+    return found;
+  };
+  if (first.ownFind !== undefined || second.ownFind !== undefined) {
+    chained.ownFind = search(
+      "ownFind",
+      () => first,
+      () => second,
+      () => {
+        $closeBare(first);
+        first = undefined;
+      },
+    );
+  }
   if (first.back !== undefined && second.back !== undefined) {
     chained.back = () => {
       if (second !== undefined) {
@@ -24331,7 +24402,21 @@ export function $lazyChain(a, b) {
       return $nthBackOf(first, n, first.dropItem ?? drop);
     };
     $forward(chained, first, { rfold, tryRfold, advanceBackBy, nthBack });
+    if (first.ownRfind !== undefined || second.ownRfind !== undefined) {
+      chained.ownRfind = search(
+        "ownRfind",
+        () => second,
+        () => first,
+        () => {
+          $closeBare(second);
+          second = undefined;
+        },
+      );
+    }
   }
+  // Which it carries, which what holds it as the same value passes on,
+  // `$closing` (#2653).
+  chained.ownProvided = ["ownFind", "ownRfind"].filter((key) => chained[key] !== undefined);
   // Its `nth` drops what it passes over itself where each side's does, a
   // `Vec`'s (#250).
   // Its `count`, each side's, the crate's own where one writes it (#505).
@@ -25408,8 +25493,17 @@ export function $provided(dictionary, key, entry, byDefault) {
 // made of nothing, as `$given`'s would carry none. std's compiled bodies ask
 // it of every call that may dispatch, `Filter::next`'s `find`, made a JS
 // iterator of each step it was 65% slower (#2653).
+// Of std's struct given as it is, whose dictionary carries what its impl
+// writes of `DoubleEndedIterator`, `Fuse<C>`'s `rfind`, which its value
+// may not, made where it wasn't known to be one: it, with those of its
+// dictionary, each called of it (#2653).
 export function $owned(value, iterator, boxed = false) {
-  return iterator.provided === undefined && !(value instanceof $Steps) ? undefined : $given(value, iterator, boxed);
+  if (iterator.provided === undefined && !(value instanceof $Steps)) return undefined;
+  const it = $given(value, iterator, boxed);
+  if (it !== value || iterator.provided === undefined) return it;
+  const owned = Object.create(value);
+  for (const [key, entry] of Object.entries(iterator.provided)) owned[key] = (...args) => entry(value, ...args);
+  return owned;
 }
 
 // A stable sort by `compare` of items that may be `undefined`, a `None`:

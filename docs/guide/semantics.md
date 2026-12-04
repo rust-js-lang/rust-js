@@ -2343,6 +2343,12 @@ What JS sees of a crate:
   too, a `rev()`'s `ownFind`, its source's `rfind`, a `fuse()`'s `ownFind`,
   so a call of it, `C(0).rev().find(p)`, is `$provided(rev, "ownFind", [p],
   () => $lent(rev).find(p))` where an impl not std's writes it (#2653).
+  A `chain()` in place, `$lazyChain`, carries std's `Chain::find` and
+  `Chain::rfind` where a side carries its own, each side's in std's order,
+  one that finds nothing let go; a compiled struct's `DoubleEndedIterator`
+  ones, a `fuse()`'s `rfind`, are given where its back is (`$knowing`),
+  and its `Iterator` dictionary carries them, so generic code given it in
+  a field runs them too (#2653).
   Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,
