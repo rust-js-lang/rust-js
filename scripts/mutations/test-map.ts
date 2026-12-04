@@ -798,4 +798,12 @@ export const mutations: Mutation[] = [
     replace: "        void name;\n",
     tests: ["test/test-map-edges.test.ts", "-t", "by the edges"],
   },
+  {
+    name: "test-map-binary-build-its-files",
+    breaks: "a case's binary build, of the case itself, is its test file's, not its case's, as only the wrapper's include was read: every case of std's iterator structs, whose builds are binaries, ran no compiler (#2683)",
+    file: "scripts/testMap.ts",
+    find: "  const file = relative(root, included === undefined ? resolve(input) : JSON.parse(`\"${included}\"`));\n",
+    replace: "  if (included === undefined) return undefined;\n  const file = relative(root, JSON.parse(`\"${included}\"`));\n",
+    tests: ["test/test-map-compiler.test.ts", "-t", "a case's compiles are its own"],
+  },
 ];

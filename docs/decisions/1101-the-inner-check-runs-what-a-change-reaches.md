@@ -1381,3 +1381,65 @@ mutation list's mutations and the decisions' index. `remakeable` asks it
 (`ledger`). git's driver `ledger` replaces `changes-log`. A round past a
 merged mutation list isn't carried on from with the list left out of its
 patches (`withoutRemade`).
+
+## Amendment (2026-12-04, #2683): each job of the worker, and each build of a case, is its case's
+
+Every corpus case's unit and every iterator-forms unit was `null` in CI's
+maps (3,140 of 3,140 each at 0f44d383f), so every compiler change selected
+every case, whatever it touched. Test-map.yml's merge said why: each case
+"ran no compiler", and test/corpus.test.ts "a compile of it wasn't counted
+whole". Two changes to how the corpus compiles had each taken the cases'
+compiles away from the stand-in's reckoning, which still knew a case only
+by a wrapper's `include!` as the compile's first argument:
+
+- **The worker** (ADR 1182, 2026-11-22): a test process gives its cases'
+  builds to one kept `rust-js --worker`. The stand-in, started as the
+  worker, saw `--worker`, no case, and ran the counting build's worker for
+  the whole process. LLVM writes a process's counts as it ends, so every
+  case's jobs were one compile of the file's, and the worker was ended with
+  its test process, its start mark left: not counted whole.
+- **The binary build** (#2447, 2026-11-24): a case's binary build compiles
+  the case itself, `test/corpus/x.rs`, no wrapper, so it was counted as its
+  file's. Std's iterator structs build only binaries, so each of their cases
+  ran no compiler even before the worker.
+
+Now the stand-in owns both. Asked to be the worker, it reads each job, a
+case's builds, and gives it to a counting build's worker started for that
+job alone and ended by it, so the job's counts are its own, then answers it
+with that worker's answer, once its counts are kept, so a test process that
+ends at its last answer ends no compile uncounted. A worker that ends
+without an answer ends the stand-in with its exit, as the harness expects
+of a worker. And a compile's case is `caseCompiled`'s, in
+scripts/testMap.ts beside `caseUnit`: the case itself, or the case the
+wrapper includes.
+
+**Why a worker a job is sound.** A job runs in a worker of its own, as the
+first job of a kept worker does, so what it records holds every function
+its outcome depends on, the worker's start and what it makes once
+included. No job reads what another left (ADR 1182's statics, each held by
+test/architecture.test.ts' catalogue), so a kept worker's later jobs run
+nothing a fresh one's doesn't, and the map's rule, nothing one test made is
+read by another unrecorded, holds. test/worker.test.ts, which compares a
+kept worker's jobs with builds alone, is recorded the same way, its unit
+counted whole.
+
+**Measured.** A full recording on the M5 Pro with the fix, 593 s (its parts
+587 s, the corpus's 15 parts 135–148 s each), 6,752 tests: 226 run on every
+change, where CI's map of 0f44d383f had 6,408. Cases `null`: 0 of 3,140
+(3,140 before); iterator-forms `null`: 100 of 3,140 (3,140 before), each a
+`compile-fail` or `ignore-rust-js` case that file never compiles. Of the
+25,131 functions some test ran, the median is run by 98 cases, where every
+function selected all 3,140; 12,619 by at most 100; 5,425, the lowering's
+hot paths, by 3,000 or more. Replayed over the 27 compiler commits from
+9f66f4cfc to 0f44d383f, each reverted at the map's commit and selected by
+its compiler change alone, under the running rule: the cases fall for 11
+of the 19 that don't select everything (3,140 to 0 for bf20dbc9e, to 3,040
+for three, to 3,091–3,135 for seven), the rest touching functions nearly
+every case runs; the 8 that select everything still do, each a line
+outside a function, which the edges' shadow places (#2608). Every case and test file
+each commit added or changed, its red tests, is still selected, by the
+running rule and by the edges' shadow, as is `long_text_read_char_by_char`,
+the one compiler-adjacent failure of main's check in that range. Held by
+test/test-map-compiler.test.ts. Mutations `test-map-worker-counted-as-one`,
+`test-map-worker-job-its-files`, `test-map-worker-answered-before-counted`,
+`test-map-worker-ended-unsaid` and `test-map-binary-build-its-files`.

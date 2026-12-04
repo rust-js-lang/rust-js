@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-04 (#2683, ADR 1101 amended): test/test-map-compiler.test.ts, new, "a case's compiles are its own test's, each job of the worker counted as its own and the binary build's as the wrapper's": the test map's stand-in compiler run with a stand-in compiler and profdata, each job of a kept worker counted as its case's and before it's answered, a binary build of the case itself and one of std's iterator structs the case's, a file not of the corpus's its own, and a worker that ends unanswered ending the stand-in, its exit its own and what it ran unknown; five mutations, a new list of scripts/testMapCompiler.ts' own. One file more; the `bun run test` row not recounted.
+
 Changed on 2026-12-04 (#2689, ADR 0126 amended): test/runtime-package.test.ts gains "a long text's kept facts are found by ===, never hashed in a Map": a long text read by slices a step at a time asks no `Map` of a long text, a part asked twice at one place is sliced once, and parts of one length at different places, and of different texts at one place, are each their own; its kept facts test reads the list; six mutations, six retargeted.
 
 Changed on 2026-12-03 (Node 26, ADR 0351 amended): CI's jobs run Node 26; test/libraries.test.ts installs the packed library with pnpm by `npx --yes pnpm@10.0.0`, as Node 25 on ships no corepack; node/coverage.txt marks `buffer#SlowBuffer`, gone from Node 25, `x`.

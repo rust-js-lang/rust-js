@@ -479,6 +479,20 @@ export function caseUnit(file: string, name: string): string | undefined {
   return undefined;
 }
 
+/** The case of the corpus, `x.rs`, a compile of `input` builds: the case
+ * itself, a binary build's input, or the case the wrapper `input` includes,
+ * a program's or a library's (test/programs.ts' `compileCommand`); of any
+ * other file, none. `root` is the checkout's, `input` as the compile was
+ * given it, from the directory it ran in. Each build of a case is its
+ * test's (`caseUnit`): the binary's, where only the wrapper's were, was
+ * its file's, `test/corpus.test.ts` (#2683). */
+export function caseCompiled(input: string | undefined, root: string): string | undefined {
+  if (input === undefined || !input.endsWith(".rs") || !existsSync(input)) return undefined;
+  const included = /^include!\("((?:[^"\\]|\\.)*)"\);/.exec(readFileSync(input, "utf8"))?.[1];
+  const file = relative(root, included === undefined ? resolve(input) : JSON.parse(`"${included}"`));
+  return /^test\/corpus\/[^/]+\.rs$/.test(file) ? file.slice("test/corpus/".length) : undefined;
+}
+
 const git = (args: string[], cwd = root) => {
   const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString() };
