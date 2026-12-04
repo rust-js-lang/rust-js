@@ -216,8 +216,9 @@ export function runSync(cmd: string[], cwd: string, timeout: number, env: Record
 /** `cmds`, a case's builds, each its own compile's command, through the
  * cache: those not kept compiled as one job of the worker this process
  * keeps (`test/workers.ts`, #2301, ADR 1182), in one rustc session; a build
- * it ran apart, or each of a job it gave no answer of, as its own compile.
- * Each `timeout` a build, the job's theirs together. */
+ * it ran apart, or each of a job it ended, as its own compile. Each
+ * `timeout` a build, and the job's too: each build of a job it gave no
+ * answer of in that time is out of time, not compiled again (#2693). */
 export function runBuilds(cmds: string[][], cwd: string, timeout: number, env: Record<string, string | undefined> = {}): Promise<Exit[]> {
   return keptBuildsAsync(cmds, cwd, env, (given) => workerJob(given, cwd, timeout, env), (cmd) => spawned(cmd, cwd, timeout, env));
 }

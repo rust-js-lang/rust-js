@@ -63,7 +63,8 @@ compiles one build per process, as `rust-js <input.rs> ..`.
   can only make the cache miss, never give a stale compile.
 - **Crashes and deadlines.** A crash outside rustc, or a job past its
   deadline, gives no answer, and the harness compiles each of that job's
-  builds alone.
+  builds alone. (Amended, #2693: a job past its deadline, one build's
+  limit, is each of its builds out of time, never compiled again.)
 - **What a build leaves behind.** A build leaves its statics to the next
   one. Each `static` and `thread_local!` of the compiler is classified in
   `test/architecture-statics.test.ts`: a constant, one compile's own, set
@@ -117,7 +118,9 @@ libraries, is paid once per test process, not once per job.
 - **Jobs:** sent one at a time, in the order they're asked. A job that
   gives no answer by its deadline (each build's `timeout`, summed), or
   ends the process, stops the worker. That job's builds are compiled
-  apart, and the next job starts a new worker. A job of another compiler,
+  apart, and the next job starts a new worker. (Amended, #2693: the
+  deadline is one build's `timeout`, and a late job's builds are out of
+  time, not compiled apart; only an ended job's are.) A job of another compiler,
   working directory or environment also starts its own.
 - **Process lifetime:** the worker neither keeps the test process alive
   nor outlives it. Its stdin closes as the test process ends, and
@@ -180,3 +183,51 @@ libraries, is paid once per test process, not once per job.
   Mutations `unlowered-calls-read-after-analysis`,
   `unlowered-calls-not-copied`, `worker-panic-unsaid`,
   `worker-death-unsaid`.
+
+## Amendment (2026-12-05, #2693): a job past its deadline is its builds out of time
+
+- **The fault:** a job that gave no answer by its deadline, each build's
+  `timeout` summed, had each of its builds compiled again apart, one
+  after another, each to its own limit. A compiler that hangs hung again,
+  twice: a case's program and library builds at the mutations' 60 s limit
+  took 120 + 60 + 60 s. The nightly's mutants whose compiler never
+  finishes (`jumps-exit-each-way-turned`, `drops-itself-revisits`) said
+  `didn't finish in 60s` at 241 s, past the case's own test limit,
+  `underLoad(120_000)`, so each ran out of time instead, 194–240 s, three
+  times a mutant (#2681).
+- **The rule:** a job that's late is out of time. The worker is stopped,
+  as before, and each of the job's builds is answered as its own compile
+  past its limit is: `timedOut`, so the case fails as `rust-js crashed:
+  didn't finish in 60s`, and its stderr says it was the worker's job and
+  its deadline. The cache never keeps it (`settle`). Only a job whose
+  worker *ended* is compiled apart, and the worker's own `apart`, of a
+  build after one that printed: a crash may be the session's alone, as
+  #2448's stolen THIR was the second build's, and a build alone then gives
+  its own compile's answer. A hang can't be told apart from a slow build
+  without running it again, and a session is never slower than its builds
+  apart (its front end once, then each build's lowering), so a session
+  past the limit had a build that, alone, would be past it too; run again
+  it only hangs again. A hang that's the session's alone would be a
+  worker's fault, and now fails its case, saying so, where it was hidden.
+- **The deadline:** one build's limit, `timeout`, not the builds' summed.
+  A case's compile is this job beside the binary's own compile (ADR 1198),
+  each then bounded by the compile limit, which the mutations set to 60 s:
+  a hang fails the case at about 60 s, inside its test's limit of at least
+  120 s at any load. Summed, the job's 120 s met that limit on a quiet
+  machine, and the case ran out of time racing its compile. The message is
+  exact: no build was answered within its limit. A case's two builds
+  compile in a second or two, the session's front end once.
+- **Measured** on the 15-core M5 Pro, quiet (load 1.3), a stand-in compiler
+  that never ends given `index_out_of_bounds.rs`' three builds, the
+  mutations' 60 s limit: `compileBuilds` took 241,017 ms, the hanging
+  compiler started four times (the binary, the worker, then the program
+  and the library apart), against 61,006 ms, started twice, each build
+  `didn't finish in 60s`.
+- **Tests:** test/worker.test.ts's "a job that gives no answer by its
+  deadline is its builds out of time, not compiled again apart": a
+  stand-in worker that never answers, two builds given 500 ms, started once
+  (`--worker`), each build out of time, its stderr naming the 500 ms
+  deadline; red before (started three times, `program.rs` and
+  `library.rs` apart). "a worker that ends says what it said" still holds
+  an ended job's builds apart. Mutations `worker-late-compiled-apart`,
+  `worker-deadline-summed`, `worker-ended-taken-as-late`.

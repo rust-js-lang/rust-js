@@ -19,7 +19,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { spawnedSync, type Exit } from "./child";
+import { runBuilds, spawnedSync, stopped, type Exit } from "./child";
 import { cases, corpus, directives } from "./corpus-cases";
 import { partSetting } from "./part-settings";
 import { compileCommand } from "./programs";
@@ -154,6 +154,32 @@ test("a worker that ends says what it said as it ended", async () => {
     const answered = await workerJob([[dying, "lib.rs"]], dir, timeout, env);
     expect(answered).toEqual([undefined]);
     expect(workerApart()).toEqual(["it ended (101), saying:\nthread 'rustc' panicked at here: attempted to read from stolen value"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A job late by its deadline is a compiler that hangs: each of its builds
+// is out of time, as its own compile's would be, never compiled again
+// apart. A case's hang cost it 120 s, then 60 s and 60 s more of the
+// same hang apart, 240 s, past its test's own limit (#2693). Its
+// deadline is one build's limit: the session runs its builds' front end
+// once, and a case's compile then ends by its limit, as the binary's
+// beside it does.
+test("a job that gives no answer by its deadline is its builds out of time, not compiled again apart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rust-js-worker-"));
+  try {
+    const calls = join(dir, "calls");
+    const hanging = join(dir, "hanging");
+    writeFileSync(hanging, `#!/bin/sh\necho "$@" >> "${calls}"\nexec sleep 30\n`);
+    chmodSync(hanging, 0o755);
+    const builds = [[hanging, "program.rs"], [hanging, "library.rs"]];
+    const ran = await runBuilds(builds, dir, 500, env);
+    expect(readFileSync(calls, "utf8")).toBe("--worker\n");
+    expect(ran.map((exit) => [exit.timedOut, stopped(exit, 500), exit.stderr])).toEqual(
+      builds.map(() => [true, "didn't finish in 0.5s", "the worker's job of 2 builds gave no answer in 500 ms, and was stopped\n"]),
+    );
+    expect(workerApart()).toEqual([undefined, undefined]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

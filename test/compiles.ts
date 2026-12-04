@@ -361,8 +361,9 @@ export async function keptCompileAsync(cmd: string[], cwd: string, env: Record<s
 }
 
 /** What a job of builds answered (`rust-js --worker`, #2301): each build's
- * exit, as its own compile's, or `undefined` of one it ran apart, or of
- * every build, where the job gave no answer. */
+ * exit, as its own compile's, out of time of a job that was late, or
+ * `undefined` of one it ran apart, or of every build, where the job ended
+ * with no answer. */
 type Answers = (Exit | undefined)[];
 
 /** The cache's part of compiling `cmds`, each a build of one case, its own

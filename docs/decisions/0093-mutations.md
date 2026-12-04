@@ -1788,6 +1788,12 @@ incremental build agrees with it". Mutations
 case's time three times (its run, its run again, and the control's
 beside it, seconds); a compile timeout a corpus case hits within its own
 limit would end each sooner (DEVELOPMENT.md's slow spot, #2693).
+(Amended, #2693, ADR 1182's amendment: a worker's job late by one build's
+limit is each build out of time, never compiled again apart, so a
+compiler that hangs fails its case as `rust-js crashed: didn't finish in
+60s` at about 61 s, inside the case's limit at any load: a plain catch,
+`jumps-exit-each-way-turned`'s loop_break_choice.rs at 61,042 ms on the
+M5 Pro. `judgeOutOfTime` stays for a test out of time otherwise.)
 
 The shards' other inconclusive verdicts, a source preparation timed out
 and 11-28's `another-builds-entry-given`, are ADR 1154's amendment of

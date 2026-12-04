@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-05 (#2693, ADR 1182 amended): test/worker.test.ts gains "a job that gives no answer by its deadline is its builds out of time, not compiled again apart", a stand-in worker that never answers; three mutations. No file more; the `bun run test` row not recounted.
+
 Changed on 2026-12-05 (#2680): the nightly's suite in 3 shards, proved by nightly 47391208921 (6a5494cb6), the first night of three, its native outcomes cold: each shard's suite step 1,105 s, 934 s and 697 s of its 1,500 s, its jobs 12–19 min, where two shards took 1,282 s and were stopped at 1,500 s. No file more; the `bun run test` row not recounted.
 
 Changed on 2026-12-05 (#2703, ADR 1198 amended): test/programs.test.ts gains "two processes' runs of one place at once each run in a directory of their own", "a run whose directory is taken from under it is disturbed, no program's answer", "run-case's two builds run at once say what they say one after the other" and "run-case says a case whose run was disturbed is inconclusive", and "a run runs in a directory of its own" is gone as it ends too; test/native-outcomes.test.ts gains "a native run whose directory is taken from under it is disturbed, and not kept"; five mutations, one retargeted. No file more; the `bun run test` row not recounted.

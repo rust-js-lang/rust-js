@@ -2,8 +2,10 @@
 // (#2301 step 2, ADR 1182): started at its first job and kept, so the
 // compiler's start, loading rustc's libraries, is paid once a test process,
 // not once a job. Its jobs are one at a time, in the order they're asked.
-// One that gives no answer by its deadline, or ends it, is stopped, and its
-// builds are compiled apart; the next job starts another. And one that
+// One that ends it is stopped, and its builds are compiled apart; one that
+// gives no answer by its deadline, one build's limit, is a compiler that
+// hangs: it's stopped, and each of its builds is out of time, as its own
+// compile's would be (#2693). The next job starts another. And one that
 // holds more than a test's share of the machine's memory
 // (`testShareBytes`), as a large case leaves it, macOS keeping what it
 // freed, is replaced before its next job: twelve parts each keeping 1.1 to
@@ -108,7 +110,9 @@ async function line(worker: Kept, deadline: number): Promise<string | undefined>
 
 /** Each build's answer of a job of `cmds`, each build's own compile's
  * command: its exit, as its own compile's, or `undefined` of one the
- * worker ran apart, or of each where it gave none. `timeout` a build. */
+ * worker ran apart, or of each where it ended or gave no answer it could
+ * read. `timeout` a build, and the job's deadline: of a job that gives no
+ * answer by it, each build's exit is out of time (`lateExit`). */
 export function workerJob(
   cmds: string[][],
   cwd: string,
@@ -139,7 +143,12 @@ async function answered(cmds: string[][], cwd: string, timeout: number, env: Rec
     stop();
     return noneBecause("its stdin was closed");
   }
-  const text = await line(worker, Date.now() + timeout * cmds.length);
+  // One build's limit, not theirs summed: the session runs its builds'
+  // front end once, and its builds are a case's, each compiled in a second
+  // or two. So a case's compile, this job and the binary's compile beside
+  // it, ends by its limit, inside the case's own (#2693).
+  const deadline = timeout;
+  const text = await line(worker, Date.now() + deadline);
   answeredBy = worker.proc.pid;
   if (text === undefined) {
     // Ended, or late: which, as its exit says a moment after.
@@ -147,8 +156,16 @@ async function answered(cmds: string[][], cwd: string, timeout: number, env: Rec
     const ended = worker.proc.exitCode ?? worker.proc.signalCode;
     if (ended !== null) await Promise.race([worker.said.read, Bun.sleep(1000)]);
     stop();
+    // A job that ended is compiled apart: a crash of the session's, which
+    // a build alone may not have, as #2448's stolen THIR was the second
+    // build's. One that's late is out of time: compiled again, it would
+    // hang again, a build at a time, two limits more (#2693).
+    if (ended === null) {
+      apartWhy = cmds.map(() => undefined);
+      return cmds.map(() => lateExit(cmds.length, deadline));
+    }
     const said = worker.said.text.trim();
-    return noneBecause(ended === null ? `it gave no answer in ${timeout * cmds.length} ms` : `it ended (${ended})${said ? `, saying:\n${said}` : ""}`);
+    return noneBecause(`it ended (${ended})${said ? `, saying:\n${said}` : ""}`);
   }
   let answer: Answered;
   try {
@@ -165,6 +182,15 @@ async function answered(cmds: string[][], cwd: string, timeout: number, env: Rec
     const bytes = { stdout: Buffer.from(build.stdout), stderr: Buffer.from(build.stderr) };
     return { code: build.code, signal: null, timedOut: false, overflowed: false, stdout: build.stdout, stderr: build.stderr, bytes };
   });
+}
+
+/** A build's exit of a job of `builds` that gave no answer by its
+ * `deadline`, in ms, stopped: out of time, as its own compile's past its
+ * limit is, its failure `didn't finish in <limit>s` (`stopped`), and its
+ * stderr saying it was the worker's job, and its deadline. */
+function lateExit(builds: number, deadline: number): Exit {
+  const stderr = `the worker's job of ${builds} builds gave no answer in ${deadline} ms, and was stopped\n`;
+  return { code: null, signal: null, timedOut: true, overflowed: false, stdout: "", stderr, bytes: { stdout: Buffer.from(""), stderr: Buffer.from(stderr) } };
 }
 
 /** The pid of the worker the last job went to: a test's, of whether jobs
