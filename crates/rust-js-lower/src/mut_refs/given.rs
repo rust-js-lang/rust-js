@@ -1,7 +1,8 @@
 //! What a type parameter is given for a `&mut` to a function or an
 //! iterator: the value itself where generic code only calls or steps it,
 //! through what refers to it, `lent.value` (#992, #1909), and where it
-//! can't be, refused. Split from `mut_refs.rs` by concept.
+//! can't be, refused; and what std's own JS is given for one, the
+//! function (#2670). Split from `mut_refs.rs` by concept.
 
 use super::*;
 
@@ -61,6 +62,25 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             && self.called_through(pointee)
             && !self.given_as_the_value(def_id, declared, instantiated)
             && self.mut_ref_form(pointee).is_cell()
+    }
+
+    /// Whether std's call of `def_id` lowered by rust-js's own JS, given
+    /// `instantiated` for its parameter `at`, takes the function it refers
+    /// to, read through each boxed `&mut` (`called_value`): a type
+    /// parameter bound by a function trait (`generic_facts::called_through`),
+    /// `any<F: FnMut(u32) -> bool>`'s,
+    /// given a function through references and boxes, `any(&mut p)` of a
+    /// `let mut p: Box<dyn FnMut(u32) -> bool>`, or a `p: &mut Box<dyn
+    /// FnMut(u32) -> bool>` given on (#2670). That JS only calls what it's
+    /// given, as std's `impl FnMut for &mut F` calls what it refers to, and
+    /// holds it no longer than the `&mut` lends it, a lazy adapter's
+    /// `filter(&mut p)` while the borrow keeps `p` from every other write:
+    /// no write through the `&mut` is lost. Of std's code compiled as
+    /// generic code, `given_as_the_value`'s.
+    pub fn std_takes_the_function(&self, def_id: DefId, at: usize, instantiated: Ty<'tcx>) -> bool {
+        instantiated.is_ref()
+            && self.called_through(instantiated)
+            && crate::generic_facts::called_through(self.tcx, def_id, at).is_some()
     }
 
     /// `value`, of `ty`, a function through references and boxes, as the

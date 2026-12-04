@@ -568,6 +568,13 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   `invoke(lent.value)`. Where `F` is also given back or in another
   parameter, the `&mut` would have to be both the function and its place,
   and it's refused ([0454](../decisions/0454-a-mut-given-as-a-type-parameter.md), amended).
+  std's code rust-js writes itself, an iterator's `find` or `any`, a
+  `Vec`'s `retain`, an `Option`'s `map`, is given the function so too:
+  `(0..4).find(&mut p)` of a `Box<dyn Fn(&u32) -> bool>` is
+  `.find((item) => p(item))`, and of a `p: &mut Box<..>` given on,
+  `.find((item) => p.value(item))`; a `&mut` std keeps rather than
+  calls, `held.push(&mut p)`, stays the place, which a write through
+  replaces the box in (#2670).
 - **`*r = v` replaces the value whole, as Rust's does:** an object `r` is
   becomes `v` in place, `$assign(r, v)`, so every name for it sees `v`;
   `mem::replace`, `mem::swap` and `mem::take` the same. An enum with a

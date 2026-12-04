@@ -5,6 +5,7 @@ import type { Mutation } from "../../../mutations";
 const file = "crates/rust-js-lower/src/mut_refs/given.rs";
 const through = ["test/corpus.test.ts", "-t", "^fn_given_through_a_mut_box.rs$"];
 const refused = ["test/corpus.test.ts", "-t", "^fn_box_called_and_given_back_refused.rs$"];
+const lentToStd = ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"];
 
 export const mutations: Mutation[] = [
   {
@@ -46,5 +47,21 @@ export const mutations: Mutation[] = [
     find: "            && ((self.is_callable(pointee) || self.implements_iterator(pointee))\n",
     replace: "            && ((true)\n",
     tests: ["test/corpus.test.ts", "-t", "^mut_given_for_a_parameter_read_as_another.rs$"],
+  },
+  {
+    name: "std-given-a-functions-place",
+    breaks: "std's own JS given `&mut p` of a `Box<dyn Fn(&u32) -> bool>`, `find(&mut p)`, is given the place that holds the box, `{ get value() .. }`, which it calls and throws of, where Rust calls the box (#2670)",
+    file,
+    find: "        instantiated.is_ref()\n            && self.called_through(instantiated)\n            && crate::generic_facts::called_through(",
+    replace: "        false && instantiated.is_ref()\n            && self.called_through(instantiated)\n            && crate::generic_facts::called_through(",
+    tests: lentToStd,
+  },
+  {
+    name: "std-keeps-a-function-given-unbound",
+    breaks: "a `&mut` to a boxed function std keeps rather than calls, `held.push(&mut p)` of a `Vec<&mut Box<dyn FnMut(u32) -> bool>>`, is given as the function, so a write through what's kept, `*held[0] = ..`, never replaces `p`'s box (#2670)",
+    file,
+    find: "            && crate::generic_facts::called_through(self.tcx, def_id, at).is_some()\n",
+    replace: "            && (true || crate::generic_facts::called_through(self.tcx, def_id, at).is_some())\n",
+    tests: lentToStd,
   },
 ];

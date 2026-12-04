@@ -841,4 +841,12 @@ export const mutations: Mutation[] = [
     replace: "        if self.is_rust_fn(def_id) && tcx.trait_of_assoc(def_id).is_none() {\n",
     tests: ["test/corpus.test.ts", "-t", "^repeats_made_beside_debug_of_another_type.rs$"],
   },
+  {
+    name: "std-iterator-given-a-functions-place",
+    breaks: "a std iterator's method given `&mut p` of a `Box<dyn FnMut(u32) -> bool>`, `(0..4).any(&mut p)`, calls the place that holds the box, `{ get value() .. }(item)`, and throws (#2670)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "            let mut exprs = self.values_given_to_std(def_id, (values.clone(), &arg_tys), span)?;\n",
+    replace: "            let mut exprs = (values.clone().into_iter()).map(|v| self.value_expr(v, span)).collect::<R<Vec<_>>>()?;\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"],
+  },
 ];

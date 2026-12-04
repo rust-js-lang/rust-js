@@ -1051,9 +1051,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         // crate's impl has, in a copied default as its impl calls it (ADR
         // 0492).
         if tcx.trait_of_assoc(def_id).is_some() && self.std_iterator_call(def_id, generic_args, &values, span)? {
-            let mut exprs = (values.clone().into_iter())
-                .map(|v| self.value_expr(v, span))
-                .collect::<R<Vec<_>>>()?;
+            // Each a value, a function through a boxed `&mut` the function (#2670).
+            let mut exprs = self.values_given_to_std(def_id, (values.clone(), &arg_tys), span)?;
             // `v.iter().map(f).next_back()`: the map its temporary holds, which
             // nothing else reads, there, `next_back` stepping its source from
             // its end; tidy drops the temporary nothing reads then.

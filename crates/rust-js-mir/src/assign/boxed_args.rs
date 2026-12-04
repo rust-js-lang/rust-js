@@ -32,6 +32,57 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         Ok(values.iter().any(|v| matches!(v, Value::Ref(_))) || (!of_dyn && !compiled && given.iter().any(a_mut)))
     }
 
+    /// What's given, `value` of type `instantiated`, where what's called
+    /// takes the function it refers to (`given_as_the_value`,
+    /// `std_takes_the_function`): read through each boxed `&mut`, `p` of
+    /// `&mut p`, `lent.value` of a `lent: &mut Box<dyn Fn()>` (#1909, #2670).
+    fn the_function_given(&mut self, value: Value<'tcx>, instantiated: Ty<'tcx>, span: Span) -> R<Expr> {
+        Ok(match value {
+            Value::Ref(place) => {
+                let referent = instantiated.builtin_deref(true).expect("a reference");
+                self.called_value(place, referent)
+            }
+            value => {
+                let given = self.value_expr(value, span)?;
+                self.called_value(given, instantiated)
+            }
+        })
+    }
+
+    /// Each of `values`, given to std's call of `def_id` that rust-js's own
+    /// JS lowers, of types `arg_tys`, for a parameter that takes the
+    /// function it refers to (`std_takes_the_function`): that function, so
+    /// `(0..4).any(&mut p)` of a `Box<dyn FnMut(u32) -> bool>` calls `p`,
+    /// not the place that holds it (#2670).
+    pub(crate) fn functions_given_to_std(
+        &mut self,
+        def_id: rustc_span::def_id::DefId,
+        (values, arg_tys): (&mut [Value<'tcx>], &[Ty<'tcx>]),
+        span: Span,
+    ) -> R<()> {
+        for (at, (value, &instantiated)) in values.iter_mut().zip(arg_tys).enumerate() {
+            if !self.std_takes_the_function(def_id, at, instantiated) {
+                continue;
+            }
+            let given = std::mem::replace(value, Value::Expr(Expr::taken()));
+            *value = Value::Expr(self.the_function_given(given, instantiated, span)?);
+        }
+        Ok(())
+    }
+
+    /// `values`, given to std's call of `def_id` that rust-js's own JS
+    /// lowers, of types `arg_tys`, as values: each function through a boxed
+    /// `&mut` the function (`functions_given_to_std`, #2670).
+    pub(crate) fn values_given_to_std(
+        &mut self,
+        def_id: rustc_span::def_id::DefId,
+        (mut values, arg_tys): (Vec<Value<'tcx>>, &[Ty<'tcx>]),
+        span: Span,
+    ) -> R<Vec<Expr>> {
+        self.functions_given_to_std(def_id, (&mut values, arg_tys), span)?;
+        values.into_iter().map(|v| self.value_expr(v, span)).collect()
+    }
+
     pub(crate) fn boxed_args(
         &mut self,
         state: &mut State<'_, 'tcx>,
@@ -177,17 +228,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             // itself, through what refers to it, `lent.value` (#992, #1909).
             let as_the_value =
                 crossing.filter(|&(id, declared, instantiated)| self.given_as_the_value(id, declared, instantiated));
+            if let Some((_, _, instantiated)) = as_the_value {
+                exprs.push(self.the_function_given(value, instantiated, span)?);
+                continue;
+            }
             let place = match value {
-                Value::Ref(place) if let Some((_, _, instantiated)) = as_the_value => {
-                    let referent = instantiated.builtin_deref(true).expect("a `&mut`");
-                    exprs.push(self.called_value(place, referent));
-                    continue;
-                }
-                value if let Some((_, _, instantiated)) = as_the_value => {
-                    let given = self.value_expr(value, span)?;
-                    exprs.push(self.called_value(given, instantiated));
-                    continue;
-                }
                 Value::Ref(place) => place,
                 // A function given for an `F: FnOnce(&mut T)` of a `T` that's
                 // an object here: one taking generic code's box of it, which

@@ -36,6 +36,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             let ranged = Value::Expr(self.raised_view_call(helper, list, raised).or_at(at));
             return Ok(self.std_value_as(ranged, output, arg_tys));
         }
+        // A function it's given through a boxed `&mut`, the function (#2670).
+        self.functions_given_to_std(def_id, (&mut values, arg_tys), span)?;
         // An iterator it takes by value, dropped after it (`consumed_by_std`).
         let std = (known, def_id, generic_args);
         if let Some(value) = self.consumed_by_std(state, std, (arg_tys, nulled), &mut values, output, span, out)? {

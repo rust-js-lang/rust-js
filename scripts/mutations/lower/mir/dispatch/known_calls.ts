@@ -159,4 +159,12 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^write_into_a_vec_or_stdout_where_a_value_fails_or_prints.rs$"],
   },
 
+  {
+    name: "std-call-given-a-functions-place",
+    breaks: "std's call rust-js lowers by its kind given `&mut keep` of a `Box<dyn FnMut(&u32) -> bool>`, `v.retain(&mut keep)` or `Some(3).map(&mut f)`, calls the place that holds the box and throws (#2670)",
+    file: "crates/rust-js-mir/src/dispatch/known_calls.rs",
+    find: "        self.functions_given_to_std(def_id, (&mut values, arg_tys), span)?;\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"],
+  },
 ];

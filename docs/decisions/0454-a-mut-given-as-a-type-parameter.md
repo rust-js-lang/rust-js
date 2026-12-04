@@ -1130,3 +1130,57 @@ ADR 0262's case: results change, so Rust's behavior. Held by the corpus case
 `dyn_of_a_mut_ref_to_an_object.rs` (a crate's trait and std's `io::Write`) and
 `a_mut_slice_written_as_a_dyn_alone.rs`, and the mutation
 `dyn-of-a-held-mut-ref-as-the-object`.
+
+## Amendment: std's own JS given a function through a `&mut` calls the function (2026-12-05, #2670)
+
+`(0..4).find(&mut p)` of a `let mut p: Box<dyn Fn(&u32) -> bool>` gave
+std's `find` the place JS holds the box in, `{ get value(), set value() }`,
+as a `&mut` to a value JS can't change in place is (ADR 0099), and the JS
+called it, `({ get value() .. })(item)`, throwing `.. is not a function`
+where Rust calls the box through std's `impl FnMut for &mut F` (the
+metamorphic net's `dyn-fn` rewrite, both builds). #1909's rule gave the
+function to the crate's generic code alone (`boxed_args`, `given_as_the_value`);
+a call rust-js lowers to its own JS, a std iterator's method, `retain`,
+`sort_by`, an `Option`'s `map`, `iter::from_fn`, took each argument as its
+value. So did `any(p)` of a `p: &mut Box<dyn FnMut(u32) -> bool>` given on,
+whose cell was called.
+
+The rule, `std_takes_the_function` (`mut_refs/given.rs`): what std's own JS
+is given for a type parameter bound by a function trait, a function through
+references and boxes, is the function, read through each boxed `&mut`
+(`called_value`): `.find((item) => p(item))`, `.some((item) => p.value(item))`
+of one given on. That JS only calls it, and holds it no longer than the
+`&mut` lends it, a lazy adapter's `filter(&mut p)` while the borrow keeps
+`p` from every other write, so no write through the `&mut` is lost; the
+box replaced between two loans, or through another `&mut`, `*r =
+Box::new(..)`, is the variable written, which the next loan reads. Unlike
+#1909's, where `F` is in what's returned or another parameter doesn't
+matter: std's JS gives none back. A `&mut` std keeps rather than calls, a
+`Vec<&mut Box<dyn FnMut()>>`'s `push(&mut p)`, is given for a type
+parameter no function trait bounds, and stays the place, which a write
+through, `*held[0] = ..`, replaces the box in. Both of a call's routes to
+std's JS take it, its iterator's method's (`dispatch.rs`) and its kind's
+(`mir_std_value`), by one MIR step, `functions_given_to_std`, whose
+conversion of a value is the one #1909's crossing gives the crate's generic
+code, `the_function_given` (`assign/boxed_args.rs`).
+
+In the `--std-iterators` build, a std adapter compiled as generic code,
+`Filter`'s, `Map`'s, `SkipWhile`'s, holds `P`, which #1909's rule reads as
+given back, so `filter(&mut p)` of a boxed function is refused there still,
+as it was; the plain build's JS adapter now runs it.
+
+ADR 0262's case: results change (a panic where native returns), so Rust's
+behavior. Held by the corpus case `fn_box_lent_by_a_mut_to_std.rs` (generic
+code's iterator and a range; `find`, `any`, `all`, `position`, `for_each`,
+`fold`; `Option::map`, `unwrap_or_else`, `retain`, `sort_by`, `from_fn`; a
+`FnMut` with state seen after; a `&mut` given on, a field's, one to a
+`&mut`, one a closure takes; the box replaced between loans and through a
+`&mut`; shared references; a plain closure; a call through the `&mut`; and
+a `&mut` a `Vec` and an `Option` keep, written through), red before in both
+builds, and the metamorphic net's `dyn-fn` rewrite of
+`provided_method_dispatched_drops_a_moved_closure_once.rs`, taken off
+test/known/metamorphic/. Mutations `std-given-a-functions-place`,
+`std-keeps-a-function-given-unbound`, `function-given-referent-unread`,
+`std-iterator-given-a-functions-place` and
+`std-call-given-a-functions-place`. The crate's generic code that declares
+`f: &mut F` and is given `&mut p` of a boxed function is #2698, apart.

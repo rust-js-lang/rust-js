@@ -214,4 +214,12 @@ export const mutations: Mutation[] = [
     replace: "                        .instantiate_identity()\n                        .skip_normalization(),\n                )\n                .inputs()[i];\n",
     tests: ["test/corpus.test.ts", "-t", "^pointer_kept_of_a_mut_given.rs$"],
   },
+  {
+    name: "function-given-referent-unread",
+    breaks: "`&mut p` of a `Box<dyn FnMut(u32) -> bool>` given where what's called takes the function is read as the `&mut` it is, `p.value` of the box, undefined, which `any` and `invoke` call and throw of (#1909, #2670)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                let referent = instantiated.builtin_deref(true).expect(\"a reference\");\n                self.called_value(place, referent)\n",
+    replace: "                self.called_value(place, instantiated)\n",
+    tests: ["test/corpus.test.ts", "-t", "^(fn_box_lent_by_a_mut_to_std|fn_given_through_a_mut_box).rs$"],
+  },
 ];
