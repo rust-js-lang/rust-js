@@ -1058,36 +1058,42 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 }))
             }),
             // A `Wrapping`'s operator, `a * Wrapping(2)`, `w += x`: assigned
-            // to the place itself, or through a `&mut` to it a variable holds,
-            // a parameter's or MIR's borrow taken before an operand that's a
-            // call, `w += x << 4`'s, as any `*r = v` is written (`assign`).
+            // to the place its `&mut` borrows, or through a reference, what
+            // that refers to, in place, as MIR made the `&mut`
+            // (`op_assigned`), as any `*r = v` is written (`assign`).
             Std::IntNewtypeOp(op, assign) => lower(move |this, state, values, out| {
                 Ok(Value::Expr({
                     let (target, through) = match (assign, values.next().expect("the `Wrapping`")) {
-                        // Through a variable the program wrote that holds a
-                        // `&mut`, what it refers to is written in place. Not
-                        // MIR's own `&mut b0` of `b0 += ..`: the variable it's
-                        // of, rebound, so a `Copy` value's copies stay what
-                        // they were (#396).
-                        (true, Value::Ref(place) | Value::Expr(place)) if fixed_place(&place) => {
-                            let local = match &place.kind {
-                                js::ExprKind::Var(name) => (state.locals.names.iter_enumerated())
-                                    .find(|(l, n)| name == *n && state.body.local_decls[*l].ty.is_ref())
-                                    .map(|(l, _)| l),
+                        (true, value) => {
+                            let operand = match &state.body[state.at].terminator().kind {
+                                mir::TerminatorKind::Call { args, .. } if !this.called_apart() => {
+                                    args.first().and_then(|arg| arg.node.place())
+                                }
                                 _ => None,
                             };
-                            let own = local.and_then(|l| super::queries::own_borrow_of_a_variable(state, l));
-                            if let Some(of) = own.map(|of| Expr::var(&state.locals.names[of])) {
-                                (of, false)
-                            } else {
-                                let reference = local.is_some();
-                                if reference && !this.mut_ref_form(arg_tys[0].peel_refs()).written_in_place() {
-                                    return Err(this.unsupported(span, "assigning a whole value through a `&mut`"));
+                            let place = match value {
+                                Value::Ref(place) | Value::Expr(place) if fixed_place(&place) => Some(place),
+                                _ => None,
+                            };
+                            match super::queries::op_assigned(state, operand) {
+                                // MIR's own `&mut b0` of `b0 += ..`: the
+                                // variable, rebound (#396).
+                                super::queries::OpAssigned::Variable(of) => (Expr::var(&state.locals.names[of]), false),
+                                super::queries::OpAssigned::Place => match place {
+                                    Some(place) => (place, false),
+                                    None => return Err(this.unsupported(span, "this assignment, from its MIR")),
+                                },
+                                super::queries::OpAssigned::Through => {
+                                    if !this.mut_ref_form(arg_tys[0].peel_refs()).written_in_place() {
+                                        return Err(this.unsupported(span, "assigning a whole value through a `&mut`"));
+                                    }
+                                    match place {
+                                        Some(place) => (place, true),
+                                        None => return Err(this.unsupported(span, "this assignment, from its MIR")),
+                                    }
                                 }
-                                (place, reference)
                             }
                         }
-                        (true, _) => return Err(this.unsupported(span, "this assignment, from its MIR")),
                         (false, value) => (this.value_expr(value, span)?, false),
                     };
                     let target = match op.is_ok() && !target.reads_same() {

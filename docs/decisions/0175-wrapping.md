@@ -181,3 +181,53 @@ that fold, each step the newtype's own operator from the one table,
 and in generic code, by value and by reference, empty and past each bound,
 both builds; mutations `newtype-sum-refused`, `newtype-product-adds`,
 `newtype-sum-from-one`. The refusal's #1445 tag is gone with it.
+
+## Amendment (2026-12-05, #2712): an `op=` writes what its `&mut` borrows, as MIR made it
+
+A closure's `op=` of a part it captures alone, `|| p.0 -= Wrapping(2)`
+(edition 2021's precise captures), gave the closure's variable for the
+part, `let captured = p[0];`, another value, `captured = [..]`, so the
+part was never written: native `part (255, 2)`, JS `part (1, 2)`, in both
+builds. The rule of #309 and #396 told the place from the `&mut`'s JS: a
+variable a local of the body named, of a reference type, was written
+through, and anything else was the place itself. A closure's capture is
+no local of its body, so it was taken for the place. The same of a
+struct's, a nested and a tuple's field, a `Saturating`'s and a
+`Wrapping<u64>`'s, a closure given to generic code, to a `&mut dyn
+FnMut` and to `for_each`, one in a closure, and of `*r` a closure took, a
+parameter's or a variable's; and, beside closures, of a `&mut` kept in a
+struct's field, `*lent.w += ..`, which was `lent.w = [..]`, the field
+given another reference, the variable it referred to unchanged.
+
+**What's written is told from MIR, by how the `&mut` it's given was
+made** (`op_assigned`, `mir/queries.rs`): MIR's own borrow of a variable
+of the program's whole, `&mut b0`, is the variable, rebound (#396); a
+borrow of a place where it is, a field or an item, `&mut s.w`, or a
+closure's capture it holds by value, is that place, written whole
+(#2708); and a borrow through a reference, `&mut *r`, of a parameter, a
+`ref mut` binding, a field that keeps one, or a closure's capture, is
+what it refers to, written in place, `$assign(captured, [..])`, as any
+`*r = v` is. A closure's capture that's its maker's variable itself, `||
+w += ..` of a `w` JS's closure shares, is that place, rebound as its
+maker's `w += ..` is. A `&mut` the program holds, given on,
+`MulAssign::mul_assign(q, ..)`, is MIR's reborrow of it, `&mut *q`,
+written through; so is what a call made apart from MIR's is given.
+
+What a copy needs follows: analysis/mutation.rs's #1020 rule, which takes
+the type of a `&mut *r`'s `op=` as changed in place, takes that of a
+place a closure took by reference too, as its `*r = v` does
+(`written_through_capture`, #469), so a copy taken before, `let before =
+c;`, is made apart from the object the closure writes. Of a variable the
+closure shares, which it rebinds, that's a copy more than needed, which
+changes nothing a program sees.
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change; Rust's
+preserved. Held by corpus `closure_std_op_assign_of_a_captured_part`,
+red in both builds before and native-compared in both after, and the
+mutations `op-assign-through-a-capture-rebound`,
+`op-assign-of-a-makers-variable-in-place` and
+`op-assign-of-a-place-in-place` (`lower/mir/queries.ts`) and
+`op-assign-through-a-capture-unseen` (`lower/analysis/mutation.ts`);
+#396's `wrapping-op-assign-written-through`, #309's
+`wrapping-assigned-to-its-ref` and #1020's
+`op-assign-through-a-reference-unseen` retargeted.

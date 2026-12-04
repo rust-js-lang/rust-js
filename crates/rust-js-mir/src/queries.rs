@@ -807,28 +807,72 @@ pub(super) fn same_place(state: &State<'_, '_>, place: &Expr) -> bool {
     }
 }
 
-/// The program's variable whole that `local`, a `&mut` of MIR's own, is of:
-/// `_1` of `_5 = &mut _1`, `b0` of `b0 += ..` (#396). `None` of a local the
-/// program wrote, or one of a part or a reference.
-pub(super) fn own_borrow_of_a_variable(state: &State<'_, '_>, local: Local) -> Option<Local> {
-    if state.locals.user[local] {
-        return None;
-    }
-    (state.body.basic_blocks.iter().flat_map(|b| &b.statements)).find_map(|s| match &s.kind {
-        StatementKind::Assign(assign) => match &assign.1 {
-            Rvalue::Ref(_, _, of)
-                if assign.0.local == local
-                    && assign.0.projection.is_empty()
-                    && of.projection.is_empty()
-                    && state.locals.user[of.local]
-                    && !state.body.local_decls[of.local].ty.is_ref() =>
-            {
-                Some(of.local)
-            }
+/// What std's `op=` of a value it writes whole, a `Wrapping`'s, writes
+/// through the `&mut` it's given (`op_assigned`), as MIR made that `&mut`.
+/// analysis/mutation.rs's `written_whole_by_std_op` counts the same
+/// places as changed: the place's holder, or the type in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OpAssigned {
+    /// The program's variable whole, MIR's own `&mut b0` of `b0 += ..`:
+    /// rebound, so a `Copy` value's copies stay what they were (#396).
+    Variable(Local),
+    /// A place of the body's own, borrowed where it is: a field or an item,
+    /// `&mut s.w`, `&mut (*r).w`, `&mut a[i]`, of which what holds it
+    /// changes (#2708); a closure's capture it holds by value, `&mut
+    /// (*_1).0`, its own; or what it shares with its maker as that place,
+    /// the maker's variable (`captures`' place, closures.rs). Written whole.
+    Place,
+    /// What a reference refers to, `&mut *r`: a parameter's, a `ref mut`
+    /// binding's, a `&mut` kept in a field, `*lent.w`, and a closure's
+    /// capture by reference it holds apart from its maker's place, `let
+    /// captured = p[0];` of `|| p.0 -= ..`, which only names the object:
+    /// the object written in place, `$assign`, so each name for it sees it
+    /// (#1020, #2712). And a `&mut` MIR doesn't make here, given on.
+    Through,
+}
+
+/// What std's `op=` writes through `operand`, the `&mut` the call being
+/// lowered gives it, by how MIR made it (`OpAssigned`). Of a call made
+/// apart from MIR's, a function value's arrow's, what its parameter refers
+/// to: `Through`.
+pub(super) fn op_assigned(state: &State<'_, '_>, operand: Option<Place<'_>>) -> OpAssigned {
+    let Some(local) = operand.and_then(|place| place.as_local()) else {
+        return OpAssigned::Through;
+    };
+    let borrowed = (state.body.basic_blocks.iter().flat_map(|b| &b.statements)).find_map(|s| match &s.kind {
+        StatementKind::Assign(assign) if assign.0.local == local && assign.0.projection.is_empty() => match &assign.1 {
+            Rvalue::Ref(_, _, of) => Some(*of),
             _ => None,
         },
         _ => None,
-    })
+    });
+    let Some(of) = borrowed else {
+        return OpAssigned::Through;
+    };
+    match of.as_ref().last_projection() {
+        None if state.locals.user[of.local] && !state.body.local_decls[of.local].ty.is_ref() => {
+            OpAssigned::Variable(of.local)
+        }
+        None => OpAssigned::Place,
+        // Through a closure's capture, `&mut *(*_1).0`: its maker's place,
+        // where it shares it, as JS's closures share their maker's
+        // variables; else a variable of its own that names the object.
+        Some((base, PlaceElem::Deref)) => {
+            let capture = match base.projection {
+                [PlaceElem::Deref, PlaceElem::Field(field, _)] | [PlaceElem::Field(field, _)]
+                    if state.facts.is_environment(base.local) =>
+                {
+                    Some(*field)
+                }
+                _ => None,
+            };
+            match capture.and_then(|field| state.facts.captures().get(field.as_usize())) {
+                Some((_, true)) => OpAssigned::Place,
+                _ => OpAssigned::Through,
+            }
+        }
+        Some(_) => OpAssigned::Place,
+    }
 }
 
 /// The variable a place is of, `route` of `route.title[0]`.

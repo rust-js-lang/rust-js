@@ -273,9 +273,18 @@ export const mutations: Mutation[] = [
     name: "op-assign-through-a-reference-unseen",
     breaks: "std's `op=` of a `Wrapping` a reference refers to, `*c.as_mut().unwrap() += d`, isn't taken as a change in place, so a copy read out before, `Some(*c.as_mut().unwrap())`, shares the object the `$assign` changes (#1020)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                && body.thir[through].ty.is_ref()\n",
-    replace: "                && body.thir[through].ty.is_ref() && false\n",
+    find: "                    ExprKind::Deref { arg: through } => body.thir[through].ty.is_ref(),\n",
+    replace: "                    ExprKind::Deref { arg: through } => body.thir[through].ty.is_ref() && false,\n",
     tests: ["test/corpus.test.ts", "-t", "^wrapping_written_through_a_reference.rs$"],
+  },
+  {
+    name: "op-assign-through-a-capture-unseen",
+    breaks:
+      "std's `op=` of a part a closure took by reference, `|| c.w *= Wrapping(3)`, which writes the object in place through the closure's variable for it, `$assign(captured, ..)`, isn't taken as a change in place of the type, so a copy taken before, `let before = c;`, shares the object and changes with it (#2712)",
+    file: "crates/rust-js-lower/src/analysis/mutation.rs",
+    find: "                    _ => written_through_capture(tcx, &body.thir, strip(&body.thir, arg)),\n",
+    replace: "                    _ => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^closure_std_op_assign_of_a_captured_part.rs$"],
   },
   {
     name: "op-assign-of-a-part-unseen",

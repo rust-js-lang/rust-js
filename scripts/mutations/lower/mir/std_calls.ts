@@ -23,22 +23,22 @@ export const mutations: Mutation[] = [
     breaks:
       "a `Wrapping`'s `op=` of a call's operand, through MIR's own `&mut b0`, is `$assign(b0, ..)`, written into the array its copies share: `17 (17, 17)` where Rust gives `1 (1, 17)` (#396)",
     file: "crates/rust-js-mir/src/std_calls.rs",
-    find: "                            if let Some(of) = own.map(|of| Expr::var(&state.locals.names[of])) {\n",
+    find: "                                super::queries::OpAssigned::Variable(of) => (Expr::var(&state.locals.names[of]), false),\n",
     replace:
-      "                            if let Some(of) = own.filter(|_| false).map(|of| Expr::var(&state.locals.names[of])) {\n",
+      "                                super::queries::OpAssigned::Variable(of) => (Expr::var(&state.locals.names[of]), true),\n",
     tests: ["test/corpus.test.ts", "-t", "^wrapping_assign_of_a_copy.rs$"],
   },
   {
     name: "wrapping-assigned-to-its-ref",
     breaks:
-      "a `Wrapping`'s `op=` through a `&mut` a variable holds assigns the variable, not what it points at: a caller's never changes, and MIR's borrow is a `const` assigned (#309)",
+      "a `Wrapping`'s `op=` through a `&mut` a variable holds assigns the variable, not what it points at: a caller's never changes, and MIR's borrow is a `const` assigned (#309); nor does a part a closure captured, `|| p.0 -= ..`, its variable for it given another value (#2712)",
     file: "crates/rust-js-mir/src/std_calls.rs",
-    find: "                            (place, reference)\n",
-    replace: "                            (place, false)\n",
+    find: "                                        Some(place) => (place, true),\n",
+    replace: "                                        Some(place) => (place, false),\n",
     tests: [
       "test/corpus.test.ts",
       "-t",
-      "^wrapping_assigned_through_a_ref.rs$",
+      "^(wrapping_assigned_through_a_ref|closure_std_op_assign_of_a_captured_part).rs$",
     ],
   },
   {

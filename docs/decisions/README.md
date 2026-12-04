@@ -245,7 +245,7 @@ line is an entry, so two changes adding decisions at once both land.
 - [0172 Bytes to text, as Rust validates UTF-8](0172-utf8-decoding.md)
 - [0173 A path is its text](0173-paths-as-text.md)
 - [0174 `{:x}` and `{:p}` of a generic `T`: its dictionary's](0174-generic-fmt-traits.md)
-- [0175 `std::num::Wrapping` is a number in a `[x]`, its arithmetic wrapped](0175-wrapping.md) *(amended: an `op=` through a `&mut` writes what it points at)*
+- [0175 `std::num::Wrapping` is a number in a `[x]`, its arithmetic wrapped](0175-wrapping.md) *(amended: an `op=` through a `&mut` writes what it points at; an `op=` writes what its `&mut` borrows, as MIR made it, #2712)*
 - [0176 A generic impl's constant of its parameters is its dictionary's getter](0176-generic-impl-consts.md) *(amended: a library's impl a consumer compiles has its constants, #468)*
 - [0177 A `NonZero` integer is its number](0177-nonzero.md) *(amended: read from JSON as serde reads it, #1538)*
 - [0178 An impl's dictionary has its associated types' drops](0178-associated-type-drops.md)

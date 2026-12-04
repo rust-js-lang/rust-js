@@ -274,11 +274,17 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             // what a reference refers to, `*c.as_mut().unwrap() += d`'s `&mut
             // *r`: written in place where it is, as a box's content is, where
             // a variable's own `&mut` is the variable rebound (#1020). Of a
-            // part, `s.w += d`, it's the place rule's, below (#2708).
+            // part, `s.w += d`, it's the place rule's, below (#2708). And of
+            // what a closure took by reference, `|| p.0 -= d`, through the
+            // capture's `&mut`, as its `*r = v` is (#469): a variable it
+            // holds apart from its maker's names the object, which is
+            // written in place, `$assign(captured, ..)` (#2712).
             let written_whole = written_whole_by_std_op(tcx, &body.thir, expr);
             if let Some(arg) = written_whole
-                && let ExprKind::Deref { arg: through } = body.thir[strip(&body.thir, arg)].kind
-                && body.thir[through].ty.is_ref()
+                && (match body.thir[strip(&body.thir, arg)].kind {
+                    ExprKind::Deref { arg: through } => body.thir[through].ty.is_ref(),
+                    _ => written_through_capture(tcx, &body.thir, strip(&body.thir, arg)),
+                })
                 && object_like(tcx, body.thir[arg].ty)
             {
                 mutated.insert(body.thir[arg].ty);

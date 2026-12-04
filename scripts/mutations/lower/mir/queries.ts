@@ -3,6 +3,35 @@ import type { Mutation } from "../../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "op-assign-through-a-capture-rebound",
+    breaks:
+      "std's `op=` of a part a closure took by reference, `|| p.0 -= Wrapping(2)`, gives the closure's variable for it, `let captured = p[0];`, another value, so the part keeps what it was: `part (1, 2)` where Rust gives `part (255, 2)` (#2712)",
+    file: "crates/rust-js-mir/src/queries.rs",
+    find: "                _ => OpAssigned::Through,\n",
+    replace: "                _ => OpAssigned::Place,\n",
+    tests: ["test/corpus.test.ts", "-t", "^closure_std_op_assign_of_a_captured_part.rs$"],
+  },
+  {
+    name: "op-assign-of-a-makers-variable-in-place",
+    breaks:
+      "std's `op=` of a variable a closure shares with its maker, `|| w += Wrapping(10)`, is `$assign(w, [..])`, where the variable rebound, `w = [..]`, is what its maker's own `w += ..` reads (#396, #2712)",
+    file: "crates/rust-js-mir/src/queries.rs",
+    find: "                Some((_, true)) => OpAssigned::Place,\n",
+    replace: "                Some((_, true)) => OpAssigned::Through,\n",
+    tests: ["test/corpus.test.ts", "-t", "^closure_std_op_assign_of_a_captured_part.rs$"],
+    snapshots: true,
+  },
+  {
+    name: "op-assign-of-a-place-in-place",
+    breaks:
+      "std's `op=` of a part borrowed where it is, `s.w += Wrapping(10)`, writes the `Wrapping` in place, `$assign(s.w, ..)`, which a copy of the part or of what holds it, taken before, shares (#2708)",
+    file: "crates/rust-js-mir/src/queries.rs",
+    find: "        Some(_) => OpAssigned::Place,\n",
+    replace: "        Some(_) => OpAssigned::Through,\n",
+    tests: ["test/corpus.test.ts", "-t", "^std_op_assign_of_a_part_copied_before.rs$"],
+  },
+
+  {
     name: "tested-and-taken-returned",
     breaks:
       "an `Option` or `Result` given back whole is taken for one only tested: a `try_from`'s `return result;` of nothing made (#366), a `position`'s `-1` given back as `None` (rd316)",
