@@ -7,18 +7,26 @@ import {Worker} from "node:worker_threads";
 import {createHash} from "node:crypto";
 import {dlopen,FFIType,ptr} from "bun:ffi";
 import {bytesOf,freeBytes} from "../tooling/bounded.js";
-import { run, type Exit } from "../test/child";
+import { runSync, type Exit } from "../test/child";
 import type { Mutation } from "./mutations";
 import { underLoad } from "./timing";
 import { wasmBuild } from "../wasm/web/site.ts";
 
 const checkout = join(import.meta.dir, "..");
 
-/** Preparation excludes workspace copying. The real Intl trace takes 21–25 ms
- * from launch to exit; retain the existing 1 s scheduling floor, scaled by
- * load. Worker copying and the shared child verdict remove the false timeout
- * rather than retaining the diagnostic interim 20 s allowance (#1861). */
-const prepareTimeout = underLoad(1_000);
+/** A preparation's limit, read as it starts, `scaled` by the load then
+ * (`underLoad`), never as the module loaded, before any build raised it
+ * (#2681): a second, the generator's own time's floor (#1861), which the
+ * Intl generator keeps under, 60–110 ms alone on the M5 Pro, 120–175 ms
+ * at four busy processes a core, 240–300 ms at six. It's the child's own
+ * clock, `runSync`'s, never the runner's loop's, which the runner's own
+ * synchronous work holds (each source workspace's removal and size walk):
+ * 82 source mutations at once held it up to 7.5 s, 23 s at two busy
+ * processes a core, and saw preparations end at up to 10.5 s, a deadline
+ * of the loop's timing out the nightly's of 12-03 at 1 s. Preparation
+ * excludes workspace copying (#1861). */
+const prepareFloor = 1_000;
+export const prepareLimit = (scaled: (ms: number) => number = underLoad) => scaled(prepareFloor);
 
 /** What a workspace made of `files` is marked by, beside them, and its size. */
 const madeMarker = ".source-workspace.json";
@@ -177,6 +185,7 @@ export async function sourceMutation(
   build: number;
   tests: number;
   bytes: number;
+  preparations?: number[];
 }> {
   // The bindings crates' Rust, compiled where a test builds them (#2105).
   const builder = builderOf(mutation.file);
@@ -187,6 +196,9 @@ export async function sourceMutation(
     tests = 0,
     peak = 0;
   let output = "";
+  // Each preparation's milliseconds as the runner saw it, its control's
+  // and its mutant's (#2681).
+  const preparations: number[] = [];
   const unbuilt = builder !== undefined ? unbuiltBy(root, mutation.tests ?? [], builder) : [];
   if (compiled && unbuilt.length > 0)
     return {
@@ -220,17 +232,23 @@ export async function sourceMutation(
         RUST_JS_TYPESCRIPT: resolve(workspace, "typescript/index.js"),
       };
       if (mutation.prepare) {
-        const prepared = await run(mutation.prepare, workspace, prepareTimeout, env);
+        const limit = prepareLimit();
+        const preparing = performance.now();
+        // Spawned and waited for at once: its limit the child's own time,
+        // which no other step of the runner's holds (#2681).
+        const prepared = runSync(mutation.prepare, workspace, limit, env);
+        preparations.push(performance.now() - preparing);
         output += prepared.stdout + prepared.stderr;
         if (prepared.code !== 0 || prepared.signal || prepared.timedOut)
           return {
             result: prepared.timedOut
-              ? `INCONCLUSIVE: source preparation timed out after ${prepareTimeout / 1000} s`
+              ? `INCONCLUSIVE: source preparation timed out after ${limit / 1000} s`
               : "INCONCLUSIVE: source preparation failed",
             output,
             build,
             tests,
             bytes: Math.max(peak, bytesOf(workspace)),
+            preparations,
           };
       }
       build += (performance.now() - began) / 1000;
@@ -245,6 +263,7 @@ export async function sourceMutation(
           build,
           tests,
           bytes: Math.max(peak, bytesOf(workspace)),
+          preparations,
         };
       if (!changed && (!tested.passed || tested.ran === 0))
         return {
@@ -253,6 +272,7 @@ export async function sourceMutation(
           build,
           tests,
           bytes: Math.max(peak, bytesOf(workspace)),
+          preparations,
         };
       if (changed) {
         // A test that failed is run again in the mutant's workspace: a
@@ -272,6 +292,7 @@ export async function sourceMutation(
           build,
           tests,
           bytes: Math.max(peak, bytesOf(workspace)),
+          preparations,
         };
       }
     } finally {

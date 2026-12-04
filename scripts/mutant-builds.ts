@@ -54,6 +54,24 @@ export function verdictKind(result: string): string {
   return result.split(/[\s:]/)[0];
 }
 
+/** Whether a fresh build's verdict is its incremental build's: of one
+ * kind (`verdictKind`), or one caught and the other inconclusive only as
+ * the test that caught it ran out of time, `late`, as the run of a hang
+ * goes where the machine is slower (#2681: nightly 46914366032's
+ * drops-itself-revisits, caught by nested_generic_types.rs built
+ * incrementally, out of time on it fresh, its shard red). A survivor, a
+ * flake, or another test out of time still differs. */
+export function freshAgrees(incremental: Judged, fresh: Judged): boolean {
+  if (verdictKind(incremental.result) === verdictKind(fresh.result)) return true;
+  const [caught, other] = incremental.result === "caught" ? [incremental, fresh] : [fresh, incremental];
+  return caught.result === "caught" && caught.by !== undefined && (other.late ?? []).some((name) => caught.by === name || caught.by!.endsWith(` > ${name}`));
+}
+
+/** A mutant's verdict as a fresh build is held to it: its result, the
+ * test that caught it, `by`, and the tests that ran out of time, `late`,
+ * of one inconclusive as they did. */
+export type Judged = { result: string; by?: string; late?: string[] };
+
 /** The share of the builds built again fresh, of `--fresh=<share>`, 0 to
  * 1; 0 where it isn't given. */
 export function freshShare(args: string[]): number {

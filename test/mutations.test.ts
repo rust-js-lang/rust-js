@@ -7,9 +7,9 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { againstWholeCorpus, Answers, heartbeat, failingOf, bySnapshots, inconclusiveSaid, judgedApart, unplaced, testSetKey, unjudgedBy, duplicateNames, drivesABrowser, ofWholeCorpus, belowFloor, betweenTests, byControl, catchingTest, crateFiles, failures, inconclusiveEnd, judge, judgeTwice, judgeUnit, timedOut, lists, unitsAsItIs, mutate, mutations, ownSince, remapTests, narrowedTo, ofReadabilityOwner, recorded, readabilityOwners, refusedFlags, mergedControl, regenDiffers, snapshotParts, removedOfCrate, keptControls, retireControls, retiredBy, retiredTrailer, retiringNames, site, siteLines, syncTree, testsEnv, unitTestsModule, unmatched, unparsed, verdictsDiffer, wasmSplit } from "../scripts/mutations";
+import { againstWholeCorpus, Answers, heartbeat, failingOf, bySnapshots, inconclusiveSaid, judgedApart, unplaced, testSetKey, unjudgedBy, duplicateNames, drivesABrowser, ofWholeCorpus, belowFloor, betweenTests, byControl, catchingTest, crateFiles, failures, inconclusiveEnd, judge, judgeOutOfTime, judgeTwice, judgeUnit, timedOut, lists, unitsAsItIs, mutate, mutations, ownSince, remapTests, narrowedTo, ofReadabilityOwner, recorded, readabilityOwners, refusedFlags, mergedControl, regenDiffers, snapshotParts, removedOfCrate, keptControls, retireControls, retiredBy, retiredTrailer, retiringNames, site, siteLines, syncTree, testsEnv, unitTestsModule, unmatched, unparsed, verdictsDiffer, wasmSplit } from "../scripts/mutations";
 import type { ControlPart } from "../scripts/mutations";
-import { builtBinary, freshShare, unapplied, verdictKind } from "../scripts/mutant-builds";
+import { builtBinary, freshAgrees, freshShare, unapplied, verdictKind } from "../scripts/mutant-builds";
 import { casesReaching, noMap } from "../scripts/testMap";
 import { underLoad } from "../scripts/timing";
 import { longestArgument, run as runChild, runSync, type Exit } from "./child";
@@ -856,6 +856,86 @@ test("a mutant is caught by a test that fails with it twice, a flake inconclusiv
   const once = runs();
   expect((await judgeTwice(pass.exit, pass.output, tests, once.again)).verdict).toBe("survived");
   expect(once.asked).toEqual([]);
+});
+
+// A mutant whose test only ran out of time is run again with it and, at
+// once, as the compiler is: out of time (or failing) twice with it, and
+// passing as the compiler is beside it, under the same load, is its hang,
+// caught (#2681: nightly 46332673212's jumps-exit-each-way-turned hung
+// loop_break_choice.rs, out of time at 215 s, inconclusive, its shard red).
+// The compiler as it is out of time too is the machine's load, and a test
+// that passes run again with it a flake: each says nothing of it.
+test("a mutant whose test runs out of time each run, passing as the compiler is beside it, is caught by its hang", async () => {
+  const exit = (code: number | null, more: Partial<Exit> = {}): Exit => ({ code, signal: null, timedOut: false, overflowed: false, stdout: "", stderr: "", bytes: { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, ...more });
+  const late = (name: string) => ({ exit: exit(1), passed: false, output: `bun test v1.4.5\n\ntest/corpus.test.ts:\nkilled 1 dangling process\n(fail) ${name} [215409.64ms]\n  ^ this test timed out after 215400ms.\nRan 1 test across 1 file. [215.66s]\nBailed out after 1 failure\n` });
+  const fail = (name: string) => ({ exit: exit(1), passed: false, output: `test/corpus.test.ts:\n+ "rust-js crashed: didn't finish in 60s\n(fail) ${name} [61000.00ms]\nBailed out after 1 failure\n` });
+  const pass = { exit: exit(0), passed: true, output: "(pass) loop_break_choice.rs [2100.00ms]\n\n 1 pass\n 0 fail\n" };
+  const tests = ["test/corpus.test.ts", "-t", "^(loop_break_choice|other).rs$"];
+  const narrowed = ["test/corpus.test.ts", "-t", "loop_break_choice\\.rs"];
+  // Each run again: the mutant's and the compiler's as it is, at once.
+  const runs = (withIt: { exit: Exit; passed: boolean; output: string }, asItIs: { exit: Exit; passed: boolean; output: string }) => {
+    const said: string[] = [];
+    return {
+      said,
+      again: async (tests: string[]) => (said.push(`again ${tests.join(" ")}`), await Bun.sleep(5), said.push("again ended"), withIt),
+      control: async (tests: string[]) => (said.push(`as it is ${tests.join(" ")}`), asItIs),
+    };
+  };
+  const first = late("loop_break_choice.rs");
+  expect(judge(first.exit, first.output)).toBe("inconclusive");
+  const hung = runs(late("loop_break_choice.rs"), pass);
+  const caught = await judgeOutOfTime(first.exit, first.output, tests, hung.again, hung.control);
+  expect(caught).toMatchObject({ verdict: "caught", by: "test/corpus.test.ts > loop_break_choice.rs" });
+  expect(caught!.again).toContain("run again with it");
+  expect(hung.said).toEqual([`again ${narrowed.join(" ")}`, `as it is ${narrowed.join(" ")}`, "again ended"]);
+  // A compile that didn't finish run again is the hang too.
+  const failing = runs(fail("loop_break_choice.rs"), pass);
+  expect((await judgeOutOfTime(first.exit, first.output, tests, failing.again, failing.control))?.verdict).toBe("caught");
+  // As the compiler is out of time too: the machine, nothing of it.
+  const loaded = runs(late("loop_break_choice.rs"), late("loop_break_choice.rs"));
+  const machine = await judgeOutOfTime(first.exit, first.output, tests, loaded.again, loaded.control);
+  expect(machine?.verdict).toBe("inconclusive");
+  expect(machine?.flake).toBe("loop_break_choice.rs ran out of time with it, and run again as the compiler is beside it didn't pass, the machine's load, which says nothing of it");
+  // Passing run again with it: a flake.
+  const flaky = runs(pass, pass);
+  const flake = await judgeOutOfTime(first.exit, first.output, tests, flaky.again, flaky.control);
+  expect(flake?.verdict).toBe("inconclusive");
+  expect(flake?.flake).toBe("loop_break_choice.rs ran out of time with it once and passed run again with it, a flake, which says nothing of it: fix the flake");
+  // Another test out of time run again isn't this one twice.
+  const other = runs(late("other.rs"), pass);
+  expect((await judgeOutOfTime(first.exit, first.output, tests, other.again, other.control))?.verdict).toBe("inconclusive");
+  // Any other run's verdict stands, nothing run again: one a test failed,
+  // one that passed, one the runner was stopped in, one out of time
+  // beside a failure.
+  const none = runs(pass, pass);
+  const stoppedRun = { exit: exit(null, { timedOut: true, signal: "SIGTERM" }), output: first.output };
+  for (const run of [fail("loop_break_choice.rs"), pass, stoppedRun, { exit: exit(1), output: `${first.output}${fail("other.rs").output}` }]) {
+    expect(await judgeOutOfTime(run.exit, run.output, tests, none.again, none.control)).toBeUndefined();
+  }
+  expect(none.said).toEqual([]);
+  // Its file and name, as a catch's are, of the test that ran out of time.
+  expect(catchingTest(first.output, true)).toBe("test/corpus.test.ts > loop_break_choice.rs");
+  expect(catchingTest(first.output)).toBeUndefined();
+  expect(catchingTest(fail("a.rs").output, true)).toBeUndefined();
+});
+
+// A fresh build out of time on the test that caught its incremental build
+// judged nothing otherwise (#2681: nightly 46914366032's
+// drops-itself-revisits, caught incrementally by nested_generic_types.rs,
+// out of time fresh at 218 s, its shard red); a survivor, or another test
+// out of time, still differs.
+test("a fresh build out of time on the test that caught its incremental build agrees with it", () => {
+  const caught = { result: "caught", by: "test/corpus.test.ts > nested_generic_types.rs" };
+  const late = { result: "INCONCLUSIVE: no test failed, or the runner didn't end; see x.fresh.log", late: ["nested_generic_types.rs"] };
+  expect(freshAgrees(caught, late)).toBe(true);
+  expect(freshAgrees(late, caught)).toBe(true);
+  expect(freshAgrees(caught, { ...late, late: ["other.rs"] })).toBe(false);
+  expect(freshAgrees(caught, { result: late.result })).toBe(false);
+  expect(freshAgrees(caught, { result: "INCONCLUSIVE: nested_generic_types.rs failed with it once and passed run again with it, a flake" })).toBe(false);
+  expect(freshAgrees(caught, { result: "SURVIVED: its 1 tests passed with it" })).toBe(false);
+  expect(freshAgrees(caught, { result: "caught", by: "test/corpus.test.ts > other.rs" })).toBe(true);
+  expect(freshAgrees({ result: "SURVIVED: its 2 tests passed with it" }, { result: "SURVIVED: its 3 tests passed with it" })).toBe(true);
+  expect(freshAgrees(late, { ...late, late: ["other.rs"] })).toBe(true);
 });
 
 // A verdict that's recorded is confirmed: a run of every mutation, the

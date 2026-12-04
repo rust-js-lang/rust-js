@@ -11,7 +11,7 @@ import {
   sourceWasLoaded,
 } from "../scripts/source-mutations";
 import { existsSync } from "node:fs";
-import { linkWasmBuild, sourceMutation } from "../scripts/source-mutations";
+import { linkWasmBuild, prepareLimit, sourceMutation } from "../scripts/source-mutations";
 import { wasmBuild } from "../wasm/web/site.ts";
 import { judgedSource, judgeTwice, mutate, type Mutation } from "../scripts/mutations";
 import { stopped } from "./child";
@@ -206,6 +206,35 @@ test("a source mutant whose judging throws is its own inconclusive verdict, its 
   const result = await executeSource(example, mutation, judgedSource, unspawned);
   expect(result).toMatchObject({ result: "INCONCLUSIVE: its judging threw: E2BIG: argument list too long, posix_spawn '/bin/sh'", output: "", bytes: 0 });
   expect(existsSync(join(example.work, "sources", "owner-value-mutant"))).toBe(false);
+});
+
+// A preparation's limit is read as it starts, scaled by the load then, and
+// is the child's own time: the runner's loop, which its other steps hold
+// (each source workspace's removal and size walk, up to 7.5 s at once of
+// 82 source mutations, 23 s under load), was the clock, and as the runner
+// loaded, a second, intl-supported-options-narrowed's preparation of 0.1 s
+// timed out on the nightly's shard 8 of 12-03 (#2681). Here the loop is
+// held 1.5 s as each preparation's child has run, which a preparation
+// timed by the loop counts as its own. Each one's time is said.
+test("a source preparation's limit is read as it starts, a second scaled by the load then, of the child's own time", async () => {
+  expect(prepareLimit((ms) => ms * 7)).toBe(7_000);
+  const example = exampleSource("source-mutation-prepared", ownerTest);
+  const ran = join(example.work, "prepared");
+  const holding = setInterval(() => {
+    if (!existsSync(ran)) return;
+    rmSync(ran);
+    const until = performance.now() + 1_500;
+    while (performance.now() < until);
+  }, 5);
+  try {
+    const result = await executeSource(example, { ...mutation, prepare: ["sh", "-c", `touch '${ran}'`] });
+    expect(result.result).toBe("caught");
+    const preparations = "preparations" in result ? result.preparations : undefined;
+    expect(preparations).toHaveLength(2);
+    for (const ms of preparations!) expect(ms).toBeLessThan(1_000);
+  } finally {
+    clearInterval(holding);
+  }
 });
 
 test("passing tests that never load their owner are inconclusive", async () => {

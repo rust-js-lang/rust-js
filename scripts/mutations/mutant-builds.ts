@@ -50,4 +50,28 @@ export const mutations: Mutation[] = [
     replace: "if (Number.isNaN(share)) throw",
     tests,
   },
+  {
+    name: "fresh-out-of-time-differs",
+    breaks: "a fresh build out of time on the test that caught its incremental build is said to judge otherwise, its nightly shard red, as drops-itself-revisits' was (#2681)",
+    file: "scripts/mutant-builds.ts",
+    find: "  return caught.result === \"caught\" && caught.by !== undefined && (other.late ?? []).some((name) => caught.by === name || caught.by!.endsWith(` > ${name}`));\n",
+    replace: "  return false;\n",
+    tests: ["test/mutations.test.ts", "-t", "a fresh build out of time on the test that caught"],
+  },
+  {
+    name: "fresh-out-of-time-any-test-agrees",
+    breaks: "a fresh build out of time on any test agrees with an incremental build caught by another (#2681)",
+    file: "scripts/mutant-builds.ts",
+    find: "(other.late ?? []).some((name) => caught.by === name || caught.by!.endsWith(` > ${name}`));",
+    replace: "(other.late ?? []).length > 0;",
+    tests: ["test/mutations.test.ts", "-t", "a fresh build out of time on the test that caught"],
+  },
+  {
+    name: "fresh-out-of-time-one-way",
+    breaks: "an incremental build out of time on the test that caught its fresh build is said to judge otherwise, where the fresh one out of time agrees (#2681)",
+    file: "scripts/mutant-builds.ts",
+    find: "  const [caught, other] = incremental.result === \"caught\" ? [incremental, fresh] : [fresh, incremental];\n",
+    replace: "  const [caught, other] = [incremental, fresh];\n",
+    tests: ["test/mutations.test.ts", "-t", "a fresh build out of time on the test that caught"],
+  },
 ];

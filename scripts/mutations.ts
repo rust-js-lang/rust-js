@@ -37,7 +37,7 @@ import { makeSourceWorkspace, sourceFilesOf, sourceMutation } from "./source-mut
 import { installed } from "./checkFast";
 import { wasmPath } from "../wasm/web/site.ts";
 import { latentSurvivors, type Results } from "./latent-survivors";
-import { binaryHash, builtBinary, freshShare, unapplied, verdictKind } from "./mutant-builds";
+import { binaryHash, builtBinary, freshAgrees, freshShare, unapplied } from "./mutant-builds";
 import { resultsFile, verdictOf, type Result as CrateResult, type Verdict } from "./crate-corpus";
 import { devTimes, ownsTimes } from "./devTimes";
 import { judgedBy, recordJudged, treeOf, verdictsOf } from "./judged";
@@ -1059,8 +1059,9 @@ export function timedOut(output: string): string[] {
  * caught a mutant, which a result line and `results.json`'s `caughtBy`
  * name, so a sweep reads it rather than running the tests again. Of the
  * failures `failures` counts, none that ran out of time; `undefined` where
- * none failed. */
-export function catchingTest(output: string): string | undefined {
+ * none failed. `outOfTime`, the first that ran out of time instead, a
+ * hang's catch (`judgeOutOfTime`). */
+export function catchingTest(output: string, outOfTime = false): string | undefined {
   let file: string | undefined;
   for (const [line, next = ""] of output.split("\n").map((line, at, lines) => [line, lines[at + 1]])) {
     const header = line.match(/^(\S+\.test\.[jt]s):$/);
@@ -1068,8 +1069,8 @@ export function catchingTest(output: string): string | undefined {
     // Not one quoted in a failed test's diff, `"(fail) b.rs",`, which no
     // run printed of itself; one a long diff's cut-off line ends in is.
     const failed = line.match(/(?:^|[^"'`])\(fail\) (.*?)(?: \[[\d.]+m?s\])?$/);
-    if (failed && !/^ {2}\^ .* timed out\b/.test(next)) return file ? `${file} > ${failed[1]}` : failed[1];
-    if (/^# Unhandled error between tests$/.test(line)) return file ? `${file} > ${betweenTests}` : betweenTests;
+    if (failed && /^ {2}\^ .* timed out\b/.test(next) === outOfTime) return file ? `${file} > ${failed[1]}` : failed[1];
+    if (!outOfTime && /^# Unhandled error between tests$/.test(line)) return file ? `${file} > ${betweenTests}` : betweenTests;
   }
   return undefined;
 }
@@ -1191,6 +1192,41 @@ export async function judgeTwice(
   }
   const then = ranOut ? "ran out of time run again with it" : "passed run again with it";
   return { verdict: "inconclusive", again: said, flake: `${failed.join(", ")} failed with it once and ${then}, a flake, which says nothing of it: fix the flake` };
+}
+
+
+
+/** A mutant's verdict where its tests' run said nothing only as tests ran
+ * out of time, the runner ending as it does when one fails, none failing
+ * otherwise (`judge`'s inconclusive): each run again with it, `again`, and
+ * at once as the compiler is, `control`, under the same load. Out of time
+ * again with it, or failing, while passing as the compiler is beside it,
+ * is its hang, caught, `by` the test that ran out of time: a mutant whose
+ * test hung every run, nightly 46332673212's jumps-exit-each-way-turned
+ * (loop_break_choice.rs, 215 s) and 46914366032's fresh builds, was
+ * inconclusive each night, its shard red (#2681), where #2458 caught only
+ * a hang whose first run failed as a compile that didn't finish. As the
+ * compiler is out of time or failing too is the machine's load, and a test
+ * that passes run again with it a flake: each still says nothing of it,
+ * inconclusive, `flake` saying which. `undefined` of any other run, whose
+ * verdict stands, nothing run again. */
+export async function judgeOutOfTime(
+  exit: Exit,
+  output: string,
+  tests: string[],
+  again: (tests: string[]) => Promise<{ exit: Exit; output: string }>,
+  control: (tests: string[]) => Promise<{ passed: boolean; output: string }>,
+): Promise<{ verdict: "caught" | "inconclusive"; again: string; by?: string; flake?: string } | undefined> {
+  const late = timedOut(output);
+  if (judge(exit, output) !== "inconclusive" || exit.code !== 1 || late.length === 0) return undefined;
+  const narrowed = narrowedTo(tests, late);
+  const [withIt, asItIs] = await Promise.all([again(narrowed), control(narrowed)]);
+  const said = `\n--- run again with it: bun test ${narrowed.join(" ")}\n${withIt.output}\n--- and beside it, as the compiler is:\n${asItIs.output}`;
+  const named = late.join(", ");
+  if (!asItIs.passed) return { verdict: "inconclusive", again: said, flake: `${named} ran out of time with it, and run again as the compiler is beside it didn't pass, the machine's load, which says nothing of it` };
+  const twice = withIt.exit.overgrown || [...failures(withIt.output), ...timedOut(withIt.output)].some((name) => late.includes(name));
+  if (!twice) return { verdict: "inconclusive", again: said, flake: `${named} ran out of time with it once and passed run again with it, a flake, which says nothing of it: fix the flake` };
+  return { verdict: "caught", again: said, by: catchingTest(output, true) };
 }
 
 
@@ -2823,7 +2859,7 @@ async function main() {
   // `bin`, named as the mutation, which chooses it, beside the std sysroot
   // its builds share.
   const confirming = recorded(args);
-  const judgeMutant = async (mutation: Mutation, compiler: string, log: string, bin = join(work, "bin")): Promise<{ result: string; tests: number; by?: string }> => {
+  const judgeMutant = async (mutation: Mutation, compiler: string, log: string, bin = join(work, "bin")): Promise<{ result: string; tests: number; by?: string; late?: string[] }> => {
     const logged = join(work, "logs", `${log}.log`);
     mkdirSync(join(work, "logs"), { recursive: true });
     if (mutation.unitTests !== undefined) {
@@ -2855,6 +2891,18 @@ async function main() {
     let output = byTests.output + twice.again;
     let verdict = twice.verdict;
     let by = exit.overgrown ? "its compiler growing past what a run of tests is given" : catchingTest(byTests.output);
+    let flake = twice.flake;
+    // Its tests only out of time: run again with it, and beside it as the
+    // compiler is, under the same load, where a hang is told from the
+    // machine's (#2681).
+    const outOfTime = await judgeOutOfTime(exit, byTests.output, mutation.tests!,
+      (tests) => testsInParts(tests, mutant, mutation.snapshots ?? false, mutation.env, own),
+      (tests) => testsInParts(tests, unmutated, mutation.snapshots ?? false, mutation.env, own));
+    if (outOfTime) {
+      output += outOfTime.again;
+      ({ verdict, by, flake } = outOfTime);
+      if (verdict === "caught") console.log(`${log}: ${by} ran out of time with it each run, and passed as the compiler is beside it: its hang`);
+    }
     let unjudged: string | undefined;
     if (verdict === "survived" && ofReadabilityOwner(mutation.file)) {
       const judged = await snapshotsJudge(mutation, mutant, own);
@@ -2877,8 +2925,11 @@ async function main() {
     if (verdict === "inconclusive") console.log(inconclusiveEnd(log, exit, output));
     const result = verdict === "caught" ? "caught" : verdict === "survived"
       ? `SURVIVED: its ${ran} tests passed with it${mutation.snapshots ? "" : ", snapshots not compared"}`
-      : `INCONCLUSIVE: ${unjudged ?? twice.flake ?? "no test failed, or the runner didn't end"}; see ${logged}`;
-    return { result, tests, by: verdict === "caught" ? by : undefined };
+      : `INCONCLUSIVE: ${unjudged ?? flake ?? "no test failed, or the runner didn't end"}; see ${logged}`;
+    // Of one inconclusive as its tests ran out of time, which: a fresh
+    // build is held to its incremental build's by them (`freshAgrees`).
+    const late = verdict === "inconclusive" && failures(byTests.output).length === 0 ? timedOut(byTests.output) : [];
+    return { result, tests, by: verdict === "caught" ? by : undefined, ...(late.length > 0 ? { late } : {}) };
   };
   // One mutation's judging that throws is that one's verdict, inconclusive,
   // never the run's end: one sank every verdict of six CI shards (#2341).
@@ -2903,7 +2954,10 @@ async function main() {
           : shareOfShard({ build: answer.build, tests: held.seconds }, jobs, testsAtOnce));
         mkdirSync(join(work, "logs"), {recursive: true});
         writeFileSync(join(work, "logs", mutation.name + ".log"), answer.output);
-        console.log(`source ${mutation.name}: ${answer.result}; peak workspace ${answer.bytes} bytes`);
+        // Its preparations' times as the runner saw them, what their limit
+        // is held to on a shard's machine (#2681).
+        const prepared = "preparations" in answer && answer.preparations?.length ? `; prepared in ${answer.preparations.map((ms) => `${Math.round(ms)} ms`).join(", ")}` : "";
+        console.log(`source ${mutation.name}: ${answer.result}; peak workspace ${answer.bytes} bytes${prepared}`);
       };
       // Generator chains occupy an existing build worker; pure modules do
       // not hold one while their tests use the existing test-slot budget.
@@ -2960,7 +3014,7 @@ async function main() {
       const fresh = await judgeApart(mutation, freshKept, `${mutation.name}.fresh`, join(work, "bin", "fresh"));
       const said = `${mutation.name}: built incrementally, ${judged.result}; fresh, ${fresh.result}`;
       console.log(`fresh\t${said}`);
-      if (verdictKind(fresh.result) !== verdictKind(judged.result)) freshDiffers.push(said);
+      if (!freshAgrees(judged, fresh)) freshDiffers.push(said);
     });
     // A mutant's compiler is its tests' alone: a debug build, hundreds of
     // megabytes, which kept for each build would fill a disk.

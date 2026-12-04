@@ -47,4 +47,28 @@ export const mutations: Mutation[] = [
     replace: ".filter((file) => file && existsSync(join(root, file)));",
     tests: ["test/source-mutations.test.ts", "-t", "a source workspace's files are the working tree's"],
   },
+  {
+    name: "prepare-limit-read-as-loaded",
+    breaks: "a source preparation's limit is the load's as the runner loaded, before any build, a second on the nightly's shard where its preparation timed out (#2681)",
+    file: "scripts/source-mutations.ts",
+    find: "export const prepareLimit = (scaled: (ms: number) => number = underLoad) => scaled(prepareFloor);",
+    replace: "const asLoaded = underLoad(prepareFloor);\nexport const prepareLimit = (_scaled: (ms: number) => number = underLoad) => asLoaded;",
+    tests: ["test/source-mutations.test.ts", "-t", "a source preparation's limit is read as it starts"],
+  },
+  {
+    name: "prepare-timed-by-the-runner",
+    breaks: "a source preparation is timed by the runner's loop, which its other steps hold, so a preparation of 0.1 s is seen at seconds, and timed out past its limit, as the nightly's of 12-03 was (#2681)",
+    file: "scripts/source-mutations.ts",
+    find: "        const prepared = runSync(mutation.prepare, workspace, limit, env);",
+    replace: "        const prepared = await (await import(\"../test/child\")).run(mutation.prepare, workspace, limit, env);",
+    tests: ["test/source-mutations.test.ts", "-t", "a source preparation's limit is read as it starts"],
+  },
+  {
+    name: "preparations-unsaid",
+    breaks: "a source mutation's preparations' times aren't said, what their limit is held to on a shard's machine (#2681)",
+    file: "scripts/source-mutations.ts",
+    find: "        preparations.push(performance.now() - preparing);\n",
+    replace: "",
+    tests: ["test/source-mutations.test.ts", "-t", "a source preparation's limit is read as it starts"],
+  },
 ];

@@ -86,3 +86,68 @@ as `dir/`, another worktree under the main checkout's `.claude/worktrees/`.
 And a mutation run installs the packages first where the install isn't of
 the manifests, as check:fast does (`installed`, scripts/checkFast.ts): a
 fresh worktree's mutants found no `node_modules`.
+
+## Amendment (2026-12-05, #2681): a preparation is timed by its own clock, its limit read as it starts
+
+Nightly 46914366032's shard 8 went red on `intl-supported-options-narrowed`,
+`INCONCLUSIVE: source preparation timed out after 1 s`. The limit,
+`underLoad(1_000)`, was read once, as the runner's module loaded, before
+any build raised the load, so it was a second however loaded the shard
+was by then. And it was the runner's clock, `run`'s (test/child.ts),
+whose loop the runner's own synchronous steps hold: the zero-delay drain
+of #1861 sees an exit already queued, on the Mac, but nothing enforces a
+child's own time while the whole parent is blocked, as #1861's
+amendment says it doesn't claim.
+
+Measured on the 15-core M5 Pro. The Intl generator alone, through
+`run`: 60–110 ms quiet (20 runs), 117–174 ms at one to four busy
+processes a core, 242–302 ms at six. The runner judging 82 source
+mutations at once (the four Intl ones and 78 of test/compiles.ts,
+scripts/attribute.ts, test/case-lists.ts, scripts/judged.ts and
+scripts/select.ts), its loop's gaps timed by a preloaded 25 ms interval:
+held up to 7.5 s at a time quiet, 20 gaps past 100 ms; 23.4 s at two busy
+processes a core. Sampled, its main thread was in `unlinkat` (each
+source workspace's removal, 0.3 s of its 11,886 files, some twenty
+ending together) and `lstat` (each workspace's size walk, `bytesOf`).
+The preparations, each about 0.1 s of the child's, were seen to end at
+1.2–3.3 s quiet, five of eight past the second, and at up to 10.5 s
+under load: a deadline of the loop's, on a Linux runner whose drain
+didn't see the exit first, times them out.
+
+**A preparation is spawned and waited for at once** (`runSync`, the
+shared child owner's), so its limit is the child's own time, which Bun
+enforces while the runner waits, and which no other step of the
+runner's can hold; a child that ended by itself is never its timeout
+(`spawnedSync`'s signal rule). The runner's loop waits out the
+preparation's tenth of a second, less than each workspace's removal
+holds it. **Its limit is read as it starts** (`prepareLimit`, the
+load's scale then), still a second's floor: the generator's own time,
+at most 0.3 s measured at six busy processes a core, is a third of it
+before the load scales it. Each preparation's time, as the runner saw
+it, is said on its mutation's `source` line (`prepared in .. ms`), so a
+shard's own machine says whether the floor holds there. Held by
+test/source-mutations.test.ts' "a source preparation's limit is read as
+it starts, a second scaled by the load then, of the child's own time",
+which holds the runner's loop 1.5 s as each preparation's child has run:
+timed by the loop, a preparation of a `touch` was 1,520 ms. The same 82
+source mutations again, quiet: the Intl preparations 72–119 ms, where
+the loop was still held up to 7.8 s. Mutations
+`prepare-limit-read-as-loaded`, `prepare-timed-by-the-runner` and
+`preparations-unsaid`.
+
+The removal and the size walk on the loop are a slow spot of their own
+(DEVELOPMENT.md, #2692): every child's deadline in a run of many source
+mutations reads them, as did a quarter of a run's time, 67 s of gaps in
+a phase of 88 s. Removing four workspaces with `fs/promises`' `rm` left
+the loop's worst gap at 2 ms where `rmSync` held it 1,475 ms, in 843 ms
+against 1,487 ms.
+
+**11-28's `another-builds-entry-given`, `INCONCLUSIVE: unchanged source
+control did not pass` (nightly 46094739132, shard 3), isn't this
+cause.** Its control's log (the shard's `mutation-logs-3`) failed in 172
+ms on test/compiles.test.ts' own assertion, `expect(mine.length)
+.toBeGreaterThan(0)`, `Received: 0`: its compile of a one-line crate
+ended 0 and kept no entry in its run's own store (`RUST_JS_TARGET`'s,
+no other run's), which `settle` declines silently on any of its rules.
+No time ran out. The same control passed on 11-30 and 12-03, the
+mutation caught, so it's a flake of that test, filed as #2694.

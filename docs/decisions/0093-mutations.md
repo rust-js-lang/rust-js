@@ -1725,3 +1725,70 @@ throws is its own inconclusive verdict …"; test/child.test.ts' "the
 longest one argument a spawn takes is longestArgument's …", which holds
 the bound to Linux's on CI. Mutations `narrowed-pattern-past-one-argument`
 and `source-judging-not-apart`.
+
+## Amendment: a mutant whose test runs out of time each run, passing as the compiler is beside it, is caught; a fresh build out of time agrees (2026-12-05, #2681)
+
+The nightly's mutation shards went red on two mutants that hang a corpus
+case: nightly 46332673212's shard 5 on `jumps-exit-each-way-turned`,
+`INCONCLUSIVE: no test failed, or the runner didn't end`, its one test,
+loop_break_choice.rs, out of time at 215 s; and 46914366032's shards 13
+and 2, where it and `drops-itself-revisits` were caught built
+incrementally and inconclusive built fresh, loop_break_choice.rs and
+nested_generic_types.rs out of time at 194 s and 218 s, a fresh build
+"that judged otherwise". #2458 caught a hang only where its first run
+failed as a compile that didn't finish. Which a run says depends on the
+load as the test file starts: a case's builds go to the kept worker
+(test/workers.ts, ADR 1182), and a job of two builds given no answer in
+its 120 s is compiled again apart, 60 s each, one after the other, so a
+hanging compiler fails the case at about 240 s, past its own limit,
+`underLoad(120_000)`, 194–226 s at the shards' load. Each run built
+incrementally was given 241 s, and ended as a compile that didn't
+finish; each fresh one less, and ran out of time.
+
+**A run whose tests only ran out of time** (`judge`'s inconclusive, the
+runner ending as it does when one fails, none failing otherwise) **is
+run again** (`judgeOutOfTime`): those tests with the mutant, and at once
+the same tests as the compiler is, under the same load. Out of time
+again with it, or failing, while passing as the compiler is beside it,
+is its hang: caught, `by` the test that ran out of time, as a catch's
+first failed test is named (`catchingTest`'s `outOfTime`). As the
+compiler is out of time or failing too is the machine's load, and a test
+that passes run again with it a flake: each is still inconclusive, its
+row saying which. A timeout alone still says nothing: it takes the same
+test out of time twice with the mutant, and passing without it beside
+the second, so a loaded machine's timeout is never taken for a hang. It
+runs in every run, a change's too, as it runs only where the verdict
+would otherwise be inconclusive and fail the run; a recorded run's
+`judgeTwice` reaches it with the same inconclusive verdict. A source
+mutation's timeout stays inconclusive: its control's workspace is gone
+by the time its mutant's tests have run.
+
+**A fresh build's verdict agrees with its incremental build's**
+(`freshAgrees`, scripts/mutant-builds.ts) where they're of one kind, as
+before, or where one was caught and the other is inconclusive only as
+the test that caught it ran out of time (`late`, which `judgeMutant`
+returns of such a verdict): a slower run of the same hang, not a build
+that differs. A survivor against a catch, a flake, or another test out
+of time still differs, and fails the run.
+
+Held by test/mutations.test.ts' "a mutant whose test runs out of time
+each run, passing as the compiler is beside it, is caught by its hang"
+(rows from the nightlies' text: a hang out of time twice and once
+failing, the compiler as it is out of time beside it, a test passing run
+again, another test out of time, and the runs it leaves alone, nothing
+run again) and "a fresh build out of time on the test that caught its
+incremental build agrees with it". Mutations
+`out-of-time-each-run-inconclusive`, `out-of-time-stopped-run-again`,
+`out-of-time-loaded-control-caught`, `out-of-time-once-caught`,
+`out-of-time-another-test-caught`, `out-of-time-control-after` and
+`catching-test-out-of-time-unnamed` (scripts/mutations/runner.ts), and
+`fresh-out-of-time-differs`, `fresh-out-of-time-any-test-agrees` and
+`fresh-out-of-time-one-way` (scripts/mutations/mutant-builds.ts);
+`catching-test-timed-out-counted` retargeted. A hang's run costs its
+case's time three times (its run, its run again, and the control's
+beside it, seconds); a compile timeout a corpus case hits within its own
+limit would end each sooner (DEVELOPMENT.md's slow spot, #2693).
+
+The shards' other inconclusive verdicts, a source preparation timed out
+and 11-28's `another-builds-entry-given`, are ADR 1154's amendment of
+this date.
