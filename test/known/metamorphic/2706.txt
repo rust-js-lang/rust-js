@@ -1,0 +1,3 @@
+#2706 P1: a `&mut` to a `&mut Box<dyn FnMut>` given back through a `dyn` blanket impl as `&mut F` is its place, which generic code calls: "f is not a function"
+plain std dyn-ref fn_box_lent_to_a_generic_mut_ref.rs
+plain std impl-ref fn_box_lent_to_a_generic_mut_ref.rs

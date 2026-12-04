@@ -20,45 +20,65 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// for &mut F` calls what it refers to (#1909): generic code can only
     /// call it, move it and drop it, so no write through the `&mut` is
     /// lost, where `F` is in none of its other parameters and not in what
-    /// it returns, which could give the `&mut` back.
+    /// it returns, which could give the `&mut` back. So too where it
+    /// declares `&mut F` (`called_param`), which it holds as the function
+    /// (ADR 0099): `call_twice(&mut boxed)` of a `fn call_twice<F:
+    /// FnMut(u32) -> u32>(f: &mut F)` (#2698).
     pub fn given_as_the_value(&self, def_id: DefId, declared: Ty<'tcx>, instantiated: Ty<'tcx>) -> bool {
         let ty::Ref(_, pointee, Mutability::Mut) = *instantiated.kind() else {
             return false;
         };
         matches!(declared.kind(), ty::Param(_))
-            && ((self.is_callable(pointee) || self.implements_iterator(pointee))
-                && self.read_as_stepped(self.tcx.param_env(def_id), declared)
-                || self.called_through(pointee) && self.only_called(def_id, declared))
+            && (self.is_callable(pointee) || self.implements_iterator(pointee))
+            && self.read_as_stepped(self.tcx.param_env(def_id), declared)
+            || self.called_through(pointee) && self.only_called(def_id, declared)
     }
 
-    /// Whether `param`, a type parameter of `def_id`'s, is bound by a
-    /// function trait and is in only one of its parameters' types, and not
-    /// in what it returns: what it's given is only called there (#1909).
-    /// Not of what isn't a function, a struct an aggregate makes holding the
-    /// `&mut`, which gives it back (`fn_like_sig`, #2061).
-    fn only_called(&self, def_id: DefId, param: Ty<'tcx>) -> bool {
+    /// Whether `declared`, one of `def_id`'s parameters' types, calls
+    /// through a type parameter (`called_param`) that's in only that one of
+    /// its parameters' types, and not in what it returns: what it's given
+    /// is only called there (#1909, #2698). Not of what isn't a function, a
+    /// struct an aggregate makes holding the `&mut`, which gives it back
+    /// (`fn_like_sig`, #2061).
+    fn only_called(&self, def_id: DefId, declared: Ty<'tcx>) -> bool {
         let Some(sig) = crate::traits::fn_like_sig(self.tcx, def_id) else {
             return false;
         };
-        let param_env = self.tcx.param_env(def_id);
-        let called = (self.declared_bounds(param, param_env).into_iter())
-            .any(|id| self.tcx.fn_trait_kind_from_def_id(id).is_some());
+        let Some(param) = self.called_param(def_id, declared) else {
+            return false;
+        };
         let mentions = |ty: Ty<'tcx>| ty.walk().any(|part| part.as_type() == Some(param));
-        called && !mentions(sig.output()) && sig.inputs().iter().filter(|&&input| mentions(input)).count() == 1
+        !mentions(sig.output()) && sig.inputs().iter().filter(|&&input| mentions(input)).count() == 1
+    }
+
+    /// The type parameter of `def_id`'s bound by a function trait that
+    /// `declared`, one of its parameters' types, calls what it's given
+    /// through: `F` of `F`, and of `&mut F`, which generic code holds as
+    /// the function, `f()` (ADR 0099), so what it's given for a `&mut` to
+    /// a function in a box is the function too (#2698).
+    fn called_param(&self, def_id: DefId, declared: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let param = match *declared.kind() {
+            ty::Ref(_, param, Mutability::Mut) => param,
+            _ => declared,
+        };
+        let param_env = self.tcx.param_env(def_id);
+        (crate::generic_facts::is_type_parameter(param)
+            && (self.declared_bounds(param, param_env).into_iter())
+                .any(|id| self.tcx.fn_trait_kind_from_def_id(id).is_some()))
+        .then_some(param)
     }
 
     /// Whether `declared`, a type parameter of `def_id`'s bound by a
-    /// function trait, given a `&mut` to a function in a box, `instantiated`,
-    /// would be given it as generic code's box, which its call can't call:
-    /// where `F` is in another parameter or what it returns, the `&mut` is
-    /// both what's called and a place a write through may change (#1909).
+    /// function trait or a `&mut` to one (`called_param`), given a `&mut`
+    /// to a function in a box, `instantiated`, would be given it as generic
+    /// code's box, which its call can't call: where `F` is in another
+    /// parameter or what it returns, the `&mut` is both what's called and a
+    /// place a write through may change (#1909, #2698).
     pub fn called_box_escapes(&self, def_id: DefId, declared: Ty<'tcx>, instantiated: Ty<'tcx>) -> bool {
         let ty::Ref(_, pointee, Mutability::Mut) = *instantiated.kind() else {
             return false;
         };
-        let param_env = self.tcx.param_env(def_id);
-        (self.declared_bounds(declared, param_env).into_iter())
-            .any(|id| self.tcx.fn_trait_kind_from_def_id(id).is_some())
+        self.called_param(def_id, declared).is_some()
             && self.called_through(pointee)
             && !self.given_as_the_value(def_id, declared, instantiated)
             && self.mut_ref_form(pointee).is_cell()

@@ -1184,3 +1184,59 @@ test/known/metamorphic/. Mutations `std-given-a-functions-place`,
 `std-iterator-given-a-functions-place` and
 `std-call-given-a-functions-place`. The crate's generic code that declares
 `f: &mut F` and is given `&mut p` of a boxed function is #2698, apart.
+
+## Amendment: generic code's `&mut F` given a function through a `&mut` calls the function (2026-12-05, #2698)
+
+`call_twice(&mut boxed)`, of a `fn call_twice<F: FnMut(u32) -> u32>(f:
+&mut F)` and a `let mut boxed: Box<dyn FnMut(u32) -> u32>`, gave the place
+JS holds the box in, `{ get value(), set value() }`. The body calls `f`
+as the function, `f(1) + f(2)`: a `&mut F` of a function-bound `F` is the
+function (ADR 0099). So it threw `f is not a function` in both builds,
+where native prints `30`. A plain closure given the same way ran. #1909's
+rule gave the function where generic code declares `F`, not where it
+declares `&mut F`. The same family as #2670, which fixed std's side.
+
+The rule, extended rather than doubled: `called_param`
+(`mut_refs/given.rs`) names the type parameter bound by a function trait
+that a parameter's type calls through, `F` of `F` and of `&mut F`. Both
+#1909's checks ask it: `given_as_the_value`'s `only_called` (in that one
+parameter alone, not in what it returns) and `called_box_escapes`'s
+refusal. So where generic code declares `f: &mut F` and `F` is in no
+other parameter and not in what it returns, it's given the function, read
+through each boxed `&mut` (`called_value`): `callTwice(boxed)`, and
+`callTwice(lent.value)` of a `lent: &mut Box<..>` given on. The JS reads
+as a plain closure's does. Generic code can only call what `f` refers to
+there, give it on, or drop the borrow; it can't write a new `F` through
+`f` without another `F`, which would be in another parameter. A write
+through `f` in its own body, `*f = g`, is refused already (ADR 0099). Where
+`F` escapes, `fn keep<F: FnMut(u32) -> u32>(f: &mut F) -> &mut F`, the
+`&mut` would be both the function its body calls and the place its caller
+writes through what comes back, and it's refused, naming the call, as
+#1909's `F` is: before, it compiled and threw. Given for a `&mut T` of a
+`T` no function trait bounds, `fn rearmed<T: Rearm>(slot: &mut T)` whose
+impl writes `*self = Box::new(..)`, it stays the place.
+
+A `&mut &mut F` stays refused where it's declared, a type generic code
+doesn't support, of a closure too (#2704). And a `&mut` to a `&mut Box<dyn
+FnMut>` given as a `&mut dyn Lend<F>`, whose blanket impl gives `self`
+back as the `&mut F` generic code calls, is still given back as the place:
+a `dyn`'s entry, not an argument, and so not this rule's. The metamorphic
+net's `dyn-ref` and `impl-ref` rewrites of the case find it, in both
+builds and before this change too: #2706, its rows listed in
+test/known/metamorphic/2706.txt.
+
+ADR 0262's case: results change (a panic where native returns), so Rust's
+behavior. Held by the corpus case `fn_box_lent_to_a_generic_mut_ref.rs`,
+red before in both builds (`f is not a function`): the issue's rows; a
+plain closure and a function; `&F` of a boxed `Fn`; `&mut F` of a `&mut
+dyn FnMut` and of a `&mut` to a box; a generic that calls `f` and gives it
+on, to another generic by `&mut` and by value and to std's `map` and
+`filter`, then calls it again; a method's, and a trait's generic method's
+on its impl and through a dictionary; a `FnMut` with state, seen after; a
+`&mut` to a box given on; the box replaced between loans and through a
+`&mut`; and the `Rearm` write through a `T`, which stays the place. Also by
+`fn_box_lent_to_a_generic_mut_ref_given_back_refused.rs`, which compiled
+before. Mutations `fn-mut-ref-of-f-given-its-box`,
+`fn-mut-ref-given-back-unrefused` and `fn-called-param-unbound` new; #992's
+and #1909's four of the file retargeted; with its other three, 10 of 10
+caught.
