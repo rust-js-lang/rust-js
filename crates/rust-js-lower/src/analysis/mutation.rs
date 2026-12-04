@@ -273,20 +273,12 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             // And std's `op=` of a value it writes whole, a `Wrapping`'s, of
             // what a reference refers to, `*c.as_mut().unwrap() += d`'s `&mut
             // *r`: written in place where it is, as a box's content is, where
-            // a variable's own `&mut` is the variable rebound (#1020).
-            if let ExprKind::Call { fun, ref args, .. } = expr.kind
-                && let ty::FnDef(def_id, _) = *body.thir[fun].ty.kind()
-                && tcx
-                    .trait_of_assoc(def_id)
-                    .is_some_and(|t| assign_operator(tcx, t).is_some())
-                && let Some(&target) = args.first()
-                && let ExprKind::Borrow {
-                    borrow_kind: BorrowKind::Mut { .. },
-                    arg,
-                } = body.thir[strip(&body.thir, target)].kind
+            // a variable's own `&mut` is the variable rebound (#1020). Of a
+            // part, `s.w += d`, it's the place rule's, below (#2708).
+            let written_whole = written_whole_by_std_op(tcx, &body.thir, expr);
+            if let Some(arg) = written_whole
                 && let ExprKind::Deref { arg: through } = body.thir[strip(&body.thir, arg)].kind
                 && body.thir[through].ty.is_ref()
-                && matches!(body.thir[arg].ty.kind(), ty::Adt(adt, _) if !adt.did().is_local())
                 && object_like(tcx, body.thir[arg].ty)
             {
                 mutated.insert(body.thir[arg].ty);
@@ -303,6 +295,8 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             // `a[i] = ..` changes the array `a` the same way, and so does a
             // `&mut` of a part that's its place, text or a number, not an
             // object changed in place: `a.0.push('!')`'s, `a[0] += "!"`. So
+            // does std's `op=` of a part, an object's too, which it writes
+            // whole, `s.w = [..]` of `s.w += Wrapping(10)` (#2708). So
             // does a raw pointer to any part, `&raw mut p.x`, whose writes
             // are the part's place's, `$ptr(p, "x", 0)`'s, an object's too:
             // a write of one through it replaces the field (#1386). So does
@@ -319,7 +313,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
                     mutability: Mutability::Mut,
                     arg,
                 } => Some(arg),
-                _ => None,
+                _ => written_whole,
             };
             if let Some(place) = place
                 && let ExprKind::Field { lhs: object, .. } | ExprKind::Index { lhs: object, .. } =
@@ -330,6 +324,34 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
         }
     }
     mutated
+}
+
+/// The place std's `op=` writes whole, of a value of a std type: `s.w` of
+/// `s.w += Wrapping(10)`, its `AddAssign::add_assign(&mut s.w, ..)`'s
+/// operand, which the lowering writes as one value, `s.w = [..]`, or
+/// `$assign(r, ..)` through a reference, `*r += ..` (#1020, #2708). Not a
+/// crate's own type's, whose `op=` is its impl's body, whose writes are
+/// counted where they're written.
+fn written_whole_by_std_op(
+    tcx: TyCtxt<'_>,
+    thir: &rustc_middle::thir::Thir<'_>,
+    expr: &rustc_middle::thir::Expr<'_>,
+) -> Option<ExprId> {
+    if let ExprKind::Call { fun, ref args, .. } = expr.kind
+        && let ty::FnDef(def_id, _) = *thir[fun].ty.kind()
+        && tcx
+            .trait_of_assoc(def_id)
+            .is_some_and(|t| assign_operator(tcx, t).is_some())
+        && let Some(&target) = args.first()
+        && let ExprKind::Borrow {
+            borrow_kind: BorrowKind::Mut { .. },
+            arg,
+        } = thir[strip(thir, target)].kind
+        && matches!(thir[arg].ty.kind(), ty::Adt(adt, _) if !adt.did().is_local())
+    {
+        return Some(arg);
+    }
+    None
 }
 
 /// Whether `place`, a closure's, is a variable or a field of one it took

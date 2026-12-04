@@ -278,6 +278,28 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^wrapping_written_through_a_reference.rs$"],
   },
   {
+    name: "op-assign-of-a-part-unseen",
+    breaks:
+      "std's `op=` of a part, `s.w += Wrapping(10)`, which writes the part whole, `s.w = [..]`, isn't taken as a change in place of what holds it, so a copy of the `Copy` struct, tuple or array taken before shares the object and changes with it (#2708)",
+    file: "crates/rust-js-lower/src/analysis/mutation.rs",
+    find: "                _ => written_whole,\n",
+    replace: "                _ => None,\n",
+    tests: ["test/corpus.test.ts", "-t", "^std_op_assign_of_a_part_copied_before.rs$"],
+  },
+  {
+    name: "op-assign-operand-unstripped",
+    breaks:
+      "std's `op=`'s operand is read without its scope stripped, so no `&mut` is found of `s.w += d` nor of `*r += d`, and neither the holder nor the type written through the reference is taken as changed in place (#1020, #2708)",
+    file: "crates/rust-js-lower/src/analysis/mutation.rs",
+    find: "        } = thir[strip(thir, target)].kind\n",
+    replace: "        } = thir[target].kind\n",
+    tests: [
+      "test/corpus.test.ts",
+      "-t",
+      "^(std_op_assign_of_a_part_copied_before|wrapping_written_through_a_reference).rs$",
+    ],
+  },
+  {
     name: "capture-written-through-a-box-unseen",
     breaks: "a closure's write of a `Copy` struct it took through a box, `|w| (*frame).size = Size { w }`, isn't counted as changing the type in place, so a copy read out before shares the object the write `$assign`s (#997)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",

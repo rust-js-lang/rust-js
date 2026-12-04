@@ -479,3 +479,44 @@ never the type's clone, which may run the program's own `Clone`, nor
 does it need one. test/react-kept.test.ts renders a `Vec`'s, an
 `Option<Box<..>>`'s and an enum's under `<StrictMode>`, Rust's answers,
 its compile bounded; mutation `kept-copy-recursive-in-place` is caught.
+
+## Amendment (2026-12-05, #2708): std's `op=` of a part changes what holds it
+
+std's `op=` of a value it writes whole, `s.w += Wrapping(10)` of a
+`Copy` struct's `Wrapping` field, is lowered as the part written whole,
+`s.w = [(s.w[0] + 10) & 255]`, which changes `s` in place. The place
+rule (`analysis/mutation.rs`: `a[i] = ..`, and a `&mut` of a part that's
+text or a number, change what holds it) skipped `&mut s.w`, a `Wrapping`
+being an object, and #1020's rule counted the written type only of
+`&mut *r`, through a reference. So neither `S` nor the `Wrapping` was
+counted, and `let t = s;` before was `const t = s`, changing with it:
+native `S { w: 4, n: 1 } S { w: 250, n: 1 }`, JS `S { w: 4, n: 1 } S {
+w: 4, n: 1 }`, in both builds. A tuple's field, `t.0 <<= 15`, an
+array's index, `a[i] *= ..`, a nested field, a field through a `&mut S`,
+a `Saturating`'s each `op=`, and a `Duration` field's, `a.d += d`
+(a number in JS that analysis's `object_like` takes as an object,
+#2685), were wrong the same way.
+
+The rule is extended, not doubled. `written_whole_by_std_op` names the
+place std's `op=` of a std type writes whole, its `&mut` operand's, which
+#1020's rule asks (`&mut *r` through a reference: the type itself,
+written in place by `$assign`) and the place rule takes as a place of
+its own (a field or an index: what holds it). A variable's own `&mut`,
+`w += x`, is neither, the variable rebound (#396). A crate's own type's
+`op=` stays its impl's body, whose writes are counted where they're
+written.
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change;
+Rust's preserved. No corpus snapshot but the new case's changed. Held by
+corpus `std_op_assign_of_a_part_copied_before` (each row's struct a type
+of its own, so no row's copy is decided by another's write; red in both
+builds before, native-compared in both after) and the mutations
+`op-assign-of-a-part-unseen` and `op-assign-operand-unstripped`
+(`lower/analysis/mutation.ts`), with #1020's
+`op-assign-through-a-reference-unseen` still caught.
+
+Found beside it, filed apart: a closure's `op=` of a `Wrapping` part it
+captures alone, `|| p.0 -= Wrapping(2)`, rebinds its captured variable
+and never writes the part (#2712, a wrong answer, the lowering's); a
+`Vec`'s element's, `v[i] += Wrapping(6)`, refused (#2711); and generic
+code's `op=` given a `Wrapping`, refused (#2710).
