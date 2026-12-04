@@ -437,3 +437,62 @@ keeps only its own", which runs `bun test --parallel` itself. Mutations:
 `rest-files-cases-in-the-rest`, `rest-files-browsers-in-the-rest`,
 `timings-planned-not-given`, `timings-kept-planned`,
 `timings-kept-of-others-dropped` and `timings-kept-unwritten-dropped`.
+
+## Amended: the nightly's suite in three shards (#2680, 2026-12-04)
+
+The amendment above worked as designed. Nightly 47380804861 (71367acf8)
+read seven runs' timings and timed all 494 files. Its plan dealt 1,180 s
+of shares to each of two shards, and each shard wrote the plan's times.
+On shard 2, `bun test --parallel` started the iterator matrix 7 s into
+the suite step.
+
+The room it left was still too small:
+
+- Shard 1 took 1,282 s of the 1,500 s deadline, a 14.5% margin.
+- Shard 2 was stopped at 1,500 s, with no test failed. Its rest ended at
+  1,373 s and its pool of the files of cases at 1,433 s. Its four
+  browsers' files had run 67 s when the deadline stopped them.
+- The matrix, started first, ran under the shard's whole load: 1,236 s on
+  one core, where it took 368 s on 12-02 running late and nearly alone.
+  Its share of the rest's wall was 309 s, against the 117 s the plan had.
+  Shard 2's rest took 1,373 s against its planned 1,180, shard 1's 1,105.
+
+Neither shard had room for a slow runner. The lead's rule (worker-07,
+2026-12-04): each of the nightly's test shards is expected within 85% of
+the suite's deadline, or the nightly takes another shard. By that night's
+own timings, `testShardSeconds` of `dealtByGroup`'s deal expects two
+shards at 1,610 s each, past the deadline, and three at 1,105 s, within
+its 85%, 1,275 s.
+
+So nightly.yml's suite takes `test_shards: '3'`, and its `max_parallel`
+is 3, so all three run at once. That also runs its rustc tests' shards 3
+at a time. The Nightly still holds at most 14 runners
+(`bun scripts/runners.ts nightly.yml`, test/runners.test.ts), as its
+widest moment is the mutations' lane. The mutations' call says 3 too.
+Each shard runs a third of the files of cases' parts: 24 corpus parts and
+12 of the metamorphic sample's, 8 and 4 a shard as before.
+
+The budget is unchanged and no test is left out. The deadline is now one
+constant, `SUITE_DEADLINE_SECONDS` in scripts/shard.ts. scripts/test.ts
+stops at it, and test/shards.test.ts sizes the nightly against it: "the
+nightly's suite takes the fewest shards each expected within 85% of its
+deadline, three, all at once", red with two. The plan reads a run of three
+shards as it reads two. It downloads every `timings-*` of each run it
+reads, and each file's share and the pool's measures don't depend on how
+many shards ran them.
+
+The first night of three restores no native outcomes, as each shard's
+store is named by its count (`test-<k>-of-3-nightly`). It builds the
+corpus's natives again once.
+
+The stop exposed a separate bug, #2691. `bun test --parallel` starts each
+worker in a process group of its own, so the deadline stop doesn't reach
+them. A `next dev` the stopped run had started then failed the job's bless
+re-run.
+
+What a third shard doesn't change: the matrix is one file, and one core's
+work of 368 to 1,236 s, depending on the load beside it. If it grows
+again, it should be split into parts the deal can spread, as the export
+net's six were.
+
+Mutations: `suite-deadline-loosened`, `test-shard-pool-whole-on-each`.

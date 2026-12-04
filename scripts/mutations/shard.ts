@@ -219,6 +219,14 @@ export const mutations: Mutation[] = [
     tests: ["test/shards.test.ts", "-t", "the nightly's own files are timed by the nightly's runs"],
   },
   {
+    name: "suite-deadline-loosened",
+    breaks: "the suite's deadline is 30 minutes, not 25, so the nightly's shards are sized against more room than `bun run test` was measured to need, and a shard stopped at 1,500 s reads as within it (#2680)",
+    file: "scripts/shard.ts",
+    find: "export const SUITE_DEADLINE_SECONDS = 25 * 60;\n",
+    replace: "export const SUITE_DEADLINE_SECONDS = 30 * 60;\n",
+    tests: ["test/shards.test.ts", "-t", "the nightly's suite takes the fewest shards each expected within 85% of its deadline"],
+  },
+  {
     name: "timings-planned-not-given",
     breaks: "`bun test` is given only the checkout's own times, none on CI, so `--parallel` starts files by name and the iterator matrix, 530 to 800 s on one core, started up to 1,092 s into its shard's 25 minutes (#2680)",
     file: "scripts/shard.ts",

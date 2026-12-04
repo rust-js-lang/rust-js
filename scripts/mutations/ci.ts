@@ -227,6 +227,14 @@ export const mutations: Mutation[] = [
     tests: ["test/shards.test.ts", "-t", "the shards balance by the newest kept timings"],
   },
   {
+    name: "test-shard-pool-whole-on-each",
+    breaks: "each test shard is expected to run the whole pool of the files of cases, not its `1/count` of it, so more shards look no sooner and the nightly's three are expected past the suite's deadline as its two (#2680)",
+    file: "scripts/ci.ts",
+    find: "  const pooled = (cases * facts.secondsPerCase + (metamorphic ? facts.metamorphic : 0)) / count;\n",
+    replace: "  const pooled = (cases * facts.secondsPerCase + (metamorphic ? facts.metamorphic : 0)) / 1;\n",
+    tests: ["test/shards.test.ts", "-t", "the nightly's suite takes the fewest shards each expected within 85% of its deadline"],
+  },
+  {
     name: "timings-read-newest-alone",
     breaks: "the nightly's plan reads the newest runs' timings alone, a day's pushes' checks, which time none of the files only the nightly runs: each is dealt at the median, by its name, and shard 2 took the iterator matrix, the tidy stages and three export net parts, stopped at its 25 minutes four nights running (#2680)",
     file: "scripts/ci.ts",

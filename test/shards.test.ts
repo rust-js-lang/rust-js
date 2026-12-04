@@ -12,7 +12,7 @@ import { decodedTestTimings, decodedTimings, MERGED_MUTATION_TIMES, encodedTestT
 import { controlRuns, mutations, testsAsItIsRuns, testsAsItIsSeconds } from "../scripts/mutations";
 import { jobs } from "../scripts/checkFast";
 import { runs } from "../scripts/iteratorSlice";
-import { balancedByGroup, browsers, casePartCores, dealtByGroup, fewestShards, restFiles, shardFacts, shareOfShard, slots, testFileSeconds, testShardFiles, timingsArgs, timingsByShard, timingsKept, wholeCorpusCaseSeconds, wholeCorpusParts, controlParts } from "../scripts/shard";
+import { balancedByGroup, browsers, casePartCores, dealtByGroup, fewestShards, restFiles, shardFacts, shareOfShard, type ShardRun, slots, SUITE_DEADLINE_SECONDS, testFileSeconds, testShardFiles, timingsArgs, timingsByShard, timingsKept, wholeCorpusCaseSeconds, wholeCorpusParts, controlParts } from "../scripts/shard";
 import { corpusCaseNames, testTimeout } from "../scripts/mutations";
 import { atOnce, caseFiles, caseParts, casePoolJobs, casePoolParts, casePoolWidth, caseShardParts, compilerBuilds, compilerBuildsAsked, memoryBudget, nightly, parts, peakGB, pooledParts, shard, timedShard, balanced } from "../scripts/shard";
 import { bunTest, fixture, root } from "./support";
@@ -713,6 +713,46 @@ test("bun test is given the plan's times beside its own, so the slowest starts f
   expect(suite.match(/--timings=/g)).toBeNull();
   expect(suite).toContain("const timings = timingsArgs(written, keptPaths);");
   expect(suite).toContain("const keptHere = timingsKept(before, existsSync(written) ? readFileSync(written, \"utf8\") : undefined, rest);");
+});
+
+// The nightly's suite in two shards, balanced and its slowest file started
+// first since 71367acf8, still had too little room: nightly 47380804861's
+// shard 1 took 1,282 s of its 1,500, and shard 2's pool of the files of
+// cases ended at 1,433 s, its browsers' files stopped at the deadline, its
+// rest 1,373 s, of which the iterator matrix, one file started first, took
+// 1,236 s. Each of the nightly's shards is to be expected within 85% of
+// the suite's deadline, the room a slow runner needs (the lead's rule,
+// #2680): of that night's own timings, two shards are expected past it and
+// three within, so the nightly takes three, all at once, which its
+// runners' bound holds (test/runners.test.ts).
+test("the nightly's suite takes the fewest shards each expected within 85% of its deadline, three, all at once", () => {
+  const dir = join(root, "test/fixtures/test-timings-nightly-47380804861");
+  const paths = readdirSync(dir).sort().map((file) => join(dir, file));
+  const ran = paths.map((path) => (JSON.parse(readFileSync(path, "utf8")) as { shard: ShardRun }).shard);
+  // What the night measured: shard 2's pool and browsers took its whole
+  // deadline, and shard 1's more than 85% of it.
+  expect(ran.length).toBe(2);
+  expect(Math.abs(ran[1]!.pool.wall + ran[1]!.browsers.wall - SUITE_DEADLINE_SECONDS)).toBeLessThan(5);
+  expect(ran[0]!.pool.wall + ran[0]!.browsers.wall).toBeGreaterThan(0.85 * SUITE_DEADLINE_SECONDS);
+  const seconds = testFileSeconds(paths, true);
+  const facts = shardFacts(paths)!;
+  const files = [...seconds.keys()];
+  const pool = { cases: ran.reduce((sum, run) => sum + run.pool.corpus.cases, 0), metamorphic: true, pages: browsers.length };
+  const slowest = (count: number) => Math.max(...dealtByGroup(files, count, seconds, () => "suite").load.map((load) => testShardSeconds(load, count, facts, pool)));
+  const within = (count: number) => slowest(count) <= 0.85 * SUITE_DEADLINE_SECONDS;
+  const workflow = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/nightly.yml"), "utf8")) as { jobs: Record<string, { with?: Record<string, unknown> }> };
+  const suite = workflow.jobs.check!.with!;
+  const count = Number(suite.test_shards);
+  expect([slowest(2) > SUITE_DEADLINE_SECONDS, TEST_SHARDS.find(within)]).toEqual([true, 3]);
+  expect(count).toBe(TEST_SHARDS.find(within)!);
+  // Each at once: its matrix runs as many as it has shards, and the
+  // mutations' call of check.yml says the same count.
+  expect(Number(suite.max_parallel)).toBeGreaterThanOrEqual(count);
+  expect(workflow.jobs["check-mutations"]!.with!.test_shards).toBe(suite.test_shards);
+  // Its plan reads every shard's timings of each run it reads, three as two.
+  expect(readFileSync(join(root, "scripts/ci.ts"), "utf8")).toContain('downloaded(run, ["--pattern=timings-*"], dir)');
+  // And `bun run test` stops the suite at that deadline.
+  expect(readFileSync(join(root, "scripts/test.ts"), "utf8")).toContain("const deadline = Date.now() + SUITE_DEADLINE_SECONDS * 1000;");
 });
 
 // A shard runs its mutations' tests as the compiler is before any mutant,

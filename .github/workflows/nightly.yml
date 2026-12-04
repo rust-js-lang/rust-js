@@ -36,15 +36,19 @@ jobs:
   check:
     uses: ./.github/workflows/check.yml
     # Its mutations file the night's survivors (ADR 0093, amended).
+    # Its suite in 3 shards, all at once: the fewest each expected within
+    # 85% of the suite's 25 minutes, by the nightly's own timings (#2680,
+    # test/shards.test.ts); its rustc tests' shards 3 at once too, within
+    # the Nightly's runners (scripts/runners.ts).
     permissions:
       contents: read
       actions: read
       issues: write
     with:
-      test_shards: '2'
+      test_shards: '3'
       nightly: true
       part: suite
-      max_parallel: '2'
+      max_parallel: '3'
 
   # Every mutation, after the suite's jobs: its 16 shards 9 at once, the
   # Nightly's widest lane (scripts/runners.ts).
@@ -57,7 +61,7 @@ jobs:
       actions: read
       issues: write
     with:
-      test_shards: '2'
+      test_shards: '3'
       nightly: true
       part: mutations
       max_parallel: '9'

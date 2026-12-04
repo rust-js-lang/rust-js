@@ -575,6 +575,14 @@ export function shardArg(args: string[]): { index: number; count: number } | und
  * `bun run test` reads each file in it. */
 export const shardTimings = "target/shard-timings";
 
+/** How long `bun run test` lets a run of the suite take before it stops
+ * it and fails (scripts/test.ts): 25 minutes, as a test worker on CI once
+ * spun past its own timeout till the job was cancelled. Each of the
+ * nightly's test shards is expected within 85% of it, its margin for a
+ * slow runner, by the fewest shards that are: two were past it, three
+ * within (#2680, test/shards.test.ts). */
+export const SUITE_DEADLINE_SECONDS = 25 * 60;
+
 /** The test files `bun run test` runs as its rest (`bun test --parallel`),
  * of `files`: every test file but the files of cases, which run in their
  * pool, and the browsers' (`browsers`), which run after both, and of a

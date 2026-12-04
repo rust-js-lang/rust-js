@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { stopGroup } from "../test/child";
 import { currentBuild, prune } from "../test/compiles";
 import { pruneKeptStores } from "../test/kept";
-import { browsers, caseFiles, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, restFiles, type ShardRun, shardArg, shardTimings, testFileSeconds, testShardFiles, timingsArgs, timingsKept } from "./shard";
+import { browsers, caseFiles, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, restFiles, type ShardRun, shardArg, shardTimings, SUITE_DEADLINE_SECONDS, testFileSeconds, testShardFiles, timingsArgs, timingsKept } from "./shard";
 import { machine } from "./shard";
 
 const root = join(import.meta.dir, "..");
@@ -104,7 +104,7 @@ const dealt = (files: string[]) => (count > 1 ? testShardFiles(files, index, cou
 // its own timeout (2026-10-15), and the job ran on till it was cancelled.
 // What the watchdog printed says where. Each run is a process group of its
 // own, so its workers are stopped with it; Ctrl-C is given them too.
-const deadline = Date.now() + 25 * 60_000;
+const deadline = Date.now() + SUITE_DEADLINE_SECONDS * 1000;
 const running = new Set<number>();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
