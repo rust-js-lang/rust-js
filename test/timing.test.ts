@@ -307,11 +307,52 @@ console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
   expect(["wide", "narrow"].map((name) => readFileSync(join(dir, name), "utf8").trim())).toEqual(["3 3 3", "1 1 1"]);
 }, underLoad(60_000));
 
+// The last job to start is told the room nothing queued will take: alone,
+// the crate corpus was told 7 of a quiet machine's 15 and took 21.5 s
+// where it took 20.2 s with all 15, clippy 3.6 s against 3.1 s told 2,
+// `cargo test` 5.7 s against 5.4 s (#2684). One started while others
+// still wait is told its own count, so a whole check's jobs don't take
+// more than the machine has between them.
+test("check:fast tells the last job to start the room nothing queued will take", async () => {
+  const dir = fixture("check-pool-unclaimed-room");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const times = join(dir, "times");
+  recordJobTimes(
+    [
+      { name: "first", seconds: 30, cores: 0.8 },
+      { name: "last", seconds: 20, cores: 0.8 },
+    ],
+    { store: times, free: () => Infinity },
+  );
+  const told = (name: string) => `echo "$RUST_JS_CORES $CARGO_BUILD_JOBS" > ${join(dir, name)}`;
+  const child = join(dir, "pool.ts");
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const job = (name: string, cmd: string[], weight: number) => ({ name, cmd, env: {}, timeout: 120, weight, memory: 0 });
+const ran = await run([
+  job("first", ["sh", "-c", ${JSON.stringify(told("first"))}], 2),
+  job("last", ["sh", "-c", ${JSON.stringify(told("last"))}], 2),
+], "unused", { all: 15, free: () => 15 }, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(times)}, ${JSON.stringify(join(dir, "leases"))});
+console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
+`,
+  );
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, RUST_JS_LEASED: "" } });
+  const timer = setTimeout(() => p.kill("SIGKILL"), 30_000);
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  clearTimeout(timer);
+  expect(out.trim().split("\n").at(-1)).toBe("first 0, last 0");
+  expect(["first", "last"].map((name) => readFileSync(join(dir, name), "utf8").trim())).toEqual(["2 2", "13 13"]);
+}, underLoad(60_000));
+
 // A job said to fan out to more than a core is told at least that many,
 // whatever its last runs measured: the change's mutations, measured at 1.2
 // cores over runs of a few, were told 2 for a run of 96, which ran two
 // tests at once and was stopped at its limit (#2684). A job of a core,
-// measured at less, is told one.
+// measured at less, is told one, where another still waits behind it.
 test("check:fast tells a job said to fan out at least the cores it's said to, whatever its last runs measured", async () => {
   const dir = fixture("check-pool-said-cores");
   rmSync(dir, { recursive: true, force: true });
@@ -321,6 +362,7 @@ test("check:fast tells a job said to fan out at least the cores it's said to, wh
     [
       { name: "fans", seconds: 30, cores: 1.2 },
       { name: "one", seconds: 20, cores: 0.4 },
+      { name: "after", seconds: 10, cores: 1 },
     ],
     { store: times, free: () => Infinity },
   );
@@ -334,6 +376,7 @@ const job = (name: string, cmd: string[], weight: number) => ({ name, cmd, env: 
 const ran = await run([
   job("fans", ["sh", "-c", ${JSON.stringify(told("fans"))}], 7),
   job("one", ["sh", "-c", ${JSON.stringify(told("one"))}], 1),
+  job("after", ["true"], 1),
 ], "unused", { all: 15, free: () => 15 }, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(times)}, ${JSON.stringify(join(dir, "leases"))});
 console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
 `,
@@ -343,7 +386,7 @@ console.log(ran.map((r) => \`\${r.job.name} \${r.code}\`).join(", "));
   const out = await new Response(p.stdout).text();
   await p.exited;
   clearTimeout(timer);
-  expect(out.trim().split("\n").at(-1)).toBe("fans 0, one 0");
+  expect(out.trim().split("\n").at(-1)).toBe("fans 0, one 0, after 0");
   expect(["fans", "one"].map((name) => readFileSync(join(dir, name), "utf8").trim())).toEqual(["7", "1"]);
 }, underLoad(60_000));
 

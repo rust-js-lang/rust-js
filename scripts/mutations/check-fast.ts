@@ -184,4 +184,12 @@ export const mutations: Mutation[] = [
     replace: "    return Math.min(share(free()), kept);\n",
     tests: ["test/timing.test.ts", "-t", "said to fan out at least the cores"],
   },
+  {
+    name: "pool-unclaimed-room-kept",
+    breaks: "the last job to start is told its own count alone, so a quiet machine's room nothing queued will take sits idle: the crate corpus alone 21.5 s told 7 of 15 where it takes 20.2 s (#2684)",
+    file: "scripts/checkFast.ts",
+    find: "      const holds = pending.length === 0 ? Math.max(weight(job), share(free()) - held) : weight(job);\n",
+    replace: "      const holds = weight(job);\n",
+    tests: ["test/timing.test.ts", "-t", "the room nothing queued will take"],
+  },
 ];

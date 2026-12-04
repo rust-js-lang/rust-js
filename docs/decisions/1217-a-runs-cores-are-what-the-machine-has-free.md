@@ -75,6 +75,20 @@ couldn't see two kinds of work:
   this change's own push. It ran two tests at once and was stopped at its
   limit. The job is now said to need half the cores, as the crate corpus
   is, or its builds if more.
+- **Tells the last job to start the room nothing queued will take**, as
+  well as its own count. A job started while others still wait is told its
+  count alone, so the jobs never hold more between them than the room.
+  Without this, a job running alone on a quiet machine was slower than
+  before the caps (#2684, measured after this decision first landed). The
+  crate corpus, told 7 of 15, took 21.5 s and 21.5 s where it took 20.1 s
+  and 20.4 s with every core. Clippy, told 2 after a touch of
+  `rust-js-program`, took 3.5 s and 3.7 s against 3.2 s and 3.1 s, and
+  `cargo test` 5.7 s and 5.8 s against 5.4 s and 5.3 s. Told every free
+  core, the crate corpus took 20.4 s and 20.3 s against 20.7 s and 20.7 s
+  uncapped, and clippy 3.2 s and 3.1 s against 3.2 s. Within a whole check
+  nothing changes but for its last job: the crate corpus's 3 min 19 s
+  beside everything else, against a usual 57 s, was the work beside it,
+  not its cap, since it takes 21.5 s alone capped.
 
 **What stays on the machine's own cores** (`allCores()`):
 
@@ -138,4 +152,5 @@ mutations' record cleared before each run.
   `cores-others-read-each-ask`, `cores-env-cargo-untold`,
   `cores-env-rounded-down`, `pool-room-counted-at-start`,
   `pool-job-untold-its-cores` and
-  `pool-said-fan-out-measured-down` hold it.
+  `pool-said-fan-out-measured-down` and `pool-unclaimed-room-kept` hold
+  it.

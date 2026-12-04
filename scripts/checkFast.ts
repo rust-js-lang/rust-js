@@ -849,7 +849,13 @@ export function run(
       const job = await next();
       if (job === undefined) break;
       const { name, cmd, env, timeout: given, group } = job;
-      const holds = weight(job);
+      // Its count, and of the last to start, the room nothing queued will
+      // take as well: alone on a quiet machine, the crate corpus told 7 of
+      // 15 took 21.5 s where it took 20.2 s with all 15, and clippy told 2
+      // took 3.6 s against 3.1 s (#2684). One started while others wait
+      // is told its count alone, so the jobs never hold more between them
+      // than the room.
+      const holds = pending.length === 0 ? Math.max(weight(job), share(free()) - held) : weight(job);
       running++;
       held += holds;
       heldMemory += job.memory;
