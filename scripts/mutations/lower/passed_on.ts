@@ -936,4 +936,12 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^generic_collect_grows_by_its_items_size\\.rs$"],
     snapshots: true,
   },
+  {
+    name: "bound-a-method",
+    breaks: "a closure that passes on to an object's method, `move || a.get()` of a library's `Loud.get$`, is bound, `Loud.get$.bind(null, a)`, read once where it's made and called with no `this`, where the least JS reads it at each call, its `this` its object (#2674, ADR 0605, amended)",
+    file: "crates/rust-js-lower/src/passed_on.rs",
+    find: "    (callee.is_named() && bound.iter().all(value))",
+    replace: "    ((callee.is_named() || matches!(callee.kind, js::ExprKind::Member(..))) && bound.iter().all(value))",
+    tests: ["test/object-model.test.ts", "-t", "a closure that passes on to a library's method calls it through its object"],
+  },
 ];

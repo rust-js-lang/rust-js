@@ -229,7 +229,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// Of `callee`, the read of a namespace's method `def_id`, the crate's
     /// or a library's, `Perms.fromBitsRetain`, where it's split: its body,
     /// the object's other member, `Perms.fromBitsRetain$`, which a Rust call
-    /// calls, a library's by its manifest (`Item::unchecked`).
+    /// calls, a library's by its manifest (`Item::unchecked`). A property
+    /// of an object, as the entry is, never an item (`Known::Item`), which
+    /// is a binding: JS reads it at each call and calls it with its object
+    /// as its `this`, so it's never named (`Expr::is_named`) to be bound,
+    /// `Loud.get$.bind(null, a)`, or given as a callback, `.map(Loud.get$)`,
+    /// read once where it's given, with no `this` (#2674).
     pub(crate) fn namespaced(&self, def_id: DefId, callee: Expr) -> Expr {
         let unchecked = match def_id.as_local() {
             Some(_) => (self.krate.fns.get(&def_id))
@@ -241,7 +246,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 .and_then(|item| item.unchecked.clone()),
         };
         match (unchecked, callee.kind) {
-            (Some(body), js::ExprKind::Member(object, _)) => Expr::member(*object, body).item(),
+            (Some(body), js::ExprKind::Member(object, _)) => Expr::member(*object, body),
             (_, kind) => Expr { kind, ..callee },
         }
     }
@@ -268,7 +273,8 @@ pub fn written(
     for (id, unchecked) in split.functions() {
         let info = &fns[&id];
         // A namespace's method: its entry and its body, members of its
-        // object, the entry's call of the body through it.
+        // object, the entry's call of the body through it, a property's
+        // read, never an item (`namespaced`, #2674).
         if let Some(owner) = &info.owner {
             let Some(namespace) = (namespaces.get_mut(&info.module).into_iter().flatten())
                 .find(|n| n.class.is_none() && n.name.is(owner))
@@ -279,9 +285,7 @@ pub fn written(
             let Some(at) = namespace.methods.iter().position(|f| f.name.is(&info.name)) else {
                 continue;
             };
-            let body = split_in_two(&mut namespace.methods[at], unchecked, |name| {
-                Expr::member(object, name).item()
-            });
+            let body = split_in_two(&mut namespace.methods[at], unchecked, |name| Expr::member(object, name));
             namespace.methods.insert(at + 1, body);
             continue;
         }

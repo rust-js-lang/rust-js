@@ -388,4 +388,12 @@ export const mutations: Mutation[] = [
     replace: "                    facts: pad.facts,\n",
     unitTests: "js::helper_call::tests::a_located_call_s_pads_are_not_given",
   },
+  {
+    name: "any-member-named",
+    breaks: "any member of a variable is named, an object's property as a module namespace's binding is: a library's method, `Loud.get$`, is bound, `Loud.get$.bind(null, a)`, read once where the closure's made and called with no `this` (#2674)",
+    file: "crates/rust-js-program/src/js/make.rs",
+    find: "                self.facts.has(Known::Item) && matches!(&of.kind, ExprKind::Var(_) | ExprKind::Symbol(_))\n",
+    replace: "                matches!(&of.kind, ExprKind::Var(_) | ExprKind::Symbol(_))\n",
+    tests: ["test/object-model.test.ts", "-t", "a closure that passes on to a library's method calls it through its object"],
+  },
 ];

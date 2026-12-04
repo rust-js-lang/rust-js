@@ -100,4 +100,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/cross-crate-private-state.test.ts"],
   },
+  {
+    name: "namespace-body-an-item",
+    breaks: "a namespace's method's body, `Loud.get$`, a property of its object, is an item, a binding: `move || a.get()` is `Loud.get$.bind(null, a)`, read once where it's made and called with no `this`, and `.map(|l| l.get())` is `.map(Loud.get$)` (#2674)",
+    file,
+    find: "            (Some(body), js::ExprKind::Member(object, _)) => Expr::member(*object, body),\n",
+    replace: "            (Some(body), js::ExprKind::Member(object, _)) => Expr::member(*object, body).item(),\n",
+    tests: ["test/object-model.test.ts", "-t", "a closure that passes on to a library's method calls it through its object"],
+  },
 ];

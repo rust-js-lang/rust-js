@@ -234,6 +234,52 @@ test("under --js-made-all a library's struct is read as one JS may make", () => 
   expect(js.match(/\.right\b/g)?.length).toBe(1);
 });
 
+// #2674: a library's method is a member of its object, `Loud.get$`, which
+// JS reads at each call and calls with that object as its `this`, as the
+// least JS does: a closure that passes on to it, `move || a.get()`, isn't
+// it bound, `Loud.get$.bind(null, a)`, read once where the closure's
+// made, with no `this`; nor is a callback, `.map(|l| l.get())`, the
+// member read once where it's given. A library's function, a binding of
+// its module, is still bound, `twice.bind(null, a)`.
+test("a closure that passes on to a library's method calls it through its object", () => {
+  const dir = fixture("object-model-method-passed-on");
+  const library = join(dir, "library.rs");
+  writeFileSync(
+    library,
+    "pub struct Loud(pub u32);\nimpl Loud {\n    pub fn get(&self) -> u32 {\n        self.0\n    }\n}\npub fn twice(loud: Loud, n: u32) -> u32 {\n    loud.0 * n\n}\n",
+  );
+  const lib = compileJsLibrary(library, dir, "2024", libraryCrate);
+  if (!("rmeta" in lib)) throw new Error(lib.error);
+  const programFile = join(dir, "program.rs");
+  writeFileSync(
+    programFile,
+    `use ${libraryCrate}::*;\nfn main() {\n    let a = Loud(6);\n    let read = move || a.get();\n    println!("read {} {}", read(), read());\n    let louds = vec![Loud(1), Loud(2)];\n    let sum: u32 = louds.iter().map(|l| l.get()).sum();\n    let named: Vec<u32> = louds.iter().map(Loud::get).collect();\n    println!("{sum} {named:?}");\n    let b = Loud(7);\n    let doubled = move |n| twice(b, n);\n    println!("{}", doubled(2));\n}\n`,
+  );
+  const program = (flags: string[]) => {
+    const built = compileJs(programFile, dir, "2024", "binary", {}, [...flags, "--dependency", lib.manifest], ["--extern", `${libraryCrate}=${lib.rmeta}`, "-L", dir]);
+    if (!("js" in built)) throw new Error(built.error);
+    return built.js;
+  };
+  const built = program([]);
+  const js = readFileSync(built, "utf8");
+  expect(js).not.toContain("Loud.get$.bind");
+  expect(js).not.toMatch(/\(Loud\.get\$?\)/);
+  expect(js).toContain("twice.bind(null, b)");
+  const least = program(["--tidy-until", stageEnds()[0], ...everyRewrite().flatMap((pass) => ["--prepare-without", pass])]);
+  const libraryJs = join(dir, libraryCrate, "lib.js");
+  const [want, got] = [membraned(least, libraryJs, dir, "least"), membraned(built, libraryJs, dir, "built")];
+  expect(got.run.stdout).toBe("read 6 6\n3 [1, 2]\n14\n");
+  expect(got.log.split("\n").filter((line) => line.startsWith("call Loud.get$"))).toEqual([
+    "call Loud.get$(an array) this Loud",
+    "call Loud.get$(an array) this Loud",
+    "call Loud.get$(an array) this Loud",
+    "call Loud.get$(an array) this Loud",
+    "call Loud.get$(an array) this Loud",
+    "call Loud.get$(an array) this Loud",
+  ]);
+  expect(got.log).toBe(want.log);
+});
+
 // #1198: a case whose crate asks an address isn't run proxied, as the
 // membrane gives one object two identities, by which where it's stored is
 // recorded; one that asks none is.

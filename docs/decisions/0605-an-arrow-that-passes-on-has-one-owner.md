@@ -19,7 +19,8 @@ function as a value (rd648, the user's decision); and a closure bound so
 needs no parameter of its own, and may spread its rest on (#502); and a
 closure that only converts what it passes on to a function value it
 captured is that function where it's made (decided on the user's behalf,
-alien-signals run 10).
+alien-signals run 10); and a type's method, its object's property, is
+never named, so never bound (#2674).
 
 Case ([0262](0262-when-rust-and-js-disagree.md)): A: the output is
 unchanged.
@@ -944,3 +945,48 @@ such decision now records `merges_identities` in its function's
 `Dependencies`. The library's manifest lists those functions, and a
 consumer that reads an identity compiles its own of each (ADR 0914,
 amended). In that compile, MIR's, a closure keeps its arrow.
+
+## Amendment: a type's method is never bound (#2674, 2026-12-05)
+
+The bind rule above names its callee "where it's called, `g(..)`, not a
+class's method, `x.m(..)`": `bound_parts` asks `Expr::is_named`, whose
+one member read is a module namespace's binding, `Plugin.extractEvents`
+(ADR 1018), an item (`Known::Item`). #2403's split (ADR 1193) marked a
+type's namespace's method's body, `Loud.get$`, an item too, so a
+library consumer's `let read = move || a.get();` became
+`Loud.get$.bind(null, a$5)`: the property read once, where the closure's
+made, not at each call, and the method called with `this` null, not its
+object. The object model net (ADR 1022), its library's values proxied,
+logged `call Loud.get$(an array)` where the least JS logs `call
+Loud.get$(an array) this Loud`, `given_function_drops.rs`, red each night
+from 11-28. A callback, `.map(|l| l.get())`, was `.map(Loud.get$)`, the
+same moved read.
+
+`Expr::is_named`'s answer stays as it is: it was right of the facts it
+was given. The fact was wrong, so it's fixed where it's made: the body is
+a plain member, as its entry, `Loud.get`, always was (`namespaced`,
+`written`), and a closure that calls it stays its arrow, `() =>
+Loud.get$(a$5)`. A module namespace's function, `Plugin.f`, is still
+named and bound, as an import of it is.
+
+`is_named`'s other readers ask the same question, whether a callee may be
+read once and called with no `this`, and are right of the fact so: a
+callback passed on (`passed_on`), a function value's (`FnValue`), a
+forwarder's call (`forwarded_call`), a prototype's forwarded method
+(`Class::forwarded`), a dictionary's shared entry (`shared_entry`), a
+drop function's (`drops/functions.rs`), and a held call (`applied.rs`).
+A forwarder and a forwarded method pass on to a free function alone
+(`DefKind::Fn`), and a dictionary's and a drop's entries are a trait's
+impls', never a namespace's; the callbacks, the one reader besides the
+bind that met a split body, now keep the arrow too. The corpus's JS is
+unchanged: a binary's methods aren't split, and their entry, `Loud.get`,
+was never an item.
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): R where JS made the
+object or reads `this`; in rust-js's own output no Rust-visible result
+changed, as the body reads no `this` and nothing assigns its property.
+Held by test/object-model.test.ts's "a closure that passes on to a
+library's method calls it through its object", read through the net's
+membrane, and the net's `given_function_drops.rs`. Mutations
+`namespace-body-an-item` (split.ts), `any-member-named` (make.ts) and
+`bound-a-method` (passed_on.ts).

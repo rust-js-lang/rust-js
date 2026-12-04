@@ -121,7 +121,9 @@ knowns! {
     /// function's `noop` or a `const`'s (`items.rs::fn_ref`): a binding
     /// nothing assigns, the same value wherever and whenever it's read
     /// (`Expr::is_fixed`, ADR 0693, amended); not one never `undefined`, as
-    /// a `const`'s `None` is (#1957).
+    /// a `const`'s `None` is (#1957). Read through its module's namespace
+    /// too, `Plugin.extractEvents`, that module's binding of it; never an
+    /// object's property, a type's namespace's method, `Loud.get$` (#2674).
     Item,
     /// A read of another module's variable, an imported `export let x`
     /// that its module sets (ADRs 0270, 0096, amended): what it is where it's

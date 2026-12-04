@@ -1299,7 +1299,10 @@ What's refused is in [the limitations](limitations.md).
   `"bound computedOper"` (#502). One that borrows what it passes stays an
   arrow, as do a statement of the call and a thunk handed on as a
   callback, given to a call, boxed or lent, `scheduleWork(() =>
-  performWork(request))`.
+  performWork(request))`; and one that calls a type's method, a property
+  of its object, `() => Loud.get(a)`, a split one's body, `Loud.get$`,
+  too, which JS reads at each call and calls with its object as its
+  `this` (#2674).
 - **A closure that passes all it's given, in order, to a scope struct's
   method through its value is that method's function**, where the crate
   reads no closure's identity: alien-signals' `Rc::new(move |link|

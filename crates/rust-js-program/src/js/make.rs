@@ -941,7 +941,11 @@ impl Expr {
     /// read through its module's namespace, `Plugin.extractEvents` (rd114,
     /// ADR 1018), the crate's module's or a library's, which is that
     /// module's binding of it, as live as an import of it: the one member
-    /// read that's an item (`Known::Item`).
+    /// read that's an item (`Known::Item`). Never an object's property, a
+    /// type's namespace's method, `Loud.get$`, which JS reads at each call
+    /// and calls with its object as its `this`: what's named may be read
+    /// once and called with none, bound, `g.bind(null, a)`, or given as a
+    /// callback, `xs.map(g)` (#2674).
     pub fn is_named(&self) -> bool {
         match &self.kind {
             ExprKind::Var(_) | ExprKind::Symbol(_) => true,

@@ -167,3 +167,20 @@ is one answer, `Split::offered`, which the contract's `Item.unchecked` and
 program's. A `--tested` program's contract named `levenshtein$`, which its
 JS, `rust-js build`'s, kept private, so strsim's integration tests failed
 to load.
+
+## Amendment: a namespace's method's body is its object's property, never an item (#2674, 2026-12-05)
+
+A namespace's method's body, `Loud.get$`, read where a Rust call calls it
+(`namespaced`) and in its entry's call (`written`), was marked an item
+(`Known::Item`), a binding nothing assigns, where its entry, `Loud.get`,
+never was. So it read as named (`Expr::is_named`, whose member read is a
+module namespace's binding alone), and ADR 0605's bind rule made a
+consumer's `move || a.get()` `Loud.get$.bind(null, a)`: the property read
+once, where the closure's made, and the method called with no `this`,
+which the object model net (ADR 1022) logs otherwise than the least JS,
+`call Loud.get$(an array) this Loud`; a callback, `.map(|l| l.get())`,
+was `.map(Loud.get$)` alike. The body is a plain member now, as its entry
+is, so both stay arrows, `() => Loud.get$(a)`. Case
+([0262](0262-when-rust-and-js-disagree.md)): R where JS made the object
+or reads its method's `this`; no Rust-visible result changed in rust-js's
+own output, as the body reads no `this` and nothing assigns its property.

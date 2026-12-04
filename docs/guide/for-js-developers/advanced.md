@@ -140,7 +140,9 @@ perform_work(&request))`, stays the arrow JS writes in place,
 `scheduleWork(() => performWork(request))`, a hook's `useMemo(() =>
 filterTodos(todos, tab), ..)` too. So does one that borrows what it
 passes, reads a value when it's called, makes its call a statement,
-`move || { dispatch(&queue, false, 0); }`, or calls a closure:
+`move || { dispatch(&queue, false, 0); }`, calls a closure, or calls a
+type's method, `move || a.get()`, which JS reads through its object at
+each call, `() => Loud.get(a)`, its split body's `Loud.get$` too:
 
 ```rust
 use std::rc::Rc;
