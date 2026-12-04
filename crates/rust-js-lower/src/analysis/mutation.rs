@@ -1,7 +1,10 @@
 //! The types something changes in place, which a copy is made of where
-//! it's read (ADR 0052).
+//! it's read (ADR 0052). Whether a type it sees written may be an object a
+//! write changes in place is the representation's answer,
+//! `Objects::may_be_written_in_place`, never one of its own (#2685).
 
 use crate::recognition::{assign_operator, flattens_mut};
+use crate::representation::{Objects, placed_by_generic_code};
 use crate::{Body, FnInfo, fn_def, strip};
 use rust_js_program::collections::{IndexMap, IndexSet};
 use rustc_ast::Mutability;
@@ -21,7 +24,12 @@ use rustc_span::def_id::DefId;
 /// what the call resolves to: a trait's method an impl for the type writes,
 /// `AddAssign` of a `Wrapping<u8>`, declares the type itself, and writes it
 /// as that impl's body says, which the rules below see.
-fn generic_writes<'tcx>(tcx: TyCtxt<'tcx>, mir: &rustc_middle::mir::Body<'tcx>, mutated: &mut IndexSet<Ty<'tcx>>) {
+fn generic_writes<'tcx>(
+    objects: &Objects<'_, 'tcx>,
+    mir: &rustc_middle::mir::Body<'tcx>,
+    mutated: &mut IndexSet<Ty<'tcx>>,
+) {
+    let tcx = objects.recognition.tcx;
     let typing_env = ty::TypingEnv::post_analysis(tcx, mir.source.def_id());
     // And a `&mut X` made a `&mut dyn Trait`, which erases `X` as generic
     // code's type parameter does: an impl's `*self = v` writes it whole
@@ -33,7 +41,7 @@ fn generic_writes<'tcx>(tcx: TyCtxt<'tcx>, mir: &rustc_middle::mir::Body<'tcx>, 
             && let ty::Ref(_, erased, ty::Mutability::Mut) = *target.kind()
             && matches!(erased.kind(), ty::Dynamic(..))
             && let ty::Ref(_, to, ty::Mutability::Mut) = *operand.ty(mir, tcx).kind()
-            && object_like(tcx, to)
+            && objects.may_be_written_in_place(to)
         {
             mutated.insert(to);
         }
@@ -64,7 +72,7 @@ fn generic_writes<'tcx>(tcx: TyCtxt<'tcx>, mir: &rustc_middle::mir::Body<'tcx>, 
             let generic = crate::generic_facts::writes_through_its_box(*input);
             if let ty::Ref(_, to, ty::Mutability::Mut) = *arg.node.ty(mir, tcx).kind()
                 && generic
-                && object_like(tcx, to)
+                && objects.may_be_written_in_place(to)
             {
                 mutated.insert(to);
             }
@@ -77,12 +85,17 @@ fn generic_writes<'tcx>(tcx: TyCtxt<'tcx>, mir: &rustc_middle::mir::Body<'tcx>, 
 /// `replace_with` and `take` writing them whole in place, of a cell that's
 /// its object (#1665), as Rust's own rule has an `UnsafeCell`'s contents
 /// changed through `&`.
-fn held_by_ref_cells<'tcx>(tcx: TyCtxt<'tcx>, mir: &rustc_middle::mir::Body<'tcx>, mutated: &mut IndexSet<Ty<'tcx>>) {
+fn held_by_ref_cells<'tcx>(
+    objects: &Objects<'_, 'tcx>,
+    mir: &rustc_middle::mir::Body<'tcx>,
+    mutated: &mut IndexSet<Ty<'tcx>>,
+) {
+    let tcx = objects.recognition.tcx;
     for decl in mir.local_decls.iter() {
         for part in decl.ty.walk().filter_map(|part| part.as_type()) {
             if let ty::Adt(adt, args) = *part.kind()
                 && crate::recognition::is_std_def(tcx, adt.did(), crate::recognition::StdItem::RefCell)
-                && object_like(tcx, args.type_at(0))
+                && objects.may_be_written_in_place(args.type_at(0))
             {
                 mutated.insert(args.type_at(0));
             }
@@ -156,23 +169,35 @@ pub(super) fn params_only_read<'tcx>(
 /// The types whose JS objects get changed in place somewhere in the crate:
 /// `a.b.c = ..` changes the object `a.b`, so it's `a.b`'s type. Only these
 /// ever need copying (ADR 0020).
-pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>]) -> IndexSet<Ty<'tcx>> {
+pub(super) fn mutated_types<'tcx>(objects: Objects<'_, 'tcx>, all_bodies: &[&Body<'tcx>]) -> IndexSet<Ty<'tcx>> {
+    let tcx = objects.recognition.tcx;
     let mut mutated = IndexSet::default();
     for body in all_bodies {
-        custom_mir_writes(tcx, body, &mut mutated);
+        // Whether a type it writes may be an object, as the representation
+        // answers it in this body, an `impl Trait` it names the value it
+        // stands for (#2685).
+        let objects = Objects {
+            recognition: crate::recognition::Recognition {
+                typing_env: ty::TypingEnv::post_analysis(tcx, body.def_id),
+                ..objects.recognition
+            },
+            ..objects
+        };
+        let objects = &objects;
+        custom_mir_writes(objects, body, &mut mutated);
         // A place a raw pointer is taken to or into, written whole again,
         // which is written over what it holds, `$assign(p, v)`, and each
         // object inside it a pointer is into (#1484): changed in place, so a
         // copy of it is made where one is read. A pointer's pointee is
         // already, below; an object it's inside isn't.
         if let Some(mir) = &body.mir {
-            generic_writes(tcx, &mir.body, &mut mutated);
-            held_by_ref_cells(tcx, &mir.body, &mut mutated);
+            generic_writes(objects, &mir.body, &mut mutated);
+            held_by_ref_cells(objects, &mir.body, &mut mutated);
             for (_, written, kept) in crate::pointers::rewritten_places(tcx, &mir.body) {
                 // And each object inside it kept, written over first.
                 for place in std::iter::once(written).chain(kept) {
                     let ty = place.ty(&mir.body.local_decls, tcx).ty;
-                    if object_like(tcx, ty) {
+                    if objects.may_be_written_in_place(ty) {
                         mutated.insert(ty);
                     }
                 }
@@ -183,12 +208,12 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
         // `for_each(|(a, b)| *a += 1)` as a `for` loop's pattern (#1076).
         for stmt in body.thir.stmts.iter() {
             if let rustc_middle::thir::StmtKind::Let { ref pattern, .. } = stmt.kind {
-                ref_mut_holders(tcx, pattern, &mut mutated);
+                ref_mut_holders(objects, pattern, &mut mutated);
             }
         }
         for param in body.thir.params.iter() {
             if let Some(pattern) = &param.pat {
-                ref_mut_holders(tcx, pattern, &mut mutated);
+                ref_mut_holders(objects, pattern, &mut mutated);
             }
         }
         for expr in body.thir.exprs.iter() {
@@ -199,7 +224,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             // what its `Some` holds is changed as itself.
             let enum_ty = |ty: Ty<'tcx>| {
                 let ty = ty.peel_refs();
-                matches!(ty.kind(), ty::Adt(adt, _) if adt.is_enum()) && object_like(tcx, ty)
+                matches!(ty.kind(), ty::Adt(adt, _) if adt.is_enum()) && objects.may_be_written_in_place(ty)
             };
             match expr.kind {
                 ExprKind::Borrow {
@@ -234,11 +259,11 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             match expr.kind {
                 ExprKind::Match { ref arms, .. } => {
                     for &arm in arms.iter() {
-                        ref_mut_holders(tcx, &body.thir[arm].pattern, &mut mutated);
+                        ref_mut_holders(objects, &body.thir[arm].pattern, &mut mutated);
                     }
                 }
                 ExprKind::Let { ref pat, .. } => {
-                    ref_mut_holders(tcx, pat, &mut mutated);
+                    ref_mut_holders(objects, pat, &mut mutated);
                 }
                 _ => {}
             }
@@ -252,7 +277,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
                     ExprKind::Deref { arg } => matches!(body.thir[arg].ty.kind(), ty::Ref(_, _, Mutability::Mut)),
                     _ => written_through_capture(tcx, &body.thir, strip(&body.thir, lhs)),
                 })
-                && object_like(tcx, body.thir[lhs].ty)
+                && objects.may_be_written_in_place(body.thir[lhs].ty)
             {
                 mutated.insert(body.thir[lhs].ty);
             }
@@ -266,7 +291,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             } = expr.kind
                 && let ExprKind::Deref { arg: boxed } = body.thir[strip(&body.thir, arg)].kind
                 && body.thir[boxed].ty.is_box()
-                && object_like(tcx, body.thir[arg].ty)
+                && objects.may_be_written_in_place(body.thir[arg].ty)
             {
                 mutated.insert(body.thir[arg].ty);
             }
@@ -285,7 +310,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
                     ExprKind::Deref { arg: through } => body.thir[through].ty.is_ref(),
                     _ => written_through_capture(tcx, &body.thir, strip(&body.thir, arg)),
                 })
-                && object_like(tcx, body.thir[arg].ty)
+                && objects.may_be_written_in_place(body.thir[arg].ty)
             {
                 mutated.insert(body.thir[arg].ty);
             }
@@ -294,7 +319,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
             // Not std's own, inside a macro of its, `thread_local!`'s.
             if let Some((pointee, _)) = crate::pointers::raw_pointee(tcx, expr.ty)
                 && !expr.span.in_external_macro(tcx.sess.source_map())
-                && object_like(tcx, pointee)
+                && objects.may_be_written_in_place(pointee)
             {
                 mutated.insert(pointee);
             }
@@ -314,7 +339,7 @@ pub(super) fn mutated_types<'tcx>(tcx: TyCtxt<'tcx>, all_bodies: &[&Body<'tcx>])
                 ExprKind::Borrow {
                     borrow_kind: BorrowKind::Mut { .. },
                     arg,
-                } if !object_like(tcx, body.thir[arg].ty) => Some(arg),
+                } if !objects.may_be_written_in_place(body.thir[arg].ty) => Some(arg),
                 ExprKind::RawBorrow {
                     mutability: Mutability::Mut,
                     arg,
@@ -407,11 +432,6 @@ fn written_through_capture(tcx: TyCtxt<'_>, thir: &rustc_middle::thir::Thir<'_>,
     })
 }
 
-/// May `ty` be a JS object, which a `&mut` replaces in place (ADR 0147)? A
-/// number, a string, an `Option` and a `Box` aren't: a `&mut` to one is its
-/// place's, and a string can't change. Nor an `Rc` or a `Weak`, which its
-/// owners share: a `&mut` to one is a cell, whose `*r = v` gives the place
-/// another (ADR 0147, amended).
 /// Of a body written in custom MIR (`injection_phase`), whose THIR is the
 /// `mir!` macro's calls, not its writes: each object its MIR changes in
 /// place, read from the MIR itself. A write through a projection,
@@ -419,7 +439,8 @@ fn written_through_capture(tcx: TyCtxt<'_>, thir: &rustc_middle::thir::Thir<'_>,
 /// the enum, the tuple; a `&mut` or `*mut` of a place may change it. Its
 /// copy, `_5 = RET` of a `Copy` enum, is then made apart, where JS shared
 /// one object and a write through either changed both (#1396).
-fn custom_mir_writes<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, mutated: &mut IndexSet<Ty<'tcx>>) {
+fn custom_mir_writes<'tcx>(objects: &Objects<'_, 'tcx>, body: &Body<'tcx>, mutated: &mut IndexSet<Ty<'tcx>>) {
+    let tcx = objects.recognition.tcx;
     use rustc_middle::mir::{Place, ProjectionElem, Rvalue, StatementKind, TerminatorKind};
     let Some(mir) = &body.mir else {
         return;
@@ -443,7 +464,7 @@ fn custom_mir_writes<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, mutated: &mut I
             on.pop();
         }
         for ty in on {
-            if object_like(tcx, ty) {
+            if objects.may_be_written_in_place(ty) {
                 mutated.insert(ty);
             }
         }
@@ -473,37 +494,11 @@ fn custom_mir_writes<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, mutated: &mut I
     }
 }
 
-/// Whether a value of `ty` may be a JS object a write changes in place:
-/// not an `Rc`'s, a `Box`'s, a `String`'s or an `Option`'s, not a unit
-/// struct's one value, `undefined` or its name's (`one_valued`, #2251), and
-/// not a `TypeId`'s key, a string (ADR 0331, #2676).
-fn object_like<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> bool {
-    match ty.kind() {
-        ty::Adt(..)
-            if crate::recognition::rc_pointee(tcx, ty).is_some()
-                || crate::recognition::weak_pointee(tcx, ty).is_some()
-                || crate::representation::one_valued(tcx, ty)
-                || crate::recognition::is_type_id_type(tcx, ty) =>
-        {
-            false
-        }
-        ty::Adt(adt, _) => {
-            !adt.is_box()
-                && ![LangItem::String, LangItem::Option]
-                    .into_iter()
-                    .any(|item| tcx.is_lang_item(adt.did(), item))
-        }
-        ty::Tuple(items) => !items.is_empty(),
-        ty::Array(..) | ty::Slice(_) => true,
-        _ => false,
-    }
-}
-
 /// Each object-like type a `ref mut` binding of `pat` is a part of, which
 /// a write through it changes in place, into `mutated`, an enum's variant's
 /// too; and whether `pat` holds one.
 fn ref_mut_holders<'tcx>(
-    tcx: TyCtxt<'tcx>,
+    objects: &Objects<'_, 'tcx>,
     pat: &rustc_middle::thir::Pat<'tcx>,
     mutated: &mut IndexSet<Ty<'tcx>>,
 ) -> bool {
@@ -530,13 +525,13 @@ fn ref_mut_holders<'tcx>(
     }
     let parts = subpatterns
         .into_iter()
-        .fold(false, |any, sub| ref_mut_holders(tcx, sub, mutated) | any);
+        .fold(false, |any, sub| ref_mut_holders(objects, sub, mutated) | any);
     if parts
         && !matches!(
             pat.kind,
             PatKind::Binding { .. } | PatKind::Deref { .. } | PatKind::Or { .. }
         )
-        && object_like(tcx, pat.ty.peel_refs())
+        && objects.may_be_written_in_place(pat.ty.peel_refs())
     {
         mutated.insert(pat.ty.peel_refs());
     }
@@ -587,16 +582,6 @@ pub(crate) fn generic_copy_is_itself<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> b
 /// stepping one (#2540).
 pub(crate) fn generic_clone_is_itself<'tcx>(tcx: TyCtxt<'tcx>, counted: &super::Counted<'tcx>, ty: Ty<'tcx>) -> bool {
     clones_itself(tcx, counted, ty) && !placed_by_generic_code(tcx, ty)
-}
-
-/// Whether generic code may hold a value of `ty`, one JS holds as itself
-/// (`copies_itself`), in a place of its own, as it does an iterator that's
-/// no object (`Form::Placed`, `placed_iterator`'s of such a type, #2255):
-/// a copy or a clone of the place is a new place, never the place itself.
-fn placed_by_generic_code<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> bool {
-    let iterator = crate::recognition::std_item(tcx, crate::recognition::StdItem::Iterator);
-    matches!(ty.kind(), ty::Adt(..))
-        && crate::recognition::trait_holds_in(tcx, ty::TypingEnv::fully_monomorphized(), ty, iterator) == Some(true)
 }
 
 /// The type parameters whose `Clone` bound takes its dictionary, `TClone`,

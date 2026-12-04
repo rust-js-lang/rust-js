@@ -190,8 +190,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a `&mut` to a class's flattened state is the class's object, so what it's lent to writing it whole `$assign`s the chunk, deleting its `name` and `reads` (#478)",
     file: "crates/rust-js-lower/src/representation/mut_ref.rs",
-    find: "|| self.counted_weak(ty).is_some() || self.is_flattened_state(ty);\n",
-    replace: "|| self.counted_weak(ty).is_some();\n",
+    find: "let shared = self.objects().shared_by_owners(ty) || self.is_flattened_state(ty);\n",
+    replace: "let shared = self.objects().shared_by_owners(ty);\n",
     tests: ["test/corpus.test.ts", "-t", "^flattened_state_lent_mut.rs$"],
   },
   {

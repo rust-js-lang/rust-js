@@ -3,4 +3,4 @@
 # compares their JS with what it committed, and each push that changes the
 # bindings `cargo check`s it (react-in-rust.yml). A change to its JS that's
 # intended is accepted by moving this to the port's commit that has it.
-6d0a7a18141bd83a8fc58fef9dc5c8930cce4daa
+2ee67eccf53dba206d921c87b0112ba02f524e42

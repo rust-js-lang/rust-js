@@ -520,3 +520,12 @@ captures alone, `|| p.0 -= Wrapping(2)`, rebinds its captured variable
 and never writes the part (#2712, a wrong answer, the lowering's); a
 `Vec`'s element's, `v[i] += Wrapping(6)`, refused (#2711); and generic
 code's `op=` given a `Wrapping`, refused (#2710).
+
+## Amendment: the analysis asks the representation whether a type is an object (2026-12-05, #2685)
+
+Which types the mutation set holds, a write of one changing an object in
+place, is the representation's answer, `Objects::may_be_written_in_place`
+(ADR [0000](1218-one-answer-of-whether-a-value-is-an-object.md)), never the
+analysis's own rule of a type's kind, which took a `Copy` struct's
+`Duration`, a number, for an object, so `a.d += d` left out the struct's
+copy.

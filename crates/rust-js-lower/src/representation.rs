@@ -4,7 +4,6 @@
 //! `copies.rs`'s, and what can be represented `support.rs`'s.
 
 use super::bindings::{self, field_key};
-use super::recognition::StdItem;
 use super::{FnCx, R, Shape};
 use crate::temporary_names::Role;
 use rust_js_program::collections::IndexSet;
@@ -28,6 +27,7 @@ pub use cells::property_of;
 mod consts;
 mod mut_ref;
 mod nones;
+mod objects;
 mod options;
 mod variants;
 
@@ -35,6 +35,8 @@ pub(crate) use cells::{field_cell, property_of_cell};
 pub use consts::{StdZeroSized, const_js, zero_sized_js};
 use consts::{Units, const_js_by};
 pub use mut_ref::{MutRefForm, SignatureForms, held_ts};
+pub use objects::Objects;
+pub(crate) use objects::placed_by_generic_code;
 pub use options::{NoneForm, NonePlace, Writers, may_look_like_none, none_form, null_params, payload_through};
 
 impl<'a, 'tcx> FnCx<'a, 'tcx> {
@@ -191,11 +193,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     }
 
     /// A type that's the value it holds, which it always does: a
-    /// `ManuallyDrop`, what `pin!` pins. Not a `MaybeUninit`, which may hold
-    /// none yet, a cell to be written (ADR 0332).
+    /// `ManuallyDrop`, what `pin!` pins (`Objects::always_holds`).
     pub(crate) fn always_holds(&self, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
-        self.transparent(ty)
-            .filter(|_| self.recognition().uninit_of(ty).is_none())
+        self.objects().always_holds(ty)
     }
 
     /// A JS function: a closure, a function, a `dyn Fn` and the like, or a
@@ -212,86 +212,28 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
     }
 
-    /// Is a `ty` value a JS object? Then a reference to it, even `&mut`, can
-    /// be the object itself: changes through it change the one object (ADR 0025).
-    /// A value that a `&mut` to must be a box to change (ADR 0072): one that
-    /// isn't a JS object, as a `String`, a number or a fieldless enum is.
-    pub fn is_object(&self, ty: Ty<'tcx>) -> bool {
-        // An `impl Trait` a function returns is the value it stands for: a
-        // `&mut` to an `impl Iterator`'s array is the array.
-        let ty = self.reveal(ty);
-        // What's the value it holds is an object as that value is: a
-        // `&mut` to a transparent struct of an array is the array (ADR 0584).
-        if let Some(held) = self.always_holds(ty) {
-            return self.is_object(held);
+    /// What's asked of a type's JS value, of this body's recognition and
+    /// the crate's `Rc`s counted: the one answer of whether it's a JS
+    /// object, which the analysis asks too (#2685).
+    // helper: the owner's answers, of this body's recognition
+    pub(crate) fn objects(&self) -> Objects<'_, 'tcx> {
+        Objects {
+            recognition: self.recognition(),
+            counted: self.krate.counted,
         }
-        matches!(self.shape(ty), Shape::Object(_) | Shape::Array(_))
-            || self.is_js_object(ty)
-            // A slice or an array is a JS array: `&mut` to one, as `sort` takes, is it.
-            || ty.is_slice()
-            // A `dyn Iterator` is a JS iterator, which steps itself.
-            || self.recognition().is_dyn_iter(ty)
-            || ty.is_array()
-            || [StdItem::Cell, StdItem::RefCell, StdItem::Atomic, StdItem::OnceCell, StdItem::LazyCell]
-                .into_iter()
-                .any(|item| self.is_std_type(ty, item))
-            // A counted `Rc`, and its `Weak`, are `{ value, strong, weak }` (ADR 0320).
-            || self.counted_rc(ty).is_some()
-            || self.counted_weak(ty).is_some()
-            // A lock, and a guard, which is its cell (ADR 0328).
-            || self.recognition().is_borrowed_cell(ty)
-            || self.is_guard(ty)
-            || self.is_vec_like(ty)
-            || self.is_map(ty)
-            // A union, the object of the field it holds (ADR 0406).
-            || self.is_union(ty)
-            // A `dyn` that's a pair is an object (ADR 0049): a `&mut` to one
-            // is the pair, whose `value` its `&mut self` methods write.
-            || matches!(ty.kind(), ty::Dynamic(..)) && self.is_pair_dyn(ty)
-            // An enum each of whose variants has fields: each is an object
-            // (ADR 0033). One with a fieldless variant isn't, the crate's,
-            // std's, `Bound`'s `Unbounded`, or serde_json's `Value`'s `Null`
-            // (ADR 0083): that variant is a string, which can't become
-            // another in place, so `*r = ..` is its place's, as a number's
-            // is (ADR 0147). `Option` is its value itself (ADR 0030), not an
-            // object.
-            || matches!(ty.kind(), ty::Adt(adt, args) if adt.is_enum()
-                && !self.tcx.is_lang_item(adt.did(), LangItem::Option)
-                // An untagged enum is its payload (ADR 0214), which `*r = v`
-                // can't make another's in place: a number isn't an object,
-                // an array no plain object, and a class's instance keeps its
-                // prototype (#347). A `&mut` to one is a place; but to one
-                // each of whose values is an array it holds itself, the
-                // array, which `*r = v` makes `v`'s items (rd490).
-                && (!bindings::is_untagged(self.tcx, adt.did())
-                    || super::untagged::arrays_in_place(self.tcx, *adt, args))
-                && adt.variants().iter().all(|v| !v.fields.is_empty()))
     }
 
-    /// Each variant's payload of `ty`, an untagged enum, `None` where one has
-    /// none, its name's string or `undefined` (ADR 0676), or `ty` is no such
-    /// enum.
-    fn untagged_payloads(&self, ty: Ty<'tcx>) -> Option<Vec<Ty<'tcx>>> {
-        let (adt, args) = super::untagged::untagged_adt(self.tcx, self.reveal(ty))?;
-        (adt.variants().iter())
-            .map(|v| match v.fields.iter().collect::<Vec<_>>()[..] {
-                [field] => Some(field.ty(self.tcx, args).skip_normalization()),
-                _ => None,
-            })
-            .collect()
+    /// Is a `ty` value a JS object? Then a reference to it, even `&mut`, can
+    /// be the object itself (ADR 0025); one that isn't, a `&mut` to it a box
+    /// (ADR 0072): `Objects::is_object`.
+    pub fn is_object(&self, ty: Ty<'tcx>) -> bool {
+        self.objects().is_object(ty)
     }
 
-    /// Might a `ty` value be a JS object something changes in place? An
-    /// object, or an enum with a fieldless variant: not an object for a `&mut`
-    /// (ADR 0147), its variants with fields are objects all the same.
+    /// Might a `ty` value be a JS object something changes in place?
+    /// `Objects::may_be_object`.
     pub(super) fn may_be_object(&self, ty: Ty<'tcx>) -> bool {
-        self.is_object(ty)
-            || matches!(self.reveal(ty).kind(), ty::Adt(adt, _) if adt.is_enum()
-                && !self.tcx.is_lang_item(adt.did(), LangItem::Option)
-                && !bindings::is_untagged(self.tcx, adt.did())
-                && adt.variants().iter().any(|v| !v.fields.is_empty()))
-            // An untagged enum's, its payload, where one may be an object.
-            || self.untagged_payloads(ty).is_some_and(|payloads| payloads.iter().any(|&p| self.may_be_object(p)))
+        self.objects().may_be_object(ty)
     }
 
     /// Field `field` of `base`, a `ty` enum's `variant`, as the enum holds
@@ -339,42 +281,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             .collect()
     }
 
-    /// How a struct or tuple type looks in JS.
+    /// How a struct or tuple type looks in JS: `Objects::shape`.
     pub fn shape(&self, ty: Ty<'tcx>) -> Shape<'tcx> {
-        if let Some(held) = self.always_holds(ty) {
-            return self.shape(held);
-        }
-        // A path is its text, a string (ADR 0173), whatever its fields, and a
-        // `TypeId` its type's key, a string too (ADR 0331, #2676); and a
-        // struct of std's that's a number, a `Duration`'s nanoseconds (ADRs
-        // 0177, 0188, 0447), or a qualified getrandom's error, its code
-        // (#2326), has none in JS.
-        if self.is_std_wrapper(ty)
-            || self.is_js_object(ty)
-            || self.recognition().is_symbol_for(ty)
-            || self.recognition().is_path_like(ty)
-            || self.recognition().is_type_id(ty)
-            || Num::of(ty).is_some()
-            || self.recognition().getrandom_error(ty).is_some()
-        {
-            return Shape::Other;
-        }
-        match ty.kind() {
-            ty::Tuple(tys) if !tys.is_empty() => Shape::Array(tys.to_vec()),
-            ty::Adt(adt, args) if adt.is_struct() => {
-                let variant = adt.non_enum_variant();
-                let fields = variant
-                    .fields
-                    .iter()
-                    .map(|f| (field_key(self.tcx, f), self.field_ty(f, args)));
-                match variant.ctor_kind() {
-                    _ if numbered_struct(*adt) => Shape::Array(fields.map(|(_, ty)| ty).collect()),
-                    None => Shape::Object(fields.collect()),
-                    Some(CtorKind::Fn | CtorKind::Const) => Shape::Other,
-                }
-            }
-            _ => Shape::Other,
-        }
+        self.objects().shape(ty)
     }
 
     /// Field `i` of `ty`, a struct, as rustc declares it, which `shape`

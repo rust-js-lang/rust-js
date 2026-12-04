@@ -361,7 +361,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
         // A counted `Rc` or its `Weak`, an object its owners share (ADR 0523), or a
         // flattened state, its class's keys (#478): a `&mut` to one is a cell.
-        let shared = self.counted_rc(ty).is_some() || self.counted_weak(ty).is_some() || self.is_flattened_state(ty);
+        let shared = self.objects().shared_by_owners(ty) || self.is_flattened_state(ty);
         // Its own function's types in its own terms, another's in that one's.
         let typing_env = match param_env == self.typing_env.param_env {
             true => self.typing_env,

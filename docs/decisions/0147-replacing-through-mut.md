@@ -388,3 +388,12 @@ Case unit_struct_written_by_generic_code_clones_itself runs against native
 Rust. Before the fix it was refused (`keep(&mut m)`'s `{ clone: (value) =>
 value }`, and a `take_while_ref`-like adapter over a unit-struct iterator).
 Mutation `unit-struct-object-like` (`analysis/mutation.ts`) is caught.
+
+## Amendment: the analysis asks the representation whether a type is an object (2026-12-05, #2685)
+
+Which types the mutation set holds, a write of one changing an object in
+place, is the representation's answer, `Objects::may_be_written_in_place`
+(ADR [0000](1218-one-answer-of-whether-a-value-is-an-object.md)), never the
+analysis's own rule of a type's kind, which took a `Copy` struct's
+`Duration`, a number, for an object, so `a.d += d` left out the struct's
+copy.

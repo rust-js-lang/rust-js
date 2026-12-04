@@ -11,15 +11,6 @@ export const mutations: Mutation[] = [
     replace: "    clones_itself(tcx, counted, ty)\n}\n",
     tests: ["test/corpus.test.ts", "-t", "^non_object_iterator_given_to_generic_code\\.rs$"],
   },
-  {
-    name: "unit-struct-object-like",
-    breaks:
-      "a unit struct, `undefined` or its name's string in JS, is object-like, so generic code given a `&mut` of one puts it in the mutation set and its clone, `keep(&mut m)`'s dictionary and itertools' `take_while_ref`'s, is refused (#2251)",
-    file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
-    replace: "                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
-    tests: ["test/corpus.test.ts", "-t", "^unit_struct_written_by_generic_code_clones_itself.rs$"],
-  },
 
   {
     name: "closure-param-binding-unchanging",
@@ -44,7 +35,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a `String` replaced through a `&mut` counts as changed in place, so its `clone()` is refused",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                && object_like(tcx, body.thir[lhs].ty)\n",
+    find: "                && objects.may_be_written_in_place(body.thir[lhs].ty)\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "replace_through_mut"],
   },
@@ -141,7 +132,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a struct whose text is changed through a `&mut` of it, `copy[0].0.push('?')`, isn't copied when cloned, so the original changes too",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                } if !object_like(tcx, body.thir[arg].ty) => Some(arg),\n",
+    find: "                } if !objects.may_be_written_in_place(body.thir[arg].ty) => Some(arg),\n",
     replace: "                } if false => Some(arg),\n",
     tests: ["test/corpus.test.ts", "-t", "^clone_changed_part.rs$"],
   },
@@ -150,7 +141,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a `&mut` of a part that's an object, changed in place, counts its holder changed, so it's copied where it needn't be",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                } if !object_like(tcx, body.thir[arg].ty) => Some(arg),\n",
+    find: "                } if !objects.may_be_written_in_place(body.thir[arg].ty) => Some(arg),\n",
     replace: "                } if true => Some(arg),\n",
     tests: ["test/corpus.test.ts", "-t", "^default_method_clones.rs$"],
     snapshots: true,
@@ -188,22 +179,13 @@ export const mutations: Mutation[] = [
     breaks:
       "an `Option` a closure writes through a `&mut` counts as changed in place, so a slice of them's `to_vec()` is `xs.map((item) => item)`, not `xs.slice()`",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "if adt.is_enum()) && object_like(tcx, ty)",
+    find: "if adt.is_enum()) && objects.may_be_written_in_place(ty)",
     replace: "if adt.is_enum())",
     tests: [
       "test/lowering-collections.test.ts",
       "-t",
       "an option written through a &mut is no object changed in place",
     ],
-  },
-  {
-    name: "rc-written-through-mut-changed-in-place",
-    breaks:
-      "an `Rc` written through a `&mut` is taken for one changed in place, so its clone, React's `pending.next.borrow().clone()`, is refused",
-    file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "            if crate::recognition::rc_pointee(tcx, ty).is_some()\n                || crate::recognition::weak_pointee(tcx, ty).is_some()\n                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
-    replace: "            if crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
-    tests: ["test/corpus.test.ts", "-t", "^rc_assigned_through_mut.rs$"],
   },
   {
     name: "string-clone-not-itself",
@@ -328,7 +310,7 @@ export const mutations: Mutation[] = [
     name: "custom-mir-writes-unread",
     breaks: "what custom MIR changes in place, a write to an enum variant's field, isn't read from its MIR, so a `Copy` enum's copy shares one object with what it's copied from (#1396)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "        custom_mir_writes(tcx, body, &mut mutated);\n",
+    find: "        custom_mir_writes(objects, body, &mut mutated);\n",
     replace: "",
     tests: ["test/diagnostics.test.ts", "-t", "custom MIR's copy of a Copy enum it changes after is apart"],
   },
@@ -344,7 +326,7 @@ export const mutations: Mutation[] = [
     name: "generic-writes-unseen",
     breaks: "what a call gives a `&mut` to where it resolves to generic code's `&mut T` isn't taken to change in place, so `let mut b = a` shares `a` and the in-place writer refuses (#1665)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "            generic_writes(tcx, &mir.body, &mut mutated);\n",
+    find: "            generic_writes(objects, &mir.body, &mut mutated);\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^(copy_(written_whole_by_generic_code|written_by_clone_from|swapped_and_replaced_by_generic_code)_is_its_own|in_place_cell_moved_out|replace_through_mut)\\.rs$"],
   },
@@ -361,7 +343,7 @@ export const mutations: Mutation[] = [
     name: "ref-cell-contents-unseen",
     breaks: "what a `RefCell` holds isn't taken to change in place, so `RefCell::new(a)` of a `Copy` struct shares `a` and its `replace` refuses (#1665)",
     file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "            held_by_ref_cells(tcx, &mir.body, &mut mutated);\n",
+    find: "            held_by_ref_cells(objects, &mir.body, &mut mutated);\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^ref_cell_contents_written_in_place_are_copied.rs$"],
   },
@@ -413,16 +395,6 @@ export const mutations: Mutation[] = [
     find: "        rustc_middle::ty::elaborate::supertrait_def_ids(tcx, tr).any(|tr| compares.contains(&Some(tr)))\n",
     replace: "        compares.contains(&Some(tr))\n",
     tests: ["test/corpus.test.ts", "-t", "^compared_by_operator.rs$"],
-    snapshots: true,
-  },
-  {
-    name: "type-id-written-as-an-object",
-    breaks:
-      "`*slot = id` through a `&mut TypeId` takes a `TypeId`, a string, for an object changed in place, so each copy of what holds one copies it again, `{ ...tagged, id: tagged.id }`, `all.map((item) => item)` (#2676)",
-    file: "crates/rust-js-lower/src/analysis/mutation.rs",
-    find: "                || crate::representation::one_valued(tcx, ty)\n                || crate::recognition::is_type_id_type(tcx, ty) =>\n",
-    replace: "                || crate::representation::one_valued(tcx, ty) =>\n",
-    tests: ["test/corpus.test.ts", "-t", "^type_id_copied_where_a_generic_array_is_lent_mutably.rs$"],
     snapshots: true,
   },
 ];

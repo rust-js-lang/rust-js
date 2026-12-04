@@ -37,7 +37,7 @@ function main() {
     lists[i] = new Array(n).fill(item);
   }
   console.log(`[${lists.map((item) => `[${item.join(", ")}]`).join(", ")}]`);
-  const named = Array.from({ length: 2 }, () => EMPTY);
+  const named = new Array(2).fill(EMPTY);
   named[1] = "n";
   console.log(`${named[1]}`);
 }

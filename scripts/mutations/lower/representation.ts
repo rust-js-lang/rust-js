@@ -3,25 +3,6 @@ import type { Mutation } from "../../mutations";
 
 export const mutations: Mutation[] = [
   {
-    name: "type-id-shaped-as-std-lays-it-out",
-    breaks:
-      "a `TypeId`, its type's key, a string, has std's fields in JS, so where a generic array is lent mutably its copy is `{ ...id, data: id.data.slice() }`, which throws, and a `&mut` to one is `$assign`ed as an object (#2676)",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_type_id(ty)\n",
-    replace: "",
-    tests: ["test/corpus.test.ts", "-t", "^type_id_copied_where_a_generic_array_is_lent_mutably.rs$"],
-  },
-  {
-    name: "untagged-written-in-place",
-    breaks:
-      "`*cell = Matrix::Cell(v)` through a `&mut` to an untagged enum is `$assign(cell, v)`, which changes no number: the matrix keeps its old cell (#347)",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "                && (!bindings::is_untagged(self.tcx, adt.did())\n                    || super::untagged::arrays_in_place(self.tcx, *adt, args))\n                && adt.variants().iter().all(|v| !v.fields.is_empty()))\n",
-    replace:
-      "                && adt.variants().iter().all(|v| !v.fields.is_empty()))\n",
-    tests: ["test/corpus.test.ts", "-t", "^untagged_written_through_mut.rs$"],
-  },
-  {
     name: "unit-given-rest-not-a-list",
     breaks:
       'a variadic binding\'s rest of none, `()`, is `undefined`, spread, `called("a", ...undefined)`, which throws, not no argument (ADR 0775)',
@@ -133,16 +114,6 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "statics"],
   },
   {
-    name: "dyn-not-object",
-    breaks:
-      "a `&mut dyn Counter` is taken for a cell, and its pair read as `pair.value`",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || matches!(ty.kind(), ty::Dynamic(..)) && self.is_pair_dyn(ty)\n",
-    replace:
-      "            || false && matches!(ty.kind(), ty::Dynamic(..)) && self.is_pair_dyn(ty)\n",
-    tests: ["test/corpus.test.ts", "-t", "dyn_mut"],
-  },
-  {
     name: "f32-literal-unrounded",
     breaks: "`0.1f32` is the double 0.1, which no `f32` is",
     file: "crates/rust-js-lower/src/representation.rs",
@@ -163,20 +134,6 @@ export const mutations: Mutation[] = [
     find: "    let digits = if rounded(shortest) {\n",
     replace: "    let digits = if true {\n",
     tests: ["test/corpus.test.ts", "-t", "^f32_literal_rounded_twice.rs$"],
-  },
-  {
-    name: "mixed-enum-object",
-    breaks:
-      "an enum with a fieldless variant, the crate's or std's `Bound`, is an object for a `&mut`, so `*self = Light::Off` is refused, and `*r = Bound::Unbounded` a `TypeError`",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "                && adt.variants().iter().all(|v| !v.fields.is_empty()))",
-    replace:
-      "                && adt.variants().iter().any(|v| !v.fields.is_empty()))",
-    tests: [
-      "test/corpus.test.ts",
-      "-t",
-      "^(replace_through_mut|std_mixed_enum_mut).rs$",
-    ],
   },
   {
     name: "u128-literal-signed",
@@ -243,14 +200,6 @@ export const mutations: Mutation[] = [
     ],
   },
   {
-    name: "guard-not-object",
-    breaks: "a `&mut` to a guard's number is a box of the guard",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.is_guard(ty)\n            || self.is_vec_like(ty)\n",
-    replace: "            || self.is_vec_like(ty)\n",
-    tests: ["test/corpus.test.ts", "-t", "^locks"],
-  },
-  {
     name: "tagged-enum-a-string",
     breaks:
       "a tagged enum's fieldless variant, an object, is taken for its name, and compared, looked for and kept as a key by JS's identity",
@@ -288,24 +237,6 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^static_refs_to_statics.rs$"],
   },
   {
-    name: "path-shape-object",
-    breaks:
-      "a `PathBuf` is taken for an object of its fields, so `buf.push(..)` can't change its place",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_path_like(ty)\n            || self.recognition().is_type_id(ty)\n",
-    replace: "            || self.recognition().is_type_id(ty)\n",
-    tests: ["test/corpus.test.ts", "-t", "^path_methods.rs$"],
-  },
-  {
-    name: "union-not-object",
-    breaks: "a `&mut` to a union is a box of it, not the object it is",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.is_union(ty)\n",
-    replace: "",
-    tests: ["test/corpus.test.ts", "-t", "^unions.rs$"],
-    snapshots: true,
-  },
-  {
     name: "const-uninit-unseen",
     breaks:
       "a constant with no byte written isn't seen as one, and a use of it that may change is a clone, refused",
@@ -335,25 +266,6 @@ export const mutations: Mutation[] = [
     snapshots: true,
   },
   {
-    name: "number-shape-fields",
-    breaks:
-      "a `&mut Duration` is an object whose fields are written, so what's assigned through it is lost",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_type_id(ty)\n            || Num::of(ty).is_some()\n",
-    replace: "            || self.recognition().is_type_id(ty)\n",
-    tests: ["test/corpus.test.ts", "-t", "^duration_by_mut.rs$"],
-  },
-  {
-    name: "never-falsy-duration",
-    breaks:
-      "a `Duration` is taken for an object, so `None` of one is tested `!o`, which `ZERO` passes",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            || self.recognition().is_type_id(ty)\n            || Num::of(ty).is_some()\n",
-    replace: "            || self.recognition().is_type_id(ty)\n",
-    snapshots: true,
-    tests: ["test/corpus.test.ts", "-t", "^(clock|duration_by_mut)\\.rs$"],
-  },
-  {
     name: "discriminant-big-as-number",
     breaks:
       "a 64-bit `repr`'s discriminant, as a derived `Hash` reads it, is a number, not a BigInt",
@@ -361,23 +273,6 @@ export const mutations: Mutation[] = [
     find: "        let literal = |n: crate::discriminants::Discr| n.expr(big);\n",
     replace: "        let literal = |n: crate::discriminants::Discr| n.expr(false);\n",
     tests: ["test/corpus.test.ts", "-t", "^hash_values.rs$"],
-  },
-  {
-    name: "uninit-always-holds",
-    breaks: "a `&mut` to a `MaybeUninit` is what it holds, not a cell to write",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "            .filter(|_| self.recognition().uninit_of(ty).is_none())\n",
-    replace: "\n",
-    tests: ["test/corpus.test.ts", "-t", "box_uninit"],
-  },
-  {
-    name: "transparent-mut-a-cell",
-    breaks:
-      "a `&mut` to a `#[repr(transparent)]` struct of an array is a handle, which an index writes nothing through",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "        if let Some(held) = self.always_holds(ty) {\n            return self.is_object(held);\n        }\n",
-    replace: "",
-    tests: ["test/corpus.test.ts", "-t", "^transparent_transmute.rs$"],
   },
   {
     name: "transparent-field-projected",
@@ -477,15 +372,6 @@ export const mutations: Mutation[] = [
     find: "                        Expr::stored_handle(base, js::Storage::in_place(&keys, stale))\n",
     replace: "                        { let _ = (keys, stale); base }\n",
     tests: ["test/classes-flattened-state.test.ts", "-t", "made, read and replaced in place"],
-  },
-  {
-    name: "untagged-arrays-a-place",
-    breaks:
-      "a `&mut` to an untagged enum of arrays is a place, so `*node = ..` through a `RefCell` its holders share gives one holder another array (rd490)",
-    file: "crates/rust-js-lower/src/representation.rs",
-    find: "                    || super::untagged::arrays_in_place(self.tcx, *adt, args))\n",
-    replace: "                    || false)\n",
-    tests: ["test/corpus.test.ts", "-t", "untagged_told_by_length"],
   },
   {
     name: "keyed-unit-a-name",

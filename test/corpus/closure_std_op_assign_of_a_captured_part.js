@@ -222,7 +222,7 @@ function main() {
     d: 1500n * 1000000n,
     runs: 0,
   };
-  const start = { ...timed, d: timed.d };
+  const start = { ...timed };
   function tick() {
     timed.d = $durationAdd(timed.d, 250n * 1000000n);
     timed.d = $durationSub(timed.d, 100n * 1000000n);

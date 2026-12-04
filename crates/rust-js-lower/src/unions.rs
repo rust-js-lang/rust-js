@@ -19,12 +19,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// crate rust-js compiles: not std's `MaybeUninit`, which is what it
     /// holds (ADR 0332).
     fn union_of(&self, ty: Ty<'tcx>) -> Option<(ty::AdtDef<'tcx>, ty::GenericArgsRef<'tcx>)> {
-        match *ty.kind() {
-            ty::Adt(adt, args) if adt.is_union() && self.krate.foreign.compiled_by_rust_js(adt.did()) => {
-                Some((adt, args))
-            }
-            _ => None,
-        }
+        compiled_union(self.krate.foreign, ty)
     }
 
     /// Whether `ty` is a union, whose fields are read and written as this
@@ -131,5 +126,18 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// one it holds without saying so: not yet.
     pub fn union_field_borrowed(&self, span: Span) -> R<Expr> {
         Err(refuse(self.tcx, span, Refused::Feature("a `&mut` to a union's field")))
+    }
+}
+
+/// `ty`'s union definition and its arguments, if it's a union of a crate
+/// rust-js compiles: not std's `MaybeUninit`, which is what it holds (ADR
+/// 0332). What `FnCx::union_of` and the representation's objects ask.
+pub(crate) fn compiled_union<'tcx>(
+    foreign: &crate::library::Foreign<'_, 'tcx>,
+    ty: Ty<'tcx>,
+) -> Option<(ty::AdtDef<'tcx>, ty::GenericArgsRef<'tcx>)> {
+    match *ty.kind() {
+        ty::Adt(adt, args) if adt.is_union() && foreign.compiled_by_rust_js(adt.did()) => Some((adt, args)),
+        _ => None,
     }
 }

@@ -1085,7 +1085,11 @@ pub fn analyze_crate<'a, 'tcx>(
     // What each function only calls reach is given at its calls, for the
     // MIR intervals (ADR 1137, M2b-2).
     given_parameters(tcx, &calls, &only_called);
-    let mutated = mutated_types(tcx, all_bodies);
+    let objects = crate::representation::Objects {
+        recognition,
+        counted: &counted,
+    };
+    let mutated = mutated_types(objects, all_bodies);
     // Less what the session forgets of it, to see that a write in place
     // refuses where its copies are left out (#1665): each type printed only
     // where one is forgotten, as printing one walks every crate's modules
