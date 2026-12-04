@@ -12,7 +12,8 @@
 // randomness, the file system or its environment as it runs (the corpus's
 // directives, test/corpus-cases.ts, the one reading of them; a case that
 // names such an API is held to the mark by test/native-outcomes.test.ts);
-// not one stopped by its time or its memory; and not a run asked for
+// not one stopped by its time or its memory, nor one whose directory was
+// taken from under it (`disturbed`); and not a run asked for
 // afresh, the metamorphic net's runs again of a hash table's seed. Where
 // `RUST_JS_NATIVE_RECHECK` gives a share, the nightly's 0.02, a kept run
 // is built and run again too, and one that never says what was kept fails
@@ -46,8 +47,10 @@ export function keptRun(key: string, store = nativeOutcomes): Run | undefined {
 }
 
 /** `run`, of the program `key` whose kept build is `build`, kept beside
- * what the build read: not one stopped by its time or memory, and not
- * below the disk's floor, `free`'s answer. Made whole, then moved in. */
+ * what the build read: not one stopped by its time or memory, nor one
+ * whose directory was taken from under it, `disturbed` (`runProcess`,
+ * #2703), and not below the disk's floor, `free`'s answer. Made whole,
+ * then moved in. */
 export function keepRun(key: string, build: string, run: Run, store = nativeOutcomes, free?: () => number) {
   if (run.stopped || !existsSync(join(build, "inputs.json"))) return;
   mkdirSync(store, { recursive: true });

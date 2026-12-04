@@ -3,7 +3,7 @@
 // stderr, and how its `main` ends, as the oracle says it (ADR 0088).
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 
@@ -37,9 +37,11 @@ export function callInNode(modules: Record<string, string>, calls: Call[], dir: 
  * (`Exit`), how it ended, and how long it took, of one this process ran;
  * `stopped` where it didn't end by itself, but was stopped: past its time
  * or its output's or memory's limit, or killed (`stopped`), so what it
- * printed is a cut run's, no program's whole answer (#1252); `unplaced`
- * where its hook text says no place (`unplaced`). */
-export type Run = { stdout: string; stderr: string; bytes: Exit["bytes"]; outcome: Outcome | string; ms?: number; stopped?: boolean; unplaced?: boolean };
+ * printed is a cut run's, no program's whole answer (#1252), or where its
+ * directory was taken from under it, `disturbed` then too (`runProcess`),
+ * no verdict of the program at all (#2703); `unplaced` where its hook text
+ * says no place (`unplaced`). */
+export type Run = { stdout: string; stderr: string; bytes: Exit["bytes"]; outcome: Outcome | string; ms?: number; stopped?: boolean; disturbed?: boolean; unplaced?: boolean };
 
 // A case runs for at most this long, so one that never ends fails instead
 // of stopping the suite, and is compiled for at most the other, natively or
@@ -60,17 +62,27 @@ const compileTimeout = Number(process.env.RUST_JS_COMPILE_TIMEOUT ?? 120_000);
  * SIGABRT (#847, #1193). A panic's message and where it was raised are its
  * hook's text, compared as the rest of stderr is. Or how it was stopped:
  * past its time, its output's limit, or its memory share, which natively
- * its watchdog says beside `at` (`nativeCommand`), or killed. It runs in
- * `at`, a directory of its own, empty as it starts, as a user runs a
- * program in a folder: what it writes there, a file of `fs`'s, is its
- * own run's. */
+ * its watchdog says beside its directory (`nativeCommand`), or killed. It
+ * runs in a directory of its own, its process's in `at` (`runDir`), empty as it
+ * starts and gone as it ends, as a user runs a program in a folder: what
+ * it writes there, a file of `fs`'s, is its own run's. Two processes that
+ * run in one `at` at once, a case's two builds run by hand, ran in one
+ * directory, and each emptied it under the other (#2703). A run whose
+ * directory was removed or replaced as it ran is `disturbed`: what it said
+ * is no program's answer, a shell's `getcwd` noise say, and it's never
+ * kept (`keepRun`, of no run `stopped`). */
 export function runProcess(cmd: string[], at: string, limit = timeout): Run {
+  const own = runDir(at);
   const overgrown = pastShareMark(at);
   rmSync(overgrown, { force: true });
-  rmSync(at, { recursive: true, force: true });
-  mkdirSync(at, { recursive: true });
+  rmSync(own, { recursive: true, force: true });
+  mkdirSync(own, { recursive: true });
+  const made = statSync(own).ino;
   const started = performance.now();
-  const p = runSync(cmd, at, limit, { RUST_BACKTRACE: undefined });
+  const p = runSync(cmd, own, limit, { RUST_BACKTRACE: undefined });
+  const ms = performance.now() - started;
+  const undisturbed = statSync(own, { throwIfNoEntry: false })?.ino === made;
+  rmSync(own, { recursive: true, force: true });
   const { stdout } = p;
   // A thread's OS id, which native Rust names it by in a panic's hook and
   // a stack overflow's abort, `thread 'main' (174910222) panicked at`, and
@@ -78,11 +90,12 @@ export function runProcess(cmd: string[], at: string, limit = timeout): Run {
   const unnamed = (text: string) => text.replace(/(thread '[^']*') \(\d+\)/g, "$1");
   const stderr = unnamed(p.stderr);
   const bytes = { ...p.bytes, stderr: Buffer.from(unnamed(p.bytes.stderr.toString("latin1")), "latin1") };
-  const ms = performance.now() - started;
   const ran = (outcome: Outcome | string): Run => ({ stdout, stderr, bytes, outcome, ms });
+  if (!undisturbed) return { ...ran(`disturbed: its directory, ${own}, was removed or replaced as it ran, so what it said isn't the program's: run it again`), stopped: true, disturbed: true };
   // Killed by its watchdog, `nativeCommand`'s, past its memory share (#1515).
   if (existsSync(overgrown)) {
     const held = Number(readFileSync(overgrown, "utf8")) / 2 ** 20;
+    rmSync(overgrown, { force: true });
     return { ...ran(`stopped past its memory share, ${Math.round(held)} MB of ${Math.round(nativeShare() / 2 ** 20)} MB`), stopped: true };
   }
   if (p.signal === "SIGABRT" && !p.timedOut) return ran(aborted);
@@ -246,8 +259,14 @@ export function nativeShare(): number {
 }
 let nativeShareBytes: number | undefined;
 
-/** Where `memory-watch` says a run in `at` held past its share: beside it. */
-const pastShareMark = (at: string) => `${at}.past-share`;
+/** The directory a run of this process runs in, in `at`: its own, by its
+ * pid, so a run of another process in the same `at` at once never empties
+ * it (#2703); one process's runs are one at a time (`runSync`). */
+export const runDir = (at: string) => join(at, String(process.pid));
+
+/** Where `memory-watch` says a run in `at` held past its share: beside its
+ * directory. */
+const pastShareMark = (at: string) => `${runDir(at)}.past-share`;
 
 /** The watchdog `nativeCommand` runs beside a native program on macOS,
  * test/memory-watch.rs, built once and kept as a native program is. */
@@ -472,6 +491,17 @@ export function agree(a: Run, b: Run): boolean {
     typeof b.outcome !== "string" &&
     same(a.outcome, b.outcome)
   );
+}
+
+/** What a case's native run and its JS's say of it, as it's run by hand
+ * (scripts/run-case.ts): whether they `agree`; or, where either's
+ * directory was taken from under it (`disturbed`), nothing of the program,
+ * to run again: a native run's shell's `getcwd` noise, of a case's other
+ * build run at once, said "they differ" (#2703). */
+export function verdict(native: Run, js: Run): "the same" | "they differ" | `inconclusive: ${string}` {
+  const disturbed = [native, js].find((run) => run.disturbed);
+  if (disturbed) return `inconclusive: ${show(disturbed.outcome)}`;
+  return agree(native, js) ? "the same" : "they differ";
 }
 
 /** The case at `file`'s output with standard error written into standard

@@ -75,6 +75,18 @@ test("a native run is kept by what it was built from, and given again", () => {
   expect(ran(runNative(file, join(file, ".."), "2024", "host", [], { fresh: true, free: roomy })).stdout).toBe("kept\n");
 });
 
+// A run whose directory was taken from under it, another run's emptying it
+// say, printed what it happened to, a shell's `getcwd` noise among it: it's
+// never kept, so the next run of the program is its own (#2703).
+test("a native run whose directory is taken from under it is disturbed, and not kept", () => {
+  const file = program("disturbed", 'fn main() {\n    std::fs::remove_dir(std::env::current_dir().unwrap()).unwrap();\n    println!("gone");\n}\n');
+  const run = ran(runNative(file, join(file, ".."), "2024", "host", [], { free: roomy }));
+  const kept = keptRun(nativeRunKey(file));
+  rmSync(join(nativeOutcomes, nativeRunKey(file).slice(0, 32)), { recursive: true, force: true });
+  expect(kept).toBeUndefined();
+  expect([run.stdout, run.disturbed, String(run.outcome).startsWith("disturbed: ")]).toEqual(["gone\n", true, true]);
+});
+
 test("a native run isn't given again once a file its build included changes", () => {
   const file = program("included", 'fn main() {\n    println!("{}", include!("value.rs"));\n}\n', { "value.rs": "1\n" });
   expect(ran(runNative(file, join(file, ".."), "2024", "host", [], { free: roomy })).stdout).toBe("1\n");

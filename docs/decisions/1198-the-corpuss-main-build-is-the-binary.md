@@ -147,3 +147,40 @@ wrapper's. The mutation `held-field-read-unsettled` survived so on main
   generic and `dyn` cells, io errors, drops. `held-field-read-unsettled`
   is caught by `scope_struct_of_type_parameters`'s, whose program's JS
   differs with the mutant.
+
+## Amendment: a run's directory is its process's, and a disturbed run says nothing (#2703, 2026-12-05)
+
+"It runs in an empty directory of its own" held within one process, never
+across two. `bun scripts/run-case.ts` of one case in both builds at once
+ran both native runs in `target/run-case/<case>/native/runs/native`, and
+their JS runs in one directory too. Each run emptied its directory as it
+started, so one ran in a directory the other had just removed. The native
+run's shell, the `sh -c` that starts `memory-watch` beside it on macOS,
+then wrote `shell-init: error retrieving current directory: getcwd` on
+stderr. That run was kept as the program's (ADR 0567's amendment), so the
+case said "they differ" in each build until its source changed.
+
+- **A run's directory is its process's**: `<at>/<pid>` (`runDir`),
+  emptied as it starts, removed as it ends, the watchdog's mark beside it.
+  One process's runs are one at a time (`runSync`), so a pid names a run;
+  another process's run in the same `at` at once has a directory of its
+  own.
+- **A run whose directory was removed or replaced as it ran is
+  `disturbed`**, said by the directory's inode before and after: its
+  outcome says so, and it's `stopped`, as what it printed is no program's
+  answer. `keepRun` keeps no stopped run (ADR 0567), so it keeps no
+  disturbed one: one rule, the store's own. By hand, `verdict` gives no
+  verdict of a disturbed run: run-case says `inconclusive`, exit 75, to
+  run again, not "they differ".
+- **Who else could share a directory**: none. The corpus's parts, the nets
+  and a mutation's tests run in fixtures that each process claims
+  (`fixture`, #2422). The reducer runs in `<case>-<pid>`, its variants
+  each in a directory of its own and run afresh, never kept. So the only
+  callers that shared a directory were run-case's two modes,
+  `target/run-case/<case>/` and its by-hand JS runs.
+
+Rejected: a run-case directory for each build. It fixes one caller and
+leaves the rule's owner sharing a directory between any two processes.
+Also rejected: reading `getcwd` out of a run's stderr. That reconstructs
+the fault from one shell's text; the directory's own identity says it for
+any program.

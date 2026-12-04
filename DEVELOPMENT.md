@@ -1233,7 +1233,11 @@ the workflow's 2 machines; `--shards=4` splits it across four.
   program that never ends natively (#2620); never a bare
   `target/debug/rust-js` without `-o`, which writes over a corpus
   snapshot; `bun scripts/run-case.ts <case.js | dir>` runs JS already compiled. Each
-  run is stopped, with what it started, past its time. Never a bare `node`
+  run is stopped, with what it started, past its time. Each runs in a
+  directory of its own process's, so a case's two builds run at once, as
+  every piece of work runs in parallel, say what they say one after the
+  other; a run whose directory was taken from under it is said
+  `inconclusive`, exit 75, and never kept: run it again (#2703). Never a bare `node`
   or `bun` of generated JS: one that never ends outlives the shell, and one
   held a core for 28 hours, parented by launchd (2026-11-09).
   `check:fast` and `bun run task start` name what the loop left running so

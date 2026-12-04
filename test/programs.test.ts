@@ -2,11 +2,11 @@
 // failed must not pass for one that didn't.
 
 import { expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agree, compared, compileJsAsync, hookSays, jsLimit, ranOnce, runJs, runProcess, runtimes, unplaced, type Run } from "./programs";
-import { buildCompiler, fixture } from "./support";
+import { agree, compared, compileJsAsync, hookSays, jsLimit, ranOnce, runDir, runJs, runProcess, runtimes, unplaced, verdict, type Run } from "./programs";
+import { buildCompiler, fixture, root } from "./support";
 
 const clean: Run = { stdout: "", stderr: "", bytes: { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, outcome: { exit: 0 } };
 const script = (code: string) => [process.execPath, "-e", code];
@@ -90,12 +90,47 @@ test("a hook says the message it was raised with", () => {
 });
 
 // Each run is its own process's, in a directory of its own, empty as it
-// starts: what one writes there, a file of `fs`'s, isn't another's.
-test("a run runs in a directory of its own, emptied as it starts", () => {
+// starts and gone as it ends: what one writes there, a file of `fs`'s,
+// isn't another's, nor what a run killed before it ended left there, its
+// pid another process's since.
+test("a run runs in a directory of its own, emptied as it starts, gone as it ends", () => {
   const at = mark("programs-own-directory");
   const write = script('const fs = require("fs"); console.log(fs.readdirSync(".").length); fs.writeFileSync("left.txt", "x")');
   expect(runProcess(write, at).stdout).toBe("0\n");
+  expect(readdirSync(at)).toEqual([]);
+  mkdirSync(runDir(at), { recursive: true });
+  writeFileSync(join(runDir(at), "left.txt"), "a killed run's");
   expect(runProcess(write, at).stdout).toBe("0\n");
+});
+
+// Two processes' runs of one place at once, a case's two builds run by
+// hand, each run in a directory of its own: they shared one, and each
+// emptied it under the other, a native run's shell saying `getcwd` noise
+// that was kept as the program's (#2703). The outer run writes its file,
+// another process runs in the same place and ends, and the outer reads
+// its file back.
+test("two processes' runs of one place at once each run in a directory of their own", () => {
+  const at = mark("programs-runs-at-once");
+  const inner = `import { runProcess } from ${JSON.stringify(join(import.meta.dir, "programs.ts"))};
+runProcess([process.execPath, "-e", "require('fs').writeFileSync('own.txt', 'inner')"], ${JSON.stringify(at)});`;
+  const outer = `const fs = require("fs");
+fs.writeFileSync("own.txt", "outer");
+require("child_process").execFileSync(process.execPath, ["-e", ${JSON.stringify(inner)}], { cwd: ${JSON.stringify(root)}, stdio: "inherit" });
+console.log(fs.existsSync("own.txt") ? fs.readFileSync("own.txt", "utf8") : "lost its file");`;
+  const run = runProcess(script(outer), at, 60_000);
+  expect([run.stdout, run.outcome]).toEqual(["outer\n", { exit: 0 }]);
+});
+
+// A run whose directory was taken from under it says nothing of the
+// program: it's `disturbed`, and stopped, as no run kept (#2703).
+test("a run whose directory is taken from under it is disturbed, no program's answer", () => {
+  const run = runProcess(script('require("fs").rmSync(process.cwd(), { recursive: true }); console.log("gone")'), mark("programs-disturbed"));
+  expect([run.stdout, run.disturbed, run.stopped]).toEqual(["gone\n", true, true]);
+  expect(String(run.outcome)).toStartWith("disturbed: its directory, ");
+  const gone: Run = { ...clean, stdout: "gone\n", bytes: { stdout: Buffer.from("gone\n"), stderr: Buffer.alloc(0) } };
+  expect(agree(run, gone)).toBe(false);
+  // No verdict of the case, of either run disturbed.
+  expect([verdict(gone, gone), verdict(gone, clean), verdict(run, gone), verdict(gone, run)]).toEqual(["the same", "they differ", `inconclusive: ${run.outcome}`, `inconclusive: ${run.outcome}`]);
 });
 
 // A program native Rust itself takes long to run is given as long, twenty
@@ -153,4 +188,54 @@ test("run-case's --compile-only prints a case's JS and runs nothing, natively or
   expect(said).not.toContain("── native Rust");
   const given = Bun.spawnSync([process.execPath, "scripts/run-case.ts", "case.js", "--compile-only"], { cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
   expect([given.exitCode, given.stderr.toString()]).toEqual([64, "--compile-only compiles a case.rs; case.js is compiled already: read it\n"]);
+}, 300_000);
+
+// A case's two builds run by hand at once say what they say one after the
+// other: they shared one native run directory, and one emptied it under
+// the other, whose shell's `getcwd` noise was kept as the program's, so the
+// case said "they differ" until its source changed (#2703). The program
+// reads back its own file for a while, as long as the other's run takes.
+test("run-case's two builds run at once say what they say one after the other", async () => {
+  buildCompiler();
+  const file = join(fixture("programs-builds-at-once"), `own_file_${process.pid}.rs`);
+  writeFileSync(
+    file,
+    `use std::fs;
+
+fn main() {
+    fs::write("own.txt", "own").unwrap();
+    let lost = (0..20_000).filter(|_| fs::read_to_string("own.txt").is_err()).count();
+    println!("{}", if lost == 0 { "kept its file" } else { "lost its file" });
+}
+`,
+  );
+  const builds = [[], ["--std-iterators"]];
+  const verdict = (p: { exitCode: number | null; stdout: string }) => [p.exitCode, p.stdout.split("\n").filter((line) => line.startsWith("── ") && !line.startsWith("── its JS") && !line.startsWith("── native"))];
+  const runCase = (flags: string[]) => ({ cmd: [process.execPath, "scripts/run-case.ts", file, ...flags], cwd: root, stdout: "pipe" as const, stderr: "pipe" as const });
+  const atOnce = await Promise.all(
+    builds.map(async (flags) => {
+      const p = Bun.spawn(runCase(flags));
+      const stdout = await new Response(p.stdout).text();
+      return verdict({ exitCode: await p.exited, stdout });
+    }),
+  );
+  const inTurn = builds.map((flags) => {
+    const p = Bun.spawnSync({ ...runCase(flags), timeout: 120_000 });
+    return verdict({ exitCode: p.exitCode, stdout: p.stdout.toString() });
+  });
+  expect(atOnce).toEqual([[0, ["── the same"]], [0, ["── the same"]]]);
+  expect(inTurn).toEqual(atOnce);
+}, 300_000);
+
+// A run whose directory was taken from under it is no verdict of the
+// case: run-case says so, to run again, not that they differ (#2703).
+test("run-case says a case whose run was disturbed is inconclusive", () => {
+  buildCompiler();
+  const file = join(fixture("programs-run-case-disturbed"), "takes_its_directory.rs");
+  writeFileSync(file, 'fn main() {\n    std::fs::remove_dir(std::env::current_dir().unwrap()).unwrap();\n    println!("gone");\n}\n');
+  const p = Bun.spawnSync([process.execPath, "scripts/run-case.ts", file], { cwd: root, stdout: "pipe", stderr: "pipe", timeout: 120_000 });
+  const said = p.stdout.toString();
+  expect(said).toMatch(/\n── inconclusive: disturbed: its directory, [^\n]*\n$/);
+  expect(p.exitCode).toBe(75);
+  expect(said).not.toContain("they differ");
 }, 300_000);

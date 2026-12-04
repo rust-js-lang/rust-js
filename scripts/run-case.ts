@@ -7,7 +7,10 @@
 //   bun scripts/run-case.ts <case.rs> [--std-iterators] [--tidy-until <pass>] [--prepare-without <rewrite>] [--edition <year>]
 //       compiled as the corpus's cases are, and run natively (on wasm32 where
 //       it says `//@ native: wasm32`) and as JS, each printed, and whether
-//       they agree
+//       they agree: exit 0 the same, 1 they differ, 75 inconclusive, a run
+//       whose directory was taken from under it, to run again (#2703). Each
+//       run in a directory of its own, so the two builds run at once agree
+//       as they do one after the other
 //   bun scripts/run-case.ts <case.rs> --compile-only [--std-iterators] [..]
 //       compiled the same way, its JS printed, and nothing run: the one way
 //       to read a program's JS that never ends natively (#2620)
@@ -18,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node
 import { basename, dirname, join, resolve } from "node:path";
 
 import { nativeTarget } from "../test/corpus-cases";
-import { agree, compileJs, jsLimit, runJs, runNative, runtimes, show, type Run } from "../test/programs";
+import { compileJs, jsLimit, runJs, runNative, runtimes, show, verdict, type Run } from "../test/programs";
 import { target } from "../test/support";
 
 const args = process.argv.slice(2);
@@ -79,9 +82,9 @@ if (path.endsWith(".rs")) {
   }
   const js = runJs(cmd, compiled.js, join(dir, "js"), runtime, jsLimit(native));
   report(`its JS (${compiled.js})`, js);
-  const same = agree(native, js);
-  console.log(same ? "── the same" : "── they differ");
-  process.exit(same ? 0 : 1);
+  const said = verdict(native, js);
+  console.log(`── ${said}`);
+  process.exit(said === "the same" ? 0 : said === "they differ" ? 1 : 75);
 } else {
   if (args.includes("--compile-only")) {
     console.error(`--compile-only compiles a case.rs; ${given} is compiled already: read it`);
