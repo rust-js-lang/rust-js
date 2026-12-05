@@ -192,3 +192,16 @@ row, read from why it's unproven.
   `Pitted`, the twin net's". Mutations: `twin-outside-unshared`, moved to
   the holder's filter; `models-held-all-twin`, every row printed `twin`;
   `twin-bless-blind-to-held-rows`, the bless not reading a held row's line.
+
+## Amendment: step 3a, `DecodeUtf16` compiled (#2598, 2026-12-06)
+
+Campaign 6's step 3.4 (ADR 1203, amended) gives compiled std's
+`decode_utf16` the `Iterator` dictionary of generic code's `I`, so
+`DecodeUtf16` is no longer held out: std's build compiles it
+(`MEANING_ONLY`, its makers `decode_utf16` and `char::decode_utf16`,
+`@rust-js/std`'s `char` module), its error its code as `$decodeUtf16`'s
+is. `$decodeUtf16`'s reason moves from `Iterators`, which its struct no
+longer is, to `Outside`: the twin net's one table of it, the consumer
+net's, gives it the crate's iterators that drop, which the plain build
+refuses, so no case pits it yet. A source of it that doesn't drop in that
+table would pit it.

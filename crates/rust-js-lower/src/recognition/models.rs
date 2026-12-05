@@ -312,7 +312,7 @@ pub const MODELS: &[Entry] = &[
     entry("debugParseError", Model(Unproven(Why::Format), &[]), ""),
     entry("debugSet", Model(Unproven(Why::Format), &[]), ""),
     entry("debugStr", Model(Unproven(Why::Format), &[]), ""),
-    entry("decodeUtf16", Model(Unproven(Why::Iterators), &[Path("core::char::DecodeUtf16")]), "ADR 0327, #1584: `char::decode_utf16`'s, whose error is its code, where std's body makes `DecodeUtf16Error { code }`"),
+    entry("decodeUtf16", Model(Unproven(Why::Outside), &[Path("core::char::DecodeUtf16")]), "ADR 0327, #1584: `char::decode_utf16`'s, its error its code as std's compiled `DecodeUtf16`'s is (#2598); std's build compiles it, but the twin net's one table of it, the consumer net's, gives it the crate's iterators that drop, which the plain build refuses, so no case pits it yet"),
     entry("dedupBy", Model(Unproven(Why::Collections), &[]), ""),
     entry("dedupByCells", Model(Unproven(Why::Collections), &[]), ""),
     entry("dequeInsert", Model(Unproven(Why::Collections), &[Row(StdRow::VecDequeInsert)]), ""),

@@ -180,4 +180,13 @@ export const mutations: Mutation[] = [
     replace: "    let Some(trait_id) = (tcx.trait_of_assoc(item)).filter(|id| id.is_local() || false && foreign.is_library(id.krate)) else {\n",
     tests: ["test/crates-pairs-2.test.ts", "-t", "library_trait_item_dropped_through_a_bound"],
   },
+  {
+    name: "std-inherent-maker-given-no-drop",
+    breaks:
+      "std's compiled `char::decode_utf16`, an inherent function of `char`, is given no drop of what its `DecodeUtf16` holds, so in the build of std's bodies its source is never dropped (#2598)",
+    file: "crates/rust-js-lower/src/analysis/drops.rs",
+    find: "            || !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)\n",
+    replace: "            || !matches!(tcx.def_kind(id), DefKind::Fn)\n",
+    tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std's bodies as the compiler compiles them"],
+  },
 ];

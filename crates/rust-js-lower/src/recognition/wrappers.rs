@@ -159,6 +159,10 @@ impl<'a, 'tcx> Recognition<'a, 'tcx> {
             // A `NeverShortCircuit`, what std's `fold` folds into through
             // its `try_fold`, what it holds (ADR 0913).
             || try_kind(self.tcx, ty) == Some(TryKind::NeverShortCircuit)
+            // A `DecodeUtf16Error`, its unpaired surrogate's code, as
+            // `$decodeUtf16` and std's compiled `DecodeUtf16` make it alike
+            // (ADR 0327, #2598).
+            || is_decode_utf16_error(self.tcx, ty)
             // A `CStr` and a `CString`, their bytes with the nul (#1157).
             || is_c_str(self.tcx, ty)
             || is_c_string(self.tcx, ty)

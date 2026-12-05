@@ -242,8 +242,8 @@ export const mutations: Mutation[] = [
     breaks:
       "a parameter given to a library function whose manifest says it steps it by a supertrait of its bound, `Iterator` of an `I: DoubleEndedIterator`, isn't stepped by it, so `rfold` of a held `Fuse` is refused",
     file: "crates/rust-js-lower/src/analysis/iterator_steps.rs",
-    find: "            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()) {\n",
-    replace: "            for by in [bound.def_id()] {\n",
+    find: "            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()).chain(made) {\n",
+    replace: "            for by in [bound.def_id()].into_iter().chain(made) {\n",
     tests: ["test/corpus.test.ts", "-t", "^map_stepped_from_its_back.rs$"],
   },
   {
@@ -458,5 +458,14 @@ export const mutations: Mutation[] = [
     find: "        let ty::Param(param) = crate::recognition::iterator_held(ty).kind() else {\n",
     replace: "        let ty::Param(param) = ty.peel_refs().kind() else {\n",
     tests: ["test/corpus.test.ts", "-t", "^generic_box_enumerated_from_its_back.rs$"],
+  },
+  {
+    name: "into-iterator-made-stepped-unseen",
+    breaks:
+      "generic code's `char::decode_utf16(make())` of a `make: F` of `F: Fn() -> I`, std's compiled `decode_utf16` of an `IntoIterator` whose `IntoIter` its manifest says it steps, takes no `Iterator` dictionary of `I`, so its `IntoIterator` dictionary's `IntoIterIterator` gives `$jsIterator` of the crate's own iterator: `it.next is not a function` in std's build (#2598)",
+    file: "crates/rust-js-lower/src/analysis/iterator_steps.rs",
+    find: "            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()).chain(made) {\n",
+    replace: "            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()).chain(made.filter(|_| false)) {\n",
+    tests: ["test/iterator-forms.test.ts", "-t", "^decode_utf16_of_the_crates_own_iterator with"],
   },
 ];

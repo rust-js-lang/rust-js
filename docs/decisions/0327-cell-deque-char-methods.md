@@ -140,3 +140,18 @@ not support calling `std::char::decode_utf16` yet". Held by
 test/corpus/decode_utf16_free_function_is_the_associated_ones.rs and the
 mutation `decode-utf16-free-function-unknown`.
 
+
+## Amendment: the units of the crate's own iterator (2026-12-06, #2598)
+
+`$decodeUtf16(units)` steps its units as JS steps an iterable, and was
+given the crate's own iterator's object as it is: `char::decode_utf16(it)`
+of a `struct Units` that implements `Iterator` threw `units[Symbol.iterator]
+is not a function`, in both builds, where native decodes. Its units are
+now the JS iterator of what it's given, the crate's own stepped by its
+`next` and one given as it is by its dictionary (`iterable_js_iterator`);
+a collection's, an array's or a std iterator's are as they were. A
+`DecodeUtf16Error` is its code wherever it's made, std's compiled
+`DecodeUtf16`'s too (`Recognition::transparent`, ADR 1203, amended). Held
+by test/corpus/decode_utf16_of_the_crates_own_iterator.rs and the pair
+`library_decode_utf16_of_a_consumers_iterator`; mutation
+`decode-utf16-units-unstepped`.

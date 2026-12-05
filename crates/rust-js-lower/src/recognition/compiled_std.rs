@@ -325,6 +325,11 @@ pub(super) const COMPILED_STD: &[(Of, Option<&str>, &str)] = &[
     (Of::Struct(StdPath::IterSuccessors), Some("Iterator"), "size_hint"),
     (Of::Struct(StdPath::IterSuccessors), Some("Clone"), "clone"),
     (Of::Struct(StdPath::IterSuccessors), Some("Debug"), "fmt"),
+    // And `char::decode_utf16`'s, `@rust-js/std`'s `char` module's (#2598).
+    (Of::Struct(StdPath::CharDecodeUtf16), Some("Iterator"), "next"),
+    (Of::Struct(StdPath::CharDecodeUtf16), Some("Iterator"), "size_hint"),
+    (Of::Struct(StdPath::CharDecodeUtf16), Some("Clone"), "clone"),
+    (Of::Struct(StdPath::CharDecodeUtf16), Some("Debug"), "fmt"),
     // A range's own steps, `a..b`'s, std's struct in the build of its
     // meaning alone (`MEANING_ONLY`), its bounds stepped by their `Step`
     // (ADR 1206).
@@ -539,13 +544,16 @@ const COMPILED_STD_IO_PROVIDED: &[(&str, &str)] = &[
 /// `Read`'s `chain` and `take` call (#1156), public to std alone, unstable,
 /// so the walk of what a compiled body calls that std keeps private finds
 /// neither; and `iter`'s makers of a plain struct, `repeat_n` (#1458) and
-/// `repeat` (#1569). The one table of them.
+/// `repeat` (#1569); and `char::decode_utf16`'s, the free function and the
+/// associated one, of `DecodeUtf16` (#2598). The one table of them.
 const COMPILED_STD_FNS: &[(StdPath, Option<StdPath>)] = &[
     (StdPath::IoChainFn, None),
     (StdPath::IoTakeFn, None),
     (StdPath::IterRepeatNFn, Some(StdPath::IterRepeatN)),
     (StdPath::IterRepeatFn, Some(StdPath::IterRepeat)),
     (StdPath::IterSuccessorsFn, Some(StdPath::IterSuccessors)),
+    (StdPath::CharDecodeUtf16Fn, Some(StdPath::CharDecodeUtf16)),
+    (StdPath::CharDecodeUtf16Method, Some(StdPath::CharDecodeUtf16)),
 ];
 
 /// The `Iterator` methods a compiled std struct is made a JS iterator with
@@ -725,6 +733,15 @@ const MEANING_ONLY: &[StdPath] = &[
     // Proof: test/corpus/iterator_sources.rs;
     // test/corpus/debug_of_once_and_successors.rs.
     StdPath::IterSuccessors,
+    // Kept, proved equal: `char::decode_utf16(units)`'s `$decodeUtf16`, its
+    // units the JS iterator of what it's given, its error its code as std's
+    // body makes it (ADR 0327); no twin case pits it yet (models.rs). Std's
+    // struct is given generic code's `I` by the `Iterator` dictionary its
+    // caller gives as the `IntoIterator`'s `IntoIter` (#2598).
+    // Proof: test/corpus/decode_utf16_of_the_crates_own_iterator.rs; the
+    // consumer net's rows ITERATOR_TABLE=consumers
+    // ITERATOR_MATRIX=/decode_utf16/.
+    StdPath::CharDecodeUtf16,
     // Kept, proved equal: a range's own steps, `$rangeNext`, `$rangeNth`,
     // `$rangeNthBack` and the others of `a..b`, its bounds stepped by std's
     // own `Step` of each integer and `char` (ADR 1206).

@@ -436,6 +436,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             let one_of = Expr::builtin(set, "includes", vec![Expr::var(&c)]);
             values[at] = Expr::arrow(vec![c.into()], vec![StmtKind::Return(Some(one_of)).at(js::Span::NONE)]);
         }
+        // `char::decode_utf16(units)`'s units, which `$decodeUtf16` steps as
+        // JS steps an iterable: the JS iterator of what it's given, the
+        // crate's own iterator stepped by its `next`, one given as it is by
+        // its dictionary, a collection as it is (#2598).
+        if matches!(op, TextOp::DecodeUtf16)
+            && let (Some(units), Some(&ty)) = (values.first_mut(), tys.first())
+        {
+            *units = self.iterable_js_iterator(units.clone(), ty, span)?;
+        }
         let mut values = values.into_iter();
         let mut arg = || values.next().expect("rustc checked the arguments");
         let method = |object: Expr, name: &str, list: Vec<Expr>| Expr::call(Expr::member(object, name), list);

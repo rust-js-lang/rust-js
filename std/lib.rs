@@ -22,3 +22,7 @@ pub mod io {}
 /// `core::net`'s: its addresses, plain data (#1420).
 pub mod net {}
 
+
+/// `core::char`'s: `decode_utf16`'s `DecodeUtf16`, a plain struct over the
+/// iterator it's given (#2598).
+pub mod char {}

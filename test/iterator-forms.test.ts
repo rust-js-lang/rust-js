@@ -253,6 +253,10 @@ const few = [
   // A `Repeat`'s `count` reached through generic code, std's compiled one
   // through its step table, given where it's called by the runtime (#2324).
   "repeat_counted_where_called.rs",
+  // `char::decode_utf16` of the crate's own iterator, std's compiled
+  // `DecodeUtf16`, given by generic code that makes it the `Iterator`
+  // dictionary its caller gives as its `IntoIterator`'s `IntoIter` (#2598).
+  "decode_utf16_of_the_crates_own_iterator.rs",
 ];
 const which = partSetting("ITERATOR_FORMS");
 if (which !== undefined && which !== "corpus")

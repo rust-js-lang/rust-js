@@ -648,4 +648,13 @@ export const mutations: Mutation[] = [
     replace: "        let made = matches!(tcx.item_name(def_id).as_str(), \"new\");\n",
     tests: ["test/corpus.test.ts", "-t", "^pins_read_through_their_pointer.rs$"],
   },
+  {
+    name: "decode-utf16-error-held-whole",
+    breaks:
+      "std's compiled `DecodeUtf16` makes its error `{ code }`, where every reader of a `DecodeUtf16Error` reads its code: `DecodeUtf16Error { code: [object Object] }` in std's build (#2598)",
+    file: "crates/rust-js-lower/src/recognition/wrappers.rs",
+    find: "            || is_decode_utf16_error(self.tcx, ty)\n",
+    replace: "",
+    tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std's bodies as the compiler compiles them"],
+  },
 ];

@@ -119,10 +119,15 @@ pub(super) fn drop_params<'tcx>(
     // A std function that gives back std's iterator struct, compiled, which
     // closing drops (ADR 0871), `repeat_n`'s `RepeatN<T>`: given a drop for each
     // type parameter it holds that isn't `Copy`, as the struct's close drops
-    // its fields, though its maker's body drops none (#1458). Not the
-    // crate's own, whose callers give it what its body's calls ask.
+    // its fields, though its maker's body drops none (#1458); a free
+    // function's or an inherent one's, `char::decode_utf16`'s `DecodeUtf16<I>`
+    // (#2598). Not the crate's own, whose callers give it what its body's
+    // calls ask.
     for &id in fns.iter() {
-        if id.is_local() || !matches!(tcx.def_kind(id), DefKind::Fn) || tcx.trait_of_assoc(id).is_some() {
+        if id.is_local()
+            || !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+            || tcx.trait_of_assoc(id).is_some()
+        {
             continue;
         }
         let made = tcx.fn_sig(id).instantiate_identity().skip_binder().output();

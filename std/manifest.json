@@ -10,7 +10,7 @@
     "name": "rust_js_std",
     "crate_id": "ca591bd2b3d92476",
     "crate_identity": "rust_js_std#2d3346d9a004b1be",
-    "crate_hash": "5ca403e745b9e31c",
+    "crate_hash": "c3ea128df1e94199",
     "items": [
       {
         "key": "core::iter::traits::collect::{impl#4}",
@@ -434,6 +434,114 @@
         ],
         "export": "charStep_stepsBetween",
         "member": null
+      },
+      {
+        "key": "core::char::decode::{impl#5}",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::clone::Clone>",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Clone",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop",
+              "clone"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::char::decode::{impl#5}::clone",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::clone::Clone>::clone",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Clone_clone",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop",
+              "clone"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::char::decode::{impl#6}",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::fmt::Debug>",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Debug",
+        "member": null
+      },
+      {
+        "key": "core::char::decode::{impl#6}::fmt",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::fmt::Debug>::fmt",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Debug_fmt",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "written_into"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::char::decode::{impl#0}::next",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::iter::Iterator>::next",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Iterator_next",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::char::decode::{impl#0}::size_hint",
+        "rust_path": "rust_js_std::<core::char::DecodeUtf16<I> as core::iter::Iterator>::size_hint",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16Iterator_sizeHint",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          }
+        ]
       },
       {
         "key": "core::io::cursor::{impl#3}",
@@ -16613,6 +16721,58 @@
         ]
       },
       {
+        "key": "core::char::decode_utf16",
+        "rust_path": "rust_js_std::core::char::decode_utf16",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "core::char::methods::{impl#0}::decode_utf16",
+        "rust_path": "rust_js_std::core::char::methods::<impl char>::decode_utf16",
+        "module": [
+          "char"
+        ],
+        "export": "decodeUtf16$1",
+        "member": null,
+        "params": [
+          {
+            "index": 0,
+            "marks": [
+              "drop"
+            ],
+            "stepped": [
+              "core::iter::traits::iterator::Iterator"
+            ]
+          },
+          {
+            "index": 1,
+            "marks": [
+              "drop"
+            ]
+          }
+        ]
+      },
+      {
         "key": "core::io::util::{impl#9}::get_mut",
         "rust_path": "rust_js_std::core::io::Chain::<T, U>::get_mut",
         "module": [
@@ -19033,6 +19193,9 @@
       "alloc::io::util::{impl#7}",
       "alloc::io::util::{impl#8}",
       "alloc::io::util::{impl#9}",
+      "core::char::decode::{impl#0}",
+      "core::char::decode::{impl#5}",
+      "core::char::decode::{impl#6}",
       "core::io::cursor::{impl#12}",
       "core::io::cursor::{impl#3}",
       "core::io::cursor::{impl#8}",
@@ -19222,7 +19385,7 @@
     "inputs": [
       {
         "file": "lib.rs",
-        "hash": "6285f8c2982747f8"
+        "hash": "0eead6f4a0fb094c"
       }
     ],
     "keeps_capacity": true,
@@ -19236,6 +19399,7 @@
     "makes_dropping_fn_dyns": false,
     "drops_any": false,
     "written_into": [
+      "core::char::decode::DecodeUtf16",
       "core::io::cursor::Cursor",
       "core::iter::adapters::chain::Chain",
       "core::iter::adapters::cloned::Cloned",
@@ -19267,6 +19431,12 @@
       {
         "key": "ca591bd2b3d92476ca591bd2b3d92476",
         "module": []
+      },
+      {
+        "key": "ca591bd2b3d92476a28041e62fb78406",
+        "module": [
+          "char"
+        ]
       },
       {
         "key": "ca591bd2b3d9247628131b8346cb8dce",
@@ -20009,6 +20179,34 @@
     },
     {
       "module": [
+        "char"
+      ],
+      "file": "char.js",
+      "map": "char.js.map",
+      "source": "lib.rs",
+      "in_source": "char.js",
+      "imports": [],
+      "exports": [
+        "decodeUtf16Iterator_next",
+        "decodeUtf16Iterator_sizeHint",
+        "decodeUtf16Clone_clone",
+        "decodeUtf16Debug_fmt",
+        "decodeUtf16",
+        "decodeUtf16$1",
+        "decodeUtf16Clone",
+        "decodeUtf16Debug"
+      ],
+      "links": [
+        {
+          "start": 232,
+          "end": 244,
+          "file": "runtime.js"
+        }
+      ],
+      "type_links": []
+    },
+    {
+      "module": [
         "ops"
       ],
       "file": "ops.js",
@@ -20221,7 +20419,15 @@
     },
     {
       "file": "iter.js.map",
-      "hash": "26e6128361f0a386"
+      "hash": "e15537843dad3e2c"
+    },
+    {
+      "file": "char.js",
+      "hash": "21d34a09ac0de2f7"
+    },
+    {
+      "file": "char.js.map",
+      "hash": "15f75e55a1d31f96"
     },
     {
       "file": "ops.js",
@@ -20229,7 +20435,7 @@
     },
     {
       "file": "ops.js.map",
-      "hash": "7d2937f3ed6a5a72"
+      "hash": "565b6f8124c8a290"
     },
     {
       "file": "io.js",
@@ -20237,7 +20443,7 @@
     },
     {
       "file": "io.js.map",
-      "hash": "4ae452a119858544"
+      "hash": "86828627ae7b99d2"
     },
     {
       "file": "net.js",
@@ -20245,7 +20451,7 @@
     },
     {
       "file": "net.js.map",
-      "hash": "f39d89239ab36025"
+      "hash": "edfdec1fe19e3483"
     }
   ]
 }

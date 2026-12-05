@@ -106,3 +106,53 @@ Those are the matrix's cells.
   reader of it assumes. Each is a candidate wrong answer, checked
   against native Rust before any step moves it.
 - Held by test/param-form-shadow.test.ts.
+
+## Amendment: step 3.4, `IntoIterator`'s `IntoIter` (#2598, 2026-12-06)
+
+Step 3's design (#2539) has the dictionary entry catalog's
+associated-type thunk give compiled std an `IntoIterator`'s `IntoIter`'s
+`Iterator` dictionary. The thunk is there already, `made_steps`'s
+`IntoIterIterator: () => <the IntoIter's dictionary>`, and it takes the
+dictionary generic code is given where it's given one
+(`iterator_dictionary_of`). What was missing was that slot: generic code
+that gives its `I: Iterator` to a std function compiled into
+`@rust-js/std` whose parameter is an `IntoIterator`, `char::decode_utf16`,
+was taken to step nothing of `I`. `library_steps` (analysis/iterator_steps.rs)
+read the callee's manifest only by the bound's supertraits, and an
+`IntoIterator`'s are none, where the manifest says `decode_utf16` steps
+its `T` by `Iterator`, its `IntoIter`'s. So `I`, given as it is (ADR 0411)
+as `make: F`'s `F: Fn() -> I` makes it, got no `Iterator` dictionary, the
+thunk fell to `$jsIterator`, and compiled std stepped the crate's own
+iterator object as a JS iterator: `it.next is not a function`, its source
+dropped at once.
+
+- **Decision:** a callee's parameter bound by `IntoIterator` that its
+  manifest says it steps by `Iterator` steps the caller's parameter it's
+  given by `Iterator` (`library_steps`), as a parameter of the crate's own
+  `IntoIterator` bound is stepped through its `IntoIter` (ADR 0552). The
+  caller then takes `I`'s `Iterator` dictionary, and the thunk gives it.
+  The step lands without 3.1's fold: the converter is the thunk that
+  exists; the fold moves converters, not slots.
+- **`DecodeUtf16` rejoins Campaign 5's step 3a** (ADR 1202): std's build
+  compiles it, `MEANING_ONLY` with `decode_utf16` and `char::decode_utf16`
+  its makers, into `@rust-js/std`'s new `char` module. An inherent maker
+  of a compiled struct is given its drops as a free one is
+  (analysis/drops.rs). Its error is its code in both builds:
+  `DecodeUtf16Error` is a type that's the value it holds
+  (`Recognition::transparent`), so std's body makes `code` where the
+  runtime's `$decodeUtf16` does.
+- **Found beside it, fixed here:** the plain build gave `$decodeUtf16`
+  the crate's own iterator object, `units[Symbol.iterator] is not a
+  function`, of a concrete caller too, in both builds; its units are now
+  the JS iterator of what it's given (`iterable_js_iterator`).
+- Case C (ADR 0262): results change, Rust's kept. No stopgap lifts: #2598
+  was a wrong answer behind a held-out row, not a refusal.
+- Proof: the consumer net's `decode_utf16` rows, std's build: 11 of the
+  12 `generic made` rows wrong with `DecodeUtf16` compiled and no slot,
+  every row native-equal after; the plain build's rows refused as before.
+  test/corpus/decode_utf16_of_the_crates_own_iterator.rs in both builds
+  (test/iterator-forms.test.ts for std's) and the pair
+  `library_decode_utf16_of_a_consumers_iterator`, each red on main.
+  Mutations `into-iterator-made-stepped-unseen`,
+  `decode-utf16-units-unstepped`, `decode-utf16-error-held-whole` and
+  `std-inherent-maker-given-no-drop`.

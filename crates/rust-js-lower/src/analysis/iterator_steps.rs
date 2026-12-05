@@ -826,7 +826,13 @@ fn library_steps<'tcx>(
             if bound.self_ty().skip_binder() != theirs {
                 continue;
             }
-            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()) {
+            // And of an `IntoIterator`, `Iterator`'s of what it makes, its
+            // `IntoIter`, which the dictionary the caller makes of it gives
+            // (`IntoIterIterator`, ADR 0552): of a caller's `I: Iterator`,
+            // `I` itself, stepped by the `Iterator` dictionary it's given,
+            // never a JS iterator's (#2598).
+            let made = is_std_def(tcx, bound.def_id(), StdItem::IntoIterator).then(|| std_item(tcx, StdItem::Iterator));
+            for by in rustc_middle::ty::elaborate::supertrait_def_ids(tcx, bound.def_id()).chain(made) {
                 if foreign.steps(callee, index as u32, by) {
                     steps.push((param.index, by));
                 }

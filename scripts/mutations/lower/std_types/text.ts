@@ -541,4 +541,13 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/binaries.test.ts", "-t", "std raises"],
   },
+  {
+    name: "decode-utf16-units-unstepped",
+    breaks:
+      "`char::decode_utf16(units)` of the crate's own iterator gives `$decodeUtf16` the iterator's object, not the JS iterator of it: `units[Symbol.iterator] is not a function` (#2598)",
+    file: "crates/rust-js-lower/src/std_types/text.rs",
+    find: "            *units = self.iterable_js_iterator(units.clone(), ty, span)?;\n",
+    replace: "            let _ = (units, ty);\n",
+    tests: ["test/corpus.test.ts", "-t", "^decode_utf16_of_the_crates_own_iterator.rs$"],
+  },
 ];

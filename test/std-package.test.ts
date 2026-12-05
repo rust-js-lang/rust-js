@@ -46,10 +46,10 @@ test("the committed @rust-js/std is std's bodies as the compiler compiles them",
     expect(body(join(dir, "std", file)), file).toBe(body(join(stdDir, file)));
   }
   // Each item is std's: keyed as rustc keys it, in a module of the package,
-  // `iter`'s, `io`'s, `net`'s or `ops`'s, a range's `Clone` (ADR 1206),
-  // `core`'s or `alloc`'s (#1156, #1420).
+  // `iter`'s, `io`'s, `net`'s, `ops`'s, a range's `Clone` (ADR 1206), or
+  // `char`'s, `DecodeUtf16` (#2598), `core`'s or `alloc`'s (#1156, #1420).
   expect(committed.library.items.length).toBeGreaterThan(4);
-  const stds = ["core::iter", "core::io", "alloc::io", "core::net", "core::ops"];
+  const stds = ["core::iter", "core::io", "alloc::io", "core::net", "core::ops", "core::char"];
   expect(committed.library.items.filter((item: { rust_path: string }) => !stds.some((std) => item.rust_path.includes(std)))).toEqual([]);
   const pkg = JSON.parse(readFileSync(join(stdDir, "package.json"), "utf8"));
   // Each module the package's entry re-exports is a file it ships, and its

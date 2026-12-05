@@ -68,6 +68,7 @@ std_paths! {
     CharMod => "std::char",
     CharDecodeUtf16 => "std::char::DecodeUtf16",
     CharDecodeUtf16Fn => "std::char::decode_utf16",
+    CharDecodeUtf16Method => "std::char::<impl char>::decode_utf16",
     CharToLowercase => "std::char::ToLowercase",
     CharToUppercase => "std::char::ToUppercase",
     CmpMaxFn => "std::cmp::max",
