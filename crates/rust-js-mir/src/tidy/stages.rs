@@ -1004,7 +1004,7 @@ pub(super) const STAGES: &[Stage] = &[
                 js::statement_lists(b, &mut bindings::filled_lazily)
             }),
             pass("appends", |b, h| {
-                rust_js_lower::std_types::text::appended(b, &h.named.text)
+                rust_js_lower::std_types::text::appends::appended(b, &h.named.text)
             }),
             // A closure that passes on what it captured, then what it's
             // given, to a function of the crate's: that function bound,
