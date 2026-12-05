@@ -6,6 +6,7 @@
 // and a local a pointer is taken to is a cell (ADR 0407).
 
 import {
+  $boxOf,
   $eq,
   $main,
   $ptr,
@@ -193,10 +194,12 @@ function main() {
   const via = $ptr(items, 0);
   console.log(`${$ptrAdd(last, -1).value} ${$ptrEq(via, start, 4)} ${via.value}`);
   const boxed = $ptrTo({ x: 7, y: 8 });
-  let number = 9;
+  const number = $ptr({ value: 9 }, "value", 0);
   boxed.value.x = (boxed.value.x + 1) | 0;
-  number = (number + 1) | 0;
-  console.log(`${ptDebug_fmt(boxed.value)} ${number}`);
+  number.value = (number.value + 1) | 0;
+  const value$10 = boxed.value;
+  const value$11 = $boxOf(number).value;
+  console.log(`${ptDebug_fmt(value$10)} ${value$11}`);
   console.log(`${$ptrShown(null, 1)}`);
 }
 //# sourceMappingURL=case.js.map

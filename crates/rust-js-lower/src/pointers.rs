@@ -393,7 +393,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let mut pointed = pointed_locals_of(body, self.lent_copies(body));
         pointed.locals.retain(|&local| {
             let ty = body.local_decls[local].ty;
-            !self.is_object(ty) || self.mut_ref_form(ty).is_cell()
+            !self.object_not_boxed_apart(ty) || self.mut_ref_form(ty).is_cell()
         });
         pointed.read_only = self.read_only_refs(body);
         self.lent_as_pointers(body, &mut pointed);
@@ -668,7 +668,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // JS object's is (ADR 0653): `std::ptr::eq(a, b)` is `a === b`.
         let function = matches!(pointee.kind(), ty::Dynamic(..)) && self.is_callable(pointee);
         // Of one that's the object it holds, what holds it (#1114).
-        if (self.is_object(pointee) || function) && !self.mut_ref_form(pointee).is_cell() {
+        if (self.object_not_boxed_apart(pointee) || function) && !self.mut_ref_form(pointee).is_cell() {
             return self.object_pointer(place, pointee, span);
         }
         // A type parameter's value, an object or not as its caller gives
@@ -933,11 +933,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 if self.pointee_is_itself(held) {
                     return Ok(Some(value));
                 }
+                if self.boxed_apart(tys[0]).is_some() {
+                    return Ok(Some(self.pointer_into_box(value)));
+                }
                 match self.mut_ref_form(held).is_the_object() {
                     true => helper("$ptrTo", vec![value]),
                     false => Expr::object(vec![js::Prop::Field(js::HELD.into(), value)]),
                 }
             }
+            PointerOp::FromRaw if self.holds_apart(pointee.expect("a pointer")) => self.box_of_pointer(arg()),
             PointerOp::FromRaw => self.pointed_place(arg(), pointee.expect("a pointer")),
             // What a counted `Rc` points at is its `value`; an uncounted
             // one is what it points at.

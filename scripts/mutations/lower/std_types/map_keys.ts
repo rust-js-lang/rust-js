@@ -262,7 +262,7 @@ export const mutations: Mutation[] = [
     name: "borrowed-key-box-unknown",
     breaks: "a `Box<T>` key looked up by its `T` is refused, where it's that value in JS (#1288)",
     file: "crates/rust-js-lower/src/std_types/map_keys.rs",
-    find: "            return args.type_at(0) == by;\n",
+    find: "            return args.type_at(0) == by && self.boxed_apart(key).is_none();\n",
     replace: "            return false;\n",
     tests: ["test/corpus.test.ts", "-t", "^hashed_keys_looked_up_by_their_borrow.rs$"],
   },

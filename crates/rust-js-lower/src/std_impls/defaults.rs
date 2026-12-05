@@ -173,6 +173,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 let value = self.default_value(args.type_at(0), span)?;
                 self.new_counted_rc(value, args.type_at(0), span)?
             }
+            // A box that holds its value apart, `{ value }` of it (#2717).
+            ty::Adt(_, args) if self.boxed_apart(ty).is_some() => {
+                let held = self.default_value(args.type_at(0), span)?;
+                self.box_apart(held)
+            }
             ty::Adt(_, args) if ty.is_box() || self.is_rc(ty) => self.default_value(args.type_at(0), span)?,
             ty::Adt(..) if recognition::weak_pointee(self.tcx, ty).is_some() => self.weak_to_nothing(ty),
             ty::Adt(..) if std(StdItem::OnceCell) => {

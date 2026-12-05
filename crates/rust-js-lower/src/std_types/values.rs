@@ -637,7 +637,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             Std::Same => {
                 let value = arg();
                 match tys.first() {
-                    Some(&given) => self.same_as(value, given, output),
+                    // And `Box::new` of a box that holds its value apart, or
+                    // what one holds, read (#2717).
+                    Some(&given) => self.box_apart_same(self.same_as(value, given, output), given, output),
                     None => value,
                 }
             }

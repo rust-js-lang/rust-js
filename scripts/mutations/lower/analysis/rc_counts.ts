@@ -3,6 +3,15 @@ import type { Mutation } from "../../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "rc-pointer-uncounted",
+    breaks:
+      "an `Rc` of a number a raw pointer may point at isn't counted, so two clones of one are two values in two slots, `&*pair.0 == &*pair.1` `false` where native Rust gives `true` (#2717)",
+    file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
+    find: "                || !pointee.has_non_region_param() && (runs(&counted, pointee) || pointed_at(pointee))\n",
+    replace: "                || !pointee.has_non_region_param() && runs(&counted, pointee)\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"],
+  },
+  {
     name: "program-field-rc-any",
     breaks:
       "a program's struct whose field holds an `Rc<T>` takes `T` for any type, so a test build's `Rc::ptr_eq` of an `Rc<i32>` counts every `Rc`, and an untagged enum's `Rc<Options>` beside it is refused where the library's isn't (#1816)",
@@ -509,16 +518,16 @@ export const mutations: Mutation[] = [
     name: "rc-generic-uncounted",
     breaks: "a generic function's `Rc<T>` isn't counted where its caller's is",
     file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
-    find: "            let may = (counted.types.iter()).any(|&t| (wild(t) || wild(pointee)) && may_be(tcx, t, pointee));\n",
-    replace: "            let may = false;\n",
+    find: "    let may = (types.iter()).any(|&t| (wild(t) || wild(pointee)) && may_be(tcx, t, pointee));\n",
+    replace: "    let may = false;\n",
     tests: ["test/corpus.test.ts", "-t", "^(rc_count_through_generic|rc_counted_per_type|rc_counted_where_callers_unseen).rs$"],
   },
   {
     name: "rc-destructor-uncounted",
     breaks: "an `Rc` of a value with a destructor isn't counted, and is refused",
     file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
-    find: "            if of_counted || instance || may || !pointee.has_non_region_param() && runs(&counted, pointee) {\n",
-    replace: "            if of_counted || instance || may || false && runs(&counted, pointee) {\n",
+    find: "                || !pointee.has_non_region_param() && (runs(&counted, pointee) || pointed_at(pointee))\n",
+    replace: "                || !pointee.has_non_region_param() && (false && runs(&counted, pointee) || pointed_at(pointee))\n",
     tests: ["test/corpus.test.ts", "-t", "^rc_destructors.rs$"],
   },
   {
@@ -549,8 +558,8 @@ export const mutations: Mutation[] = [
     name: "seen-uncounted-may-be-any",
     breaks: "generic code's `Rc<F>` of an `F` whose callers give functions, none counted, is counted as any type `F` may be beside a counted `Rc<u8>`, and the `Rc<dyn Fn>` made of it, which callers call uncounted, is `{ value, strong, weak }`: `a is not a function` (#1227)",
     file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
-    find: "            || !self.seen.contains(&pointee)",
-    replace: "            || !self.resolved.contains(&pointee)",
+    find: "        || !seen.contains(&pointee)",
+    replace: "        || !resolved.contains(&pointee)",
     tests: ["test/corpus.test.ts", "-t", "^rc_of_functions_uncounted_beside_a_counted_one\\.rs$"],
   },
   {

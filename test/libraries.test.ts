@@ -817,3 +817,24 @@ test("a RefCell guard's `&mut` given to a library's generic `&mut T` is refused"
   const js = compileJs(main, dir, "2024", "binary", {}, ["--dependency", built.manifest], ["--extern", `put=${built.rmeta}`, "-L", dir]);
   expect("js" in js ? "" : js.error).toContain("a `RefCell` guard's `&mut`, `&mut std::cell::RefMut<'_, std::vec::Vec<i32>>`, given to generic code's `&mut T`, which may write the guard whole");
 });
+
+// A `Box` of a number a raw pointer the crate has may point at holds it
+// apart, `{ value }`, as each crate decides of its own pointers, so the
+// other may hold it as the number: a library's export of one, and a call
+// of a library's export of one where the consumer holds it apart, are each
+// refused, naming the issue (#2717).
+test("a Box held apart crossing to a library's JS or from it is refused", () => {
+  const dir = fixture("library-box-held-apart");
+  const lib = join(dir, "lib.rs");
+  const exported = "pub fn give(b: Box<u32>) -> u32 {\n    let p = &raw const *b;\n    unsafe { *p }\n}\n";
+  writeFileSync(lib, exported);
+  const refused = compileJsLibrary(lib, dir, "2024", "held");
+  expect("rmeta" in refused ? "" : refused.error).toContain("a `std::boxed::Box<u32>` crossing to another crate's JS, a library's export");
+  writeFileSync(lib, "pub fn give(b: Box<u32>) -> u32 {\n    *b + 1\n}\n");
+  const built = compileJsLibrary(lib, dir, "2024", "plain");
+  if (!("rmeta" in built)) throw new Error(built.error);
+  const main = join(dir, "main.rs");
+  writeFileSync(main, "fn main() {\n    let b = Box::new(4u32);\n    let p = &raw const *b;\n    println!(\"{} {}\", p as usize != 0, plain::give(b));\n}\n");
+  const js = compileJs(main, dir, "2024", "binary", {}, ["--dependency", built.manifest], ["--extern", `plain=${built.rmeta}`, "-L", dir]);
+  expect("js" in js ? "" : js.error).toContain("a `std::boxed::Box<u32>` crossing to another crate's JS, a library's export");
+});

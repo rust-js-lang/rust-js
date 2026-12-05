@@ -453,6 +453,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         loop {
             match ty.kind() {
                 ty::Adt(_, args) if ty.is_box() || self.is_rc(ty) && self.counted_rc(ty).is_none() => {
+                    // One held apart, its `value` (#2717).
+                    if self.boxed_apart(ty).is_some() {
+                        (a, b) = (self.boxed_value(a), self.boxed_value(b));
+                    }
                     ty = args.type_at(0);
                 }
                 // A `Pin`, its target (`pin_target`, #1446).

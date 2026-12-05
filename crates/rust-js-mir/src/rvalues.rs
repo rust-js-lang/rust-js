@@ -1206,7 +1206,7 @@ impl<'tcx> MirCx<'_, '_, 'tcx> {
             if written {
                 return true;
             }
-            let boxed = rust_js_lower::body_queries::through_box(elem, ty.ty).is_some();
+            let boxed = self.through_own_box(elem, ty.ty).is_some();
             value &= boxed;
             own &= boxed || !matches!(elem, PlaceElem::Deref);
             ty = ty.projection_ty(self.tcx, elem);

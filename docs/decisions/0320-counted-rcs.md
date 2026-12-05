@@ -172,3 +172,5 @@ either form's counts by `$countedBox(rc)`. Which form an `Rc` is held in
 is `std_types/rc.rs`'s `RcForm`, its one owner: see
 [ADR 0761](0761-a-rust-js-class-is-a-constructor-function-and-its-prototype.md)'s
 amendment of the same day.
+
+Amended by [1219](1219-a-box-of-a-number-a-pointer-may-point-at-holds-it-apart.md) (#2717): an `Rc` or an `Arc` of a value JS holds as itself, a number, that a raw pointer the crate has may point at is counted, so its clones share one place.

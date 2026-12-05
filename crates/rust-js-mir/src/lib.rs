@@ -474,6 +474,9 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         if self.krate.fns.get(&def_id).is_none() {
             return Err(self.unsupported(span, "this item from its MIR"));
         }
+        // A `Box` held apart in an export's signature (#2717).
+        let identity = rustc_middle::ty::GenericArgs::identity_for_item(self.tcx, def_id);
+        self.check_box_crossing(def_id, identity, span)?;
         // A component's props with a default, given where JS takes them apart
         // (ADR 0212).
         for param in &self.frame.thir.params {

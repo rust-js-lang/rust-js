@@ -147,6 +147,18 @@ function $ptrTo(object) {
   return handle;
 }
 
+// `Box::from_raw(p)` of a box that holds its value apart, `{ value }`
+// (#2717): the box `p` points into, whose `value`'s place `Box::into_raw`
+// gave. Of a pointer that went through another form, its bytes' view, a
+// cast's or an address's, a box of what's there now, which owns it from
+// here on, as `from_raw`'s box does.
+function $boxOf(pointer) {
+  if (pointer.at === "value" && !pointer.offset && pointer.of !== null && typeof pointer.of === "object") {
+    return pointer.of;
+  }
+  return { value: pointer.value };
+}
+
 // `p.add(n)`, `p.offset(n)`, `p.sub(n)`: the item `n` along an array a
 // pointer is into; of another, where JS has no place, and of a tuple's
 // field, whose neighbour is where its layout puts it (#1081), rust-js's

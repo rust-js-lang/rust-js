@@ -17,6 +17,9 @@ use rustc_middle::thir::{ExprId, ExprKind, Thir};
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeFoldable, TypeVisitableExt};
 use rustc_span::def_id::DefId;
 
+mod held_apart;
+pub(crate) use held_apart::{HeldApart, Pointees};
+
 /// What an `Rc` points at, of those counted: each type, and every type that
 /// may be one of them, or every one.
 #[derive(Default)]
@@ -84,6 +87,9 @@ pub struct Counted<'tcx> {
     /// library's consumer that compares them compiles its own of (ADR
     /// 0959, amended; #1052).
     pub merges: IndexSet<DefId>,
+    /// What each `Box` that holds its value apart, `{ value }`, holds,
+    /// where a raw pointer may point at it (#2717).
+    pub boxes_apart: HeldApart<'tcx>,
 }
 
 /// What `ty`, an expression's, reads of a function's identity, as
@@ -151,13 +157,7 @@ impl<'tcx> Counted<'tcx> {
     /// an `F` its callers give functions, beside an `Rc<u8>` counted, the
     /// `Rc<dyn Fn>` they make of it uncounted too (#1227).
     pub fn counts(&self, tcx: TyCtxt<'tcx>, pointee: Ty<'tcx>) -> bool {
-        let pointee = pointee_key(tcx, pointee);
-        let counts = self.all
-            || self.types.contains(&pointee)
-            || !self.seen.contains(&pointee)
-                && (self.types.iter())
-                    .filter(|t| !self.resolved.contains(*t))
-                    .any(|&t| may_be(tcx, t, pointee));
+        let counts = decides(tcx, (self.all, &self.types, &self.resolved, &self.seen), pointee);
         rust_js_program::decisions::record("rc-counted", if counts { "counted" } else { "uncounted" });
         counts
     }
@@ -177,6 +177,12 @@ impl<'tcx> Counted<'tcx> {
             .filter(|ty| matches!(ty.kind(), ty::Adt(adt, _) if crate::classes::is_class(tcx, adt.did())));
         own.chain(counted)
             .any(|class| may_be(tcx, pointee, class) && self.counts(tcx, class))
+    }
+
+    /// Is a `Box` of `pointee` one that holds it apart, `{ value }`, as
+    /// a raw pointer may point at it (`HeldApart`, #2717)?
+    pub fn held_apart(&self, tcx: TyCtxt<'tcx>, pointee: Ty<'tcx>) -> bool {
+        self.boxes_apart.holds(tcx, pointee)
     }
 
     /// Is `owner`, a `Box`, an `Rc` or an `Arc` unsized to a `dyn Fn`, a
@@ -202,6 +208,44 @@ impl<'tcx> Counted<'tcx> {
     pub fn shared_before_apart(&self, tcx: TyCtxt<'tcx>, owner: Ty<'tcx>) -> bool {
         self.shared_apart.contains(&pointee_key(tcx, owner))
     }
+}
+
+/// Whether what's decided by its pointee, as `Counted`'s `Rc`s are, is of
+/// `pointee`: where it's one decided, or may be one, generic code's of a
+/// type parameter whose callers aren't all seen; but of one whose callers
+/// are seen, `seen`, the types they give alone, `resolved` those decided
+/// (ADR 0852, #1009, #1227).
+pub(super) fn decides<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    (all, types, resolved, seen): (bool, &IndexSet<Ty<'tcx>>, &IndexSet<Ty<'tcx>>, &IndexSet<Ty<'tcx>>),
+    pointee: Ty<'tcx>,
+) -> bool {
+    let pointee = pointee_key(tcx, pointee);
+    all || types.contains(&pointee)
+        || !seen.contains(&pointee)
+            && (types.iter())
+                .filter(|t| !resolved.contains(*t))
+                .any(|&t| may_be(tcx, t, pointee))
+}
+
+/// Whether `pointee` follows what's decided already, `types`, as one
+/// representation (ADR 0852, amended): generic code's whose instances are
+/// seen where one of them is, an instance of one that is, and what may be
+/// one that is where either may be any type.
+pub(super) fn follows<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    types: &IndexSet<Ty<'tcx>>,
+    instances: &IndexMap<Ty<'tcx>, Option<IndexSet<Ty<'tcx>>>>,
+    pointee: Ty<'tcx>,
+) -> bool {
+    let wild = |t: Ty<'tcx>| t.has_non_region_param() && !matches!(instances.get(&t), Some(Some(_)));
+    let of_decided = match instances.get(&pointee) {
+        Some(Some(of)) => of.iter().any(|t| types.contains(t)),
+        _ => false,
+    };
+    let instance = (types.iter()).any(|t| matches!(instances.get(t), Some(Some(of)) if of.contains(&pointee)));
+    let may = (types.iter()).any(|&t| (wild(t) || wild(pointee)) && may_be(tcx, t, pointee));
+    of_decided || instance || may
 }
 
 /// What makes a type, its constructor, compared with another's to say
@@ -332,6 +376,8 @@ pub(super) type DropGiven<'a, 'tcx> = dyn Fn(DefId, u32, Ty<'tcx>) -> bool + 'a;
 /// `Rc` may be made of too: a function item's, a type parameter's, or a
 /// closure copied or held before. A library's is counted anyway, as its
 /// `dyn Fn`s may drop, and its consumer counts what it hands (ADR 0959).
+/// And an `Rc` of a value JS holds as itself, a number, a raw pointer may
+/// point at, `pointed_at`'s: its clones share one place (#2717).
 pub(super) fn counted_rcs<'tcx>(
     tcx: TyCtxt<'tcx>,
     (all_bodies, names, self_handles, cloned, library, foreign): (
@@ -344,6 +390,7 @@ pub(super) fn counted_rcs<'tcx>(
     ),
     (params_may_drop, handed, drop_given): (bool, &[Ty<'tcx>], &DropGiven<'_, 'tcx>),
     runs: impl Fn(&Counted<'tcx>, Ty<'tcx>) -> bool,
+    pointed_at: &dyn Fn(Ty<'tcx>) -> bool,
 ) -> Counted<'tcx> {
     let erased = |ty: Ty<'tcx>| pointee_key(tcx, ty);
     let mut counted: IndexSet<Ty<'tcx>> = handed.iter().map(|&ty| erased(ty)).collect();
@@ -724,6 +771,7 @@ pub(super) fn counted_rcs<'tcx>(
         shared_apart,
         types: counted,
         merges: IndexSet::default(),
+        boxes_apart: HeldApart::default(),
     };
     // What each pointee that holds a type parameter may be: where every
     // function it's in is seen given its types, those types put in its
@@ -773,16 +821,14 @@ pub(super) fn counted_rcs<'tcx>(
             if counted.types.contains(&pointee) {
                 continue;
             }
-            let of_counted = match instances.get(&pointee) {
-                // Generic code's whose instances are seen: where one of them is.
-                Some(Some(of)) => of.iter().any(|t| counted.types.contains(t)),
-                _ => false,
-            };
-            let instance =
-                (counted.types.iter()).any(|t| matches!(instances.get(t), Some(Some(of)) if of.contains(&pointee)));
-            // What may be one counted, where either may be any type.
-            let may = (counted.types.iter()).any(|&t| (wild(t) || wild(pointee)) && may_be(tcx, t, pointee));
-            if of_counted || instance || may || !pointee.has_non_region_param() && runs(&counted, pointee) {
+            // Generic code's whose instances are seen, where one of them
+            // is; an instance of one counted; what may be one counted,
+            // where either may be any type. And one a raw pointer may point
+            // at, of a value JS holds as itself, whose clones share its
+            // place (#2717).
+            if follows(tcx, &counted.types, &instances, pointee)
+                || !pointee.has_non_region_param() && (runs(&counted, pointee) || pointed_at(pointee))
+            {
                 more.insert(pointee);
             }
         }

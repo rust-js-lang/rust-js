@@ -13,7 +13,7 @@ use super::{Num, Shape, numbered_struct};
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def::CtorKind;
 use rustc_middle::ty;
-use rustc_middle::ty::{Ty, TyCtxt};
+use rustc_middle::ty::{Ty, TyCtxt, TypeVisitableExt};
 
 /// What's asked of a type's JS value: the crate's recognition, of the body
 /// it's asked in, and its `Rc`s counted, which are objects (ADR 0320).
@@ -97,6 +97,8 @@ impl<'a, 'tcx> Objects<'a, 'tcx> {
                 .any(|item| recognition.is_std_type(ty, item))
             // A counted `Rc`, and its `Weak`, are `{ value, strong, weak }` (ADR 0320).
             || self.shared_by_owners(ty)
+            // A `Box` that holds its value apart, `{ value }` (#2717).
+            || self.boxed_apart(ty).is_some()
             // A lock, and a guard, which is its cell (ADR 0328).
             || recognition.is_borrowed_cell(ty)
             || recognition.is_guard(ty)
@@ -151,6 +153,44 @@ impl<'a, 'tcx> Objects<'a, 'tcx> {
         let counts = |pointee| self.counted.counts(tcx, pointee);
         (crate::recognition::rc_pointee(tcx, ty)).is_some_and(counts)
             || (crate::recognition::weak_pointee(tcx, ty)).is_some_and(counts)
+    }
+
+    /// What a `Box` that holds its value apart holds, if `ty` is one: `{
+    /// value }`, a place of its own a raw pointer may point at, kept as the
+    /// box moves (#2717). Every other `Box` is its value (ADR 0023).
+    pub fn boxed_apart(&self, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let tcx = self.recognition.tcx;
+        ty.boxed_ty().filter(|&pointee| self.counted.held_apart(tcx, pointee))
+    }
+
+    /// Whether a `ty` value, of no type parameter, is one JS holds as
+    /// itself, with no place of its own a pointer could tell apart from
+    /// where it's held: no object, nor a function, which `===` tells apart
+    /// (ADR 0653), nor of no size, whose address Rust promises nothing of,
+    /// nor unsized. A number, a `bool`, a `char`, text, an `Option` of one:
+    /// what a `Box`, an `Rc` or an `Arc` holds apart where a raw pointer
+    /// may point at it (#2717).
+    pub fn held_as_itself(&self, ty: Ty<'tcx>) -> bool {
+        let recognition = &self.recognition;
+        let tcx = recognition.tcx;
+        // What a wrapper that's the value it holds holds, a `MaybeUninit`'s,
+        // `vec!`'s `Box<MaybeUninit<[T; N]>>`'s array (ADR 0584).
+        if let Some(held) = recognition.transparent(ty) {
+            return self.held_as_itself(held);
+        }
+        let function = matches!(
+            ty.kind(),
+            ty::Closure(..) | ty::CoroutineClosure(..) | ty::Coroutine(..) | ty::FnDef(..) | ty::FnPtr(..)
+        );
+        // Nor an `impl Trait` or a projection, which may be any type, so one
+        // decided apart would be every type that may be it.
+        let unknown = matches!(ty.kind(), ty::Alias(..) | ty::Dynamic(..) | ty::Foreign(..));
+        if ty.has_non_region_param() || function || unknown || self.is_object(ty) {
+            return false;
+        }
+        let env = ty::TypingEnv::fully_monomorphized();
+        (tcx.layout_of(env.as_query_input(tcx.erase_and_anonymize_regions(ty))))
+            .is_ok_and(|layout| layout.is_sized() && !layout.is_zst())
     }
 
     /// Whether a `ty` value may be a JS object a write changes in place, so

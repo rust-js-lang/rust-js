@@ -197,7 +197,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     None => ne,
                 })
             }
-            ty::Adt(_, args) if ty.is_box() => self.ne_value(a, b, args.type_at(0), span, out),
+            ty::Adt(_, args) if ty.is_box() => {
+                let (a, b) = (self.box_held(a, ty), self.box_held(b, ty));
+                self.ne_value(a, b, args.type_at(0), span, out)
+            }
             // A `Pin`'s target (`pin_target`, #1446).
             ty::Adt(..) if self.recognition().pinned(ty).is_some() => {
                 let (x, target) = self.pin_target(a, ty, span, out)?;

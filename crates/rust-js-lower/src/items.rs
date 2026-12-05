@@ -689,7 +689,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             Std::Method(method) => Expr::call(Expr::member(x, method), vec![]),
             // A counted `Rc`'s `new` or deref (ADR 0320).
             Std::Same if let Some(counted) = self.counted_same(def_id, args, x.clone(), span)? => counted,
-            Std::Same | Std::Format => x,
+            Std::Same => self.box_apart_same(x, given, sig.output()),
+            Std::Format => x,
             // A guard's `deref`, std's `Deref` of a `Ref<T>` (ADR 0451).
             Std::GuardValue { mutable } => self.guard_value(x, input, mutable),
             Std::Leak => self.leaked(x, sig.output()),

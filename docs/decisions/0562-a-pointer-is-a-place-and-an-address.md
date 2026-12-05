@@ -1993,3 +1993,5 @@ runs"; and the metamorphic net's `observe-borrows` and `observe-lens` of
 (`runtime/pointers.js`). Retargeted: `outer-pointer-the-objects`,
 `too-many-instances-taken-for-the-start`,
 `default-in-a-dictionary-asks-its-impl` and `stored-within-dropped`.
+
+Amended by [1219](1219-a-box-of-a-number-a-pointer-may-point-at-holds-it-apart.md) (#2717): a pointer to what a `Box` of a number holds, where a raw pointer may point at it, is its own allocation's, `$ptr(b, "value", 0)`, never the slot's that holds the box.

@@ -41,8 +41,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             return true;
         }
         let ty::Adt(adt, args) = key.kind() else { return false };
+        // Not a box that holds its value apart, `{ value }` (#2717).
         if adt.is_box() {
-            return args.type_at(0) == by;
+            return args.type_at(0) == by && self.boxed_apart(key).is_none();
         }
         if let Some(pointee) = crate::recognition::rc_pointee(self.tcx, key) {
             return pointee == by && !self.krate.counted.counts(self.tcx, pointee);

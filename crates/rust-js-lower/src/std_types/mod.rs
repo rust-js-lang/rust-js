@@ -11,6 +11,7 @@
 //! | `Result` | `{ TAG, _0 }` | `result` |
 //! | `Cell`, `RefCell`, `Mutex`, `RwLock`, atomics | `{ value }` | `cell` |
 //! | `Rc`, `Arc` whose counts are read, `Weak` | `{ value, strong, weak }` | `rc` |
+//! | `Box` of a value JS holds as itself a raw pointer may point at | `{ value }` | `boxes` |
 //! | `Cow` | `{ TAG, _0 }`, what it borrowed or owns | `cow` |
 //! | `OnceCell`, `OnceLock` | `{ value }` of an `Option`; in a field, the property | `once` |
 //! | `LazyCell`, `LazyLock` | `{ init }`, then `{ value }` | `lazy` |
@@ -39,6 +40,7 @@
 pub(super) mod alloc;
 pub mod any;
 pub(super) mod backtrace;
+mod boxes;
 mod btree;
 pub(crate) mod c_str;
 pub mod cell;

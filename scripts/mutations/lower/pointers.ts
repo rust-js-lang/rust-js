@@ -77,7 +77,7 @@ export const mutations: Mutation[] = [
     breaks:
       "an object's pointer is its place's, `$ptr(a, \"value\")`, not the object's: two to it differ",
     file: "crates/rust-js-lower/src/pointers.rs",
-    find: "        if (self.is_object(pointee) || function) && !self.mut_ref_form(pointee).is_cell() {\n            return self.object_pointer(",
+    find: "        if (self.object_not_boxed_apart(pointee) || function) && !self.mut_ref_form(pointee).is_cell() {\n            return self.object_pointer(",
     replace: "        if false {\n            return self.object_pointer(",
     tests: ["test/corpus.test.ts", "-t", "^raw_pointers.rs$"],
   },
@@ -102,7 +102,7 @@ export const mutations: Mutation[] = [
     name: "pointed-objects-kept",
     breaks: "a local holding an object a pointer's taken to is a cell too",
     file: "crates/rust-js-lower/src/pointers.rs",
-    find: "            !self.is_object(ty) || self.mut_ref_form(ty).is_cell()\n",
+    find: "            !self.object_not_boxed_apart(ty) || self.mut_ref_form(ty).is_cell()\n",
     replace: "            true\n",
     tests: ["test/corpus.test.ts", "-t", "^raw_pointers.rs$"],
     snapshots: true,
@@ -134,12 +134,12 @@ export const mutations: Mutation[] = [
   },
   {
     name: "into-raw-number-shared",
-    breaks: "`Box::into_raw` of a number is the number, which `*p` can't write",
+    breaks:
+      "`Box::into_raw` of a number, a box that holds it apart since #2717, is the box itself, not its `value`'s place, so `Box::into_raw(made.0)` isn't `&raw const *made.0`",
     file: "crates/rust-js-lower/src/pointers.rs",
-    find: "                    false => Expr::object(vec![js::Prop::Field(js::HELD.into(), value)]),\n                }\n            }\n            PointerOp::FromRaw",
-    replace:
-      "                    false => value,\n                }\n            }\n            PointerOp::FromRaw",
-    tests: ["test/corpus.test.ts", "-t", "^raw_pointers.rs$"],
+    find: "                    return Ok(Some(self.pointer_into_box(value)));\n",
+    replace: "                    return Ok(Some(value));\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"],
   },
   {
     name: "copies-of-subslices-unseen",

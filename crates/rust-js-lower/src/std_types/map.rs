@@ -722,6 +722,27 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         // seen or isn't total (`tree_of_nodes`, #926): its algebra std's.
         let seen_items =
             set && self.is_sorted(receiver) && types.first().is_some_and(|&item| self.tree_of_nodes(item, None));
+        // A key found by what a box that holds its value apart holds, by its
+        // `Borrow`, `get(&9)` of a `HashMap<Box<u32>, _>`: a box of it, as
+        // its keys are, `{ value }` (#2717).
+        let mut values = values;
+        if matches!(
+            op,
+            MapOp::Get
+                | MapOp::Has
+                | MapOp::Remove
+                | MapOp::Delete
+                | MapOp::GetKeyValue
+                | MapOp::RemoveEntry
+                | MapOp::SetGet
+                | MapOp::SetTake
+        ) && let Some(&key) = types.first()
+            && let Some(held) = self.boxed_apart(key)
+            && tys.get(1).is_some_and(|by| by.peel_refs() == held)
+        {
+            let by = values.remove(1);
+            values.insert(1, self.box_apart(by));
+        }
         let mut values = values.into_iter();
         let mut arg = || values.next().expect("rustc checked the arguments");
         let map_ops = |name: &'static str, list: Vec<Expr>| Expr::call(Expr::helper(name), list);

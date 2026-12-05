@@ -72,7 +72,7 @@ line is an entry, so two changes adding decisions at once both land.
 
 - [0021 JS interop: `extern` blocks name what JS has](0021-js-interop.md)
 - [0022 Closures are arrow functions](0022-closures.md)
-- [0023 Strings, references and shared state](0023-strings-references-shared-state.md)
+- [0023 Strings, references and shared state](0023-strings-references-shared-state.md) *(amended by 1219: a box of a number a pointer may point at holds it apart)*
 - [0024 The `webapi` crate: DOM bindings generated from WebIDL](0024-web-crate.md) *(extended by 0891: `new X` of a method)*
 - [0025 `Vec`, `for` loops, `RefCell` and `&mut` to objects](0025-vec-loops-refcell-mut.md) *(extended by 1042: a loop over an array counts its indices)*
 - [0034 String methods are JS's; a `char` is a one-character string; `format!` is `+`](0034-strings-and-chars.md)
@@ -414,7 +414,7 @@ line is an entry, so two changes adding decisions at once both land.
 - [0317 A `OnceCell` is a `{ value }` of an `Option`, set once](0317-once-cells.md) *(amended by 0847: in a field it's the property; a `set` of one still empty is assigned, else tested, without `$onceSet`; amended: callbacks' `Rc<OnceCell<Weak<T>>>` of what owns them, set once after the call, is its `let`; amended (rd621): callbacks an executor makes, reading an `Rc<Cell<Option<T>>>` set to its call's value next, read that value's variable; amended (#577): a cell of the call's `Rc` itself, read by `get()`, is its `let`, its `unwrap`s kept)*
 - [0318 A `LazyCell` makes its value when it's first used, as Rust's does](0318-lazy-cells.md)
 - [0319 A `Cow` is its enum, made owned by a clone of what it borrowed](0319-cows.md)
-- [0320 An `Rc` whose counts are read is counted, as Rust counts it](0320-counted-rcs.md) *(amended by 0843: a `Weak` nothing upgrades counts nothing)*
+- [0320 An `Rc` whose counts are read is counted, as Rust counts it](0320-counted-rcs.md) *(amended by 0843: a `Weak` nothing upgrades counts nothing; amended by 1219: a box of a number a pointer may point at holds it apart)*
 - [0321 A map drops its values as Rust's does](0321-map-drops.md)
 - [0322 Text's and slices' methods by their other names, and a join of lists](0322-text-and-slice-names.md) *(amended by 0774: a `String`'s room asked is checked)*
 - [0323 A `String`'s byte-range edits, and `str`'s searches from the end](0323-text-byte-ranges.md)
@@ -1058,7 +1058,7 @@ line is an entry, so two changes adding decisions at once both land.
 - [0559 `{:x?}` of an integer is its hex](0559-debug-hex-of-an-integer.md)
 - [0560 A copied default resolves a call with its own bounds](0560-a-copied-default-resolves-with-its-own-bounds.md)
 - [0561 std's bodies are std's own; a recognizer is a proved rewrite to an idiom](0561-std-bodies.md) *(amended by 1054: std's crates by their lang items, `@rust-js/std` by its package's name)*
-- [0562 A pointer is a place and an address; bytes are plain data's](0562-a-pointer-is-a-place-and-an-address.md) *(extended by 0864: a hash of an address; amended: `Rc::as_ptr`, and two pointers to one field; a function's pointer is the function)*
+- [0562 A pointer is a place and an address; bytes are plain data's](0562-a-pointer-is-a-place-and-an-address.md) *(extended by 0864: a hash of an address; amended: `Rc::as_ptr`, and two pointers to one field; a function's pointer is the function; amended by 1219: a box of a number a pointer may point at holds it apart)*
 - [0563 What's found once of a crate is keyed by the crate's own files](0563-found-once-is-keyed-by-the-crates-own-files.md) *(superseded by 0573)*
 - [0564 A std body's JS is tidied as the app's is: decided tests, once-read temporaries, shared tails](0564-a-std-body-is-tidied-as-the-apps-are.md) *(extended by 0743: a part of a chain a test decides; amended: an `if` the program wrote stays; amended by 0879: a `let … else`'s exit stays)*
 - [0565 How the generated JS reads is a gate, as what it computes is](0565-readability-is-a-gate.md) *(amended: a share that shrank asks a bless by one in 10,000 lines or more)*
@@ -1182,3 +1182,4 @@ a number.
 - [1216 A tested program's split bodies are its own: its contract offers the entry alone](1216-a-tested-programs-split-bodies-are-its-own.md) *(#2672: `Split::offered`, the one answer the contract's `Item.unchecked` and `written`'s export of a body consume; `written` no longer takes the library flag; `//@ tested` pairs in test/crates.ts; amends 1193)*
 - [0000 A run's cores are what the machine has free, and a job's are its share](1217-a-runs-cores-are-what-the-machine-has-free.md) *(#2684: scripts/shard.ts' `machine()` answers a starter's `RUST_JS_CORES`, else, in the machine's lease, the cores less what work outside rust-js's runs keeps busy (`othersBusy`, `othersWatch`, by `ps`), else every core; check:fast's pool runs in the cores free as it asks and tells each job its share, `coresEnv`, in `RUST_JS_CORES`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`; parts, load and memory shares by `allCores()`; amends 1146)*
 - [0000 One answer of whether a value is a JS object](1218-one-answer-of-whether-a-value-is-an-object.md) *(#2685: `representation/objects.rs`' `Objects`, `shape`, `is_object`, `may_be_object`, asked by the lowering and the analysis of what's changed in place alike; `may_be_written_in_place`, the analysis's one question, with `shared_by_owners` and `placed_by_generic_code` its named facts; `object_like` removed; amends 0020 and 0147)*
+- [0000 A box of a number a raw pointer may point at holds it apart](1219-a-box-of-a-number-a-pointer-may-point-at-holds-it-apart.md) *(#2717: `analysis/rc_counts/held_apart.rs`' `HeldApart`, beside `Counted`, by pointee and its instances (ADR 0852); `Objects::boxed_apart`, the lowering's one question; `std_types/boxes.rs` reads its `value`; a pointer to it `$ptr(b, "value", 0)`; an `Rc` or `Arc` of one counted; a library crossing refused; amends 0023, 0320 and 0562)*

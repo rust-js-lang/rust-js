@@ -216,6 +216,7 @@ pub const MODELS: &[Entry] = &[
     entry("borrow", Model(Unproven(Why::Cells), &[Path("core::cell::RefCell::borrow")]), ""),
     entry("borrowMut", Model(Unproven(Why::Cells), &[Path("core::cell::RefCell::borrow_mut")]), ""),
     entry("boxLast", Form(&[Row(StdRow::BoxLast)]), "the lowering's, recognition/own_steps.rs, std_calls.rs's frame of a step"),
+    entry("boxOf", Glue, "#2717: the box `Box::from_raw`'s pointer is into, of a box that holds its value apart"),
     entry("brand", Glue, "ADR 1196: a brand of a type no other crate can make").held(Net::Boundary),
     entry("brandOf", Glue, "ADR 1196: a brand of a type no other crate can make").held(Net::Boundary),
     entry("brandsKey", Glue, "ADR 1196: a brand of a type no other crate can make").held(Net::Boundary),

@@ -462,6 +462,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// one moved whole, a `Vec` JS holds as one object with its items,
     /// whose copy would be another's (#1551).
     pub fn moved_apart(&self, place: Expr, ty: Ty<'tcx>) -> Option<Expr> {
+        // A `Box` that holds its value apart: what it holds stays where it
+        // is, an allocation of its own, as the box moves (#2717).
+        if self.objects().boxed_apart(ty).is_some() {
+            return Some(place);
+        }
         // Of the crate's types, or a library's, a tuple or an array: held as
         // its fields, which `shape` lists, as a std type isn't.
         let own = |t: Ty<'tcx>| match t.kind() {

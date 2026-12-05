@@ -3,6 +3,15 @@ import type { Mutation } from "../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "boxed-eq-by-identity",
+    breaks:
+      "`==` of two `Box`es that hold their values apart compares the `{ value }`s, so `Box::new(17) == Box::new(17)` is `false` where native Rust gives `true` (#2717)",
+    file: "crates/rust-js-lower/src/std_impls.rs",
+    find: "                    if self.boxed_apart(ty).is_some() {\n                        (a, b) = (self.boxed_value(a), self.boxed_value(b));\n",
+    replace: "                    if self.boxed_apart(ty).is_some() && false {\n                        (a, b) = (self.boxed_value(a), self.boxed_value(b));\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"],
+  },
+  {
     name: "flattened-part-eq-nested",
     breaks: "a field-by-field `==` of a struct with a flattened field reads the field as nested, `a.grid.cols`, which throws (#1838)",
     file: "crates/rust-js-lower/src/std_impls.rs",
@@ -194,9 +203,8 @@ export const mutations: Mutation[] = [
     name: "eq-of-box-as-constant",
     breaks: "`==` of `Box`es of a unit struct with its own `eq` skips it",
     file: "crates/rust-js-lower/src/std_impls.rs",
-    find: "                ty::Adt(_, args) if ty.is_box() || self.is_rc(ty) && self.counted_rc(ty).is_none() => {\n                    ty = args.type_at(0);",
-    replace:
-      "                ty::Adt(_, args) if false => {\n                    ty = args.type_at(0);",
+    find: "                ty::Adt(_, args) if ty.is_box() || self.is_rc(ty) && self.counted_rc(ty).is_none() => {\n                    // One held apart",
+    replace: "                ty::Adt(_, args) if false => {\n                    // One held apart",
     tests: ["test/corpus.test.ts", "-t", "pin_box"],
   },
   {

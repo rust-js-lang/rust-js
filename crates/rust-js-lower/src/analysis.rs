@@ -672,6 +672,8 @@ pub fn analyze_crate<'a, 'tcx>(
     // Each closure's handle on itself or on what owns them, whose upgrades
     // ask no count (ADRs 0843, 0317, amended), a library's owner by contract.
     let mut self_handles = SelfHandles::new(tcx, all_bodies, &|id, index| foreign.owned_by_return(id, index));
+    // What the crate's raw pointers and `Box`es point at (#2717).
+    let pointees = rc_counts::Pointees::of(tcx, (all_bodies, calls.names(), library));
     // The types the crate clones, `ground`'s: which closures an `Rc<dyn Fn>`
     // may be made of twice too (#1249).
     let counted_with = |closure_facts: &ClosureFacts<'tcx>| {
@@ -684,6 +686,7 @@ pub fn analyze_crate<'a, 'tcx>(
                     library && !foreign.counts_no_rc_of_its_type(pointee) || given.contains(&(owner, index))
                 }),
                 |counted, pointee| super::drops::drop_runs(recognition, (library, closure_facts), counted, pointee),
+                &|pointee| pointees.pointed_at(recognition, pointee),
             );
             let runs = |ty, owner| runs_where(closure_facts, &counted, ty, owner);
             let more: IndexSet<(DefId, u32)> =
@@ -767,6 +770,7 @@ pub fn analyze_crate<'a, 'tcx>(
         closure_facts.iterator_dyns_drop = iterator_dyns_drop;
         counted = counted_with(&closure_facts).0;
     };
+    counted.boxes_apart = pointees.held_apart(recognition, &counted);
     // What reads a `js::Accessor` but its `get` of a struct's field (ADR 1164).
     accessors::refuse_accessor_reads(tcx, all_bodies);
     let drops = closure_facts.fn_dyns_drop.any();

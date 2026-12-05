@@ -583,6 +583,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 let (a, b) = (self.counted_pointee(a, pointee), self.counted_pointee(b, pointee));
                 self.cmp_value(a, b, args.type_at(0), partial, span, out)
             }
+            // A box that holds its value apart, its `value` (#2717).
+            ty::Adt(_, args) if self.boxed_apart(ty).is_some() => {
+                let (a, b) = (self.boxed_value(a), self.boxed_value(b));
+                self.cmp_value(a, b, args.type_at(0), partial, span, out)
+            }
             ty::Adt(_, args) if ty.is_box() || self.is_rc(ty) => {
                 self.cmp_value(a, b, args.type_at(0), partial, span, out)
             }

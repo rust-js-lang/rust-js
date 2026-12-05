@@ -6,9 +6,11 @@
 
 import {
   $addr,
+  $boxOf,
   $exposeAddresses,
   $fromBytes,
   $main,
+  $ptr,
   $ptrAt,
   $ptrBytes,
   $ptrEq,
@@ -66,7 +68,7 @@ function main() {
   console.log(`${COMPLETE_PTR === null} ${$addr(COMPLETE_PTR, 8)}`);
 
   const heap = $ptrBytes(
-    { value: 0x4142 },
+    $ptr({ value: 0x4142 }, "value", 0),
     2,
     (value) => $toBytes(value, 2, true),
     (bytes) => $fromBytes(bytes, 2, true, false),
@@ -76,6 +78,6 @@ function main() {
   const original = reprToPtr(repr);
   console.log(`${topBit} ${$ptrEq(original, heap, 1)} ${$ptrEq(repr, heap, 1)}`);
   console.log(`${$ptrRetyped(original, 2, false).value}`);
-  const value = $ptrRetyped(original, 2, false).value;
+  $boxOf($ptrRetyped(original, 2, false));
 }
 //# sourceMappingURL=case.js.map

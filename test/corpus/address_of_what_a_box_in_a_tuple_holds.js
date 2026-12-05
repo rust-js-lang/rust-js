@@ -95,9 +95,9 @@ function main() {
 
   // A box of a number in a tuple, made of a reference or raw: one place.
   // (Apart from the slot that holds it is #2717.)
-  const number = [8, 6];
-  at = $addr($ptr(number, 0), 4);
-  console.log(`box number ${at === $addr($ptr(number, 0), 4)}`);
+  const number = [{ value: 8 }, 6];
+  at = $addr($ptr(number[0], "value", 0), 4);
+  console.log(`box number ${at === $addr($ptr(number[0], "value", 0), 4)}`);
 
   // A reference made in either branch, then the pointer.
   const other = [{ a: 3, b: 4 }, 1];
@@ -112,7 +112,7 @@ function main() {
   report("alone", at, $addr($ptr(alone.value, "b", 4), 4), $addr($ptr(alone, "value", 0), 4), 4);
 
   console.log(
-    `${(owned[0].a + owned[1]) >>> 0} ${changed[0].a} ${cell[0].b} ${(pair[1][0] + pair[0]) & 255} ${(nested[0][0].a + nested[1]) >>> 0} ${(s.n + s.boxed.a) >>> 0} ${boxes[0].a} ${maybe[0].b} ${shared[0].a} ${refs[1]} ${p.b} ${alone.value.a} ${number[0]} ${other[0].a}`,
+    `${(owned[0].a + owned[1]) >>> 0} ${changed[0].a} ${cell[0].b} ${(pair[1][0] + pair[0]) & 255} ${(nested[0][0].a + nested[1]) >>> 0} ${(s.n + s.boxed.a) >>> 0} ${boxes[0].a} ${maybe[0].b} ${shared[0].a} ${refs[1]} ${p.b} ${alone.value.a} ${number[0].value} ${other[0].a}`,
   );
 }
 //# sourceMappingURL=case.js.map

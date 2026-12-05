@@ -80,7 +80,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let js_span = self.js_span(span);
         match ty.kind() {
             // A `Pin` is its pointer (ADR 0329).
+            // And a box that holds its value apart, its `value` (#2717).
             ty::Adt(_, args) if ty.is_box() || self.recognition().pinned(ty).is_some() => {
+                let value = self.box_held(value, ty);
                 self.drop_in((value, none), args.type_at(0), span, made, out)?
             }
             ty::Adt(..) if let Some(item) = self.dropped_as_items(ty) => {

@@ -78,6 +78,7 @@ supported, with its path.
 ## Amended by
 
 - [0288](0288-cell-fields.md): A `Cell` in a field is the property it holds
+- [1219](1219-a-box-of-a-number-a-pointer-may-point-at-holds-it-apart.md): A `Box` of a number a raw pointer may point at holds it apart, `{ value }` (#2717)
 
 ## Amendment (2026-11-02): a reference read through one a field holds is read where Rust reads it
 

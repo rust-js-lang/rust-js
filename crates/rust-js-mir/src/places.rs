@@ -257,6 +257,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             // and a pointer, a `static mut`'s.
             // A raw pointer's place, a handle's `value` (ADR 0407).
             PlaceElem::Deref if self.is_handle_pointer(ty.ty) => self.pointee_place(base),
+            // A box that holds its value apart, its `value` (#2717).
+            PlaceElem::Deref if self.boxed_apart(ty.ty).is_some() => self.boxed_value(base),
             PlaceElem::Deref if ty.ty.is_ref() || ty.ty.is_box() || ty.ty.is_raw_ptr() => base,
             // JS's props have no `rest`: what's left of them is taken apart
             // from the rest, `{ href, ...rest }` (ADR 0195).
@@ -527,7 +529,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     pub(super) fn through_local_reference(&self, body: &mir::Body<'tcx>, place: &Place<'tcx>) -> bool {
         let mut ty = body.local_decls[place.local].ty;
         for elem in place.projection {
-            match rust_js_lower::body_queries::through_box(elem, ty) {
+            match self.through_own_box(elem, ty) {
                 _ if elem == PlaceElem::Deref && ty.is_ref() => return true,
                 Some(held) => ty = held,
                 None => return false,
@@ -542,7 +544,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             let through = match elem {
                 // Not through a `&mut` to a cell, a box's or a handle's `value`.
                 PlaceElem::Deref => {
-                    rust_js_lower::body_queries::through_box(elem, ty.ty).is_some()
+                    self.through_own_box(elem, ty.ty).is_some()
                         || (read
                             && ty.ty.is_ref()
                             && !matches!(ty.ty.kind(), ty::Ref(_, inner, ty::Mutability::Mut) if self.mut_ref_form(*inner).is_cell()))

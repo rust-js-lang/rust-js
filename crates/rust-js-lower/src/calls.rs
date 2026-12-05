@@ -338,6 +338,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         self.check_copy_pointer(body, (def_id, generic_args), args, destination, span)?;
         self.check_rest_unspread(def_id, generic_args, span)?;
         self.check_lent((def_id, generic_args), span)?;
+        self.check_box_crossing(def_id, generic_args, span)?;
         self.check_given_to_js(def_id, generic_args, span)
     }
 

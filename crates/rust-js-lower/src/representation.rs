@@ -223,6 +223,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
     }
 
+    /// What a `Box` that holds its value apart, `{ value }`, holds, if `ty`
+    /// is one (#2717): `Objects::boxed_apart`.
+    pub fn boxed_apart(&self, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        self.objects().boxed_apart(ty)
+    }
+
     /// Is a `ty` value a JS object? Then a reference to it, even `&mut`, can
     /// be the object itself (ADR 0025); one that isn't, a `&mut` to it a box
     /// (ADR 0072): `Objects::is_object`.

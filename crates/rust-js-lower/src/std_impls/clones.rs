@@ -103,6 +103,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 false
             }
             ty::Adt(..) if self.has_user_impl(self.clone_trait(), ty) => true,
+            // A box that holds its value apart: a box of its own (#2717).
+            ty::Adt(..) if self.boxed_apart(ty).is_some() => true,
             ty::Adt(adt, args)
                 if ty.is_box()
                     || self.recognition().pinned(ty).is_some()
@@ -674,6 +676,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             // An array, or a slice a `Box<[T]>` holds, a JS array (ADR 0530).
             ty::Array(item, _) | ty::Slice(item) => return self.clone_items(place, *item, span),
             ty::Adt(_, args) if self.is_vec_like(ty) => return self.clone_items(place, args.type_at(0), span),
+            // A box that holds its value apart, a box of its own (#2717).
+            ty::Adt(_, args) if self.boxed_apart(ty).is_some() => {
+                let held = self.clone_value(self.boxed_value(place), args.type_at(0), span, out)?;
+                return Ok(self.box_apart(held));
+            }
             ty::Adt(_, args) if ty.is_box() || self.recognition().pinned(ty).is_some() => {
                 return self.clone_value(place, args.type_at(0), span, out);
             }

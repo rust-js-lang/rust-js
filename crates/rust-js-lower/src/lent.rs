@@ -751,6 +751,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 _ => Within::At(0),
             };
         };
+        // A box's, one that holds its value apart, `{ value }`, too: what
+        // it holds is an allocation of its own, never its slot's (#2717).
         if adt.is_box()
             || is_vec_like_def(self.tcx, adt.did())
             || HELD_ELSEWHERE.iter().any(|&item| self.is_std_type(ty, item))

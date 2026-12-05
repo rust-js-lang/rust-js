@@ -571,6 +571,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 Ok(self.pretty_or(pretty, plain, "Reverse(", Expr::array(vec![shown]), ")"))
             }
             ty::Adt(_, args) if self.shows_inside(ty) => {
+                let value = self.box_held(value, ty);
                 self.debug_string_with(value, args.types().next().expect("what it holds"), span, pretty)
             }
             // An atomic shows what it holds.

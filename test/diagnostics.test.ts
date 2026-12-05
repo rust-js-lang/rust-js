@@ -79,7 +79,9 @@ for (const [name, source, message, crate] of [
   // limitations.md): another thread's start, of the one thread a program
   // has (ADR 1126).
   ["a thread's spawn", "pub fn f() -> u32 { std::thread::spawn(|| 5).join().unwrap() }", "does not support calling `std::thread::spawn` (ADR 1126) yet"],
-  ["a pointer to a value a box holds", "pub fn f(b: Box<u32>) -> bool { let p: *const u32 = &*b; p.is_null() }", "does not support addressable memory yet: a raw pointer to this place"],
+  // A box's, held apart where a pointer may point at it, is a place of its
+  // own since #2717 (test/corpus/address_of_what_a_box_of_a_number_holds.rs).
+  ["a pointer to a value an option holds", "pub fn f(x: Option<u32>) -> bool { let p: *const u32 = x.as_ref().unwrap(); p.is_null() }", "does not support addressable memory yet: a raw pointer to this place"],
   // A `pub use` of what has JS but no module of rust-js's to be re-exported
   // from, and of a module's every name, refused, not left out (ADR 0240, amended).
   // Each of a glob's names is re-exported (rd153); a module among them,

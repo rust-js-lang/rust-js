@@ -3,6 +3,15 @@ import type { Mutation } from "../../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "box-clone-shares-its-cell",
+    breaks:
+      "a clone of a `Box` that holds its value apart is the same `{ value }`, so `&*copy.0 == &*original.0` is `true` where native Rust gives `false`, and a write through one changes the other (#2717)",
+    file: "crates/rust-js-lower/src/std_impls/clones.rs",
+    find: "            ty::Adt(_, args) if self.boxed_apart(ty).is_some() => {\n                let held = self.clone_value(",
+    replace: "            ty::Adt(_, args) if self.boxed_apart(ty).is_some() && false => {\n                let held = self.clone_value(",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"],
+  },
+  {
     name: "clone-drops-none",
     breaks: "a clone of an `Option` is taken to make its `None` anew, so a `cloned()` of what's `null` or a value isn't, and a nullable parameter each call gives one, React's completeRoot's, is tested `!= null`, not `!== null`",
     file: "crates/rust-js-lower/src/std_impls/clones.rs",

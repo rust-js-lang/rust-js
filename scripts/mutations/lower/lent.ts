@@ -3,6 +3,15 @@ import type { Mutation } from "../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "box-cell-recorded-inline",
+    breaks:
+      "a `Box` that holds its value apart, `{ value }`, is taken for an object stored in its slot, its record the slot's, so what it holds is at the slot's address, `true` where native Rust gives `false` (#2717)",
+    file: "crates/rust-js-lower/src/lent.rs",
+    find: "        if adt.is_box()\n            || is_vec_like_def(self.tcx, adt.did())\n",
+    replace: "        if adt.is_box() && self.boxed_apart(ty).is_none()\n            || is_vec_like_def(self.tcx, adt.did())\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"],
+  },
+  {
     name: "lent-lifetime-of-the-callers-types",
     breaks:
       "what a call lends from its receiver is read of its signature as the caller's types make it, every lifetime erased alike, so `it.by_ref().skip_while(|x| { calls += 1; .. })`, whose `Self` is a `&mut` and whose closure captures one, looks as if it lent `u32` from inside the iterator, refused in a crate that asks an address (#1199)",

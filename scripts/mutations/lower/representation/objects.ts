@@ -5,6 +5,15 @@ import type { Mutation } from "../../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "every-box-apart",
+    breaks:
+      "every `Box` holds its value apart, `{ value }`, in a crate no raw pointer of which may point at what it holds, so a crate that boxes numbers and asks no address changes its JS, `Box::new(5)` made `{ value: 5 }` (#2717)",
+    file: "crates/rust-js-lower/src/representation/objects.rs",
+    find: "        ty.boxed_ty().filter(|&pointee| self.counted.held_apart(tcx, pointee))\n",
+    replace: "        ty.boxed_ty().filter(|&pointee| pointee == pointee || self.counted.held_apart(tcx, pointee))\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_as_mut_and_ref.rs$"],
+  },
+  {
     name: "unit-struct-placed-written",
     breaks:
       "a unit struct's iterator, `undefined` in JS, which generic code holds in a place of its own, is taken for one a write changes in place, so what holds one is copied with its field again, `{ ...a, tag: a.tag }` (#2251, #2685)",

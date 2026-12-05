@@ -519,7 +519,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 ty::Adt(_, args) => match self.counted_rc(ty) {
                     Some(pointee) => pointee,
                     None if self.shows_inside(ty) => {
-                        (value, ty) = self.through_refs_until(value, args.type_at(0), stop);
+                        (value, ty) = self.through_refs_until(self.box_held(value, ty), args.type_at(0), stop);
                         continue;
                     }
                     None => return (value, ty),

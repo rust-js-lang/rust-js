@@ -112,6 +112,12 @@ pub(crate) const CATALOGUE: &[Decision] = &[
         typed: false,
     },
     Decision {
+        name: "box-held-apart",
+        owner: "crates/rust-js-lower/src/analysis/rc_counts/held_apart.rs HeldApart::holds",
+        answers: &["apart", "itself"],
+        typed: false,
+    },
+    Decision {
         name: "collect-in-place",
         owner: "crates/rust-js-lower/src/recognition/specialization.rs collects_in_place",
         answers: &["in-place", "apart", "callers"],
