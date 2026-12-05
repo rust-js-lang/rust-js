@@ -30,7 +30,7 @@ import { join, resolve } from "node:path";
 import { bytesOf, evict, freeBytes, type Kept } from "../tooling/bounded.js";
 import { cargoHome, checkout, disk, floorBytes, machineStore, mainCheckoutOf, tempRoot } from "../test/bounded";
 import { checkLogsCap, checkLogsStore } from "./checkLogs";
-import { inUse, leaseStore, lockState } from "./leases";
+import { acquire, inUse, leaseStore, lockState } from "./leases";
 import { worktreeRoots } from "./strays";
 import { sanityRunsCap, sanityRunsStore } from "./select";
 import { jobTimesCap, jobTimesStore } from "./jobTimes";
@@ -91,8 +91,8 @@ export function holdEntries(dir: string, past: number, free: () => number, since
 /** Each entry of `dir`, a build's, held to `cap` whole, the least recently
  * changed first, and nothing kept below the disk's floor: a store of
  * builds with no bound of its own, `target/mutants`. */
-export function boundEntries(dir: string, cap: number, free: () => number) {
-  return evict(entriesOf(dir), { cap, free, floor: floorBytes });
+export function boundEntries(dir: string, cap: number, free: () => number, remove?: (entry: Kept) => boolean) {
+  return evict(entriesOf(dir), { cap, free, floor: floorBytes, remove });
 }
 
 /** Each entry of `dir`, kept, with when it last changed. */
@@ -350,11 +350,35 @@ export const mutantsLock = (tree: string) => join(tree, "target", "mutants.lock"
  * builds and tests in it, throughout. A retirement's each name's check:fast
  * pruned it past the cap, its snapshot the least used entry, and the next
  * name's build read a snapshot gone (ENOENT, #2272). The run stops itself
- * at the disk's floor instead (`build`'s `belowFloor`, scripts/mutations.ts). */
+ * at the disk's floor instead (`build`'s `belowFloor`, scripts/mutations.ts).
+ * Each entry is removed only under the lock, the pruner's own as it
+ * removes it (`removeUnderLock`): the lock read as the stores were listed
+ * was no longer the last word by the time the prune beside a check's
+ * build, or its detached measure, removed an entry, and a mutation run that
+ * took it meanwhile lost its snapshot half-deleted (#2736). */
 export function mutantsStore(tree: string, name: string, bounded: boolean): Store {
   const dir = join(tree, "target", "mutants");
   const prunable = bounded && lockState(mutantsLock(tree)) !== "held";
-  return { name, dir, cap: mutantsCap, bound: prunable ? (free) => void boundEntries(dir, mutantsCap, free) : undefined, kept: prunable ? () => entriesOf(dir) : undefined };
+  const remove = removeUnderLock(mutantsLock(tree));
+  return { name, dir, cap: mutantsCap, bound: prunable ? (free) => void boundEntries(dir, mutantsCap, free, remove) : undefined, kept: prunable ? () => entriesOf(dir) : undefined, remove };
+}
+
+/** How an entry of a store a run holds by `lock` is removed: whole, and
+ * only with `lock` taken, at once or not at all, and let go as it's gone,
+ * so a run that takes it after the store was listed keeps what it uses,
+ * and one that asks for it mid-removal waits that removal out (`acquire`),
+ * as a claimed thing is removed only under its claim (test/kept.ts'
+ * `removeClaimed`, #2562). Whether it removed it. */
+export function removeUnderLock(lock: string): (entry: Kept) => boolean {
+  return (entry) => {
+    const release = acquire(lock, { wait: 0 });
+    if (!release) return false;
+    try {
+      return removeWhole(entry);
+    } finally {
+      release();
+    }
+  };
 }
 
 /** A worktree's `target/` entries that are stores of their own. */

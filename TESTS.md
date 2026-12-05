@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-06 (#2736, ADR 1118 amended): test/leases.test.ts gains "a run's mutants store listed before its run took the lock keeps its entries, by its bound and by the budget", red before; four mutations.
+
 Changed on 2026-12-06 (#2616, ADR 0101 amended): test/rust-js-test.test.ts gains "a crate moved with its target builds again into its directory, and runs its own tests", which `cargo-unit-of-another-refused` now names, as "two crates of one name at two paths, one target" writes two directories, one a place.
 
 Changed on 2026-12-06 (#2616, ADR 0101 amended, ADR 1196's list): test/cargo-workspace.test.ts' "a brand's key is the same of every build of rust-js and every directory, and two versions' are two" holds the app's JS the same byte for byte in two directories, its imports and their aliases, red before; "a Cargo build of another feature set, and back, is each one's JS" holds two feature sets' JS in two directories and the first's again in its own; `cargo test` gains `cargo::tests::a_builds_hash_is_of_no_path`; six mutations.

@@ -2529,7 +2529,8 @@ async function main() {
   phaseBegan += holdLease("mutations", { relays: retiring !== undefined }) ?? 0;
   const released = acquire(mutantsLock(root), {
     wait: 6 * 3_600_000,
-    waiting: "waiting for this checkout's other mutation run, which builds in target/mutants",
+    // The pruner holds it too, as it removes an entry there, seconds (#2736).
+    waiting: "waiting for target/mutants, which this checkout's other mutation run, or its pruner removing an entry, holds",
   });
   if (!released) throw new Error("this checkout's other mutation run held target/mutants for 6 hours");
   // The tree it judges, as the run begins: what it judged is recorded as of

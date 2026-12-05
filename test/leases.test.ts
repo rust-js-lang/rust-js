@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, w
 import { join } from "node:path";
 import { readJobTimes } from "../scripts/jobTimes";
 import { acquire, childrenOf, fairShare, holdLease, inUse, relayed, sharers, turnLock, liveLeases, liveWaiters, lockState, nextWaiter, ownMemory, ownPart, ownShare, pausedStore, runLimit, withLock } from "../scripts/leases";
-import { mutantsLock, mutantsStore, targetStores } from "../scripts/disk";
+import { bytesOfStore, holdToBudget, mutantsLock, mutantsStore, targetStores } from "../scripts/disk";
 import { busyCheckoutRefusal } from "../scripts/push";
 import { underLoad } from "../scripts/timing";
 import { fixture, root } from "./support";
@@ -176,6 +176,47 @@ test("a lock is held while its owner lives, and a run's mutants store isn't prun
   rmSync(lock, { recursive: true, force: true });
   // Another checkout's, leased, stays unbounded as before.
   expect(mutantsStore(tree, "another checkout's mutants", false).bound).toBeUndefined();
+});
+
+// The lock is read as the stores are listed, but an entry goes later: by
+// the prune beside a check's build, or its detached measure. A mutation run
+// that took the lock between lost its snapshot half-deleted, and its build
+// and its split's halves read it gone (#2736). Each entry is removed only
+// under the lock, and kept where a run holds it then.
+test("a run's mutants store listed before its run took the lock keeps its entries, by its bound and by the budget", () => {
+  const tree = fixture("leases-lock-taken-after-listing");
+  const lock = mutantsLock(tree);
+  const dir = join(tree, "target", "mutants");
+  rmSync(join(tree, "target"), { recursive: true, force: true });
+  const entries = ["snapshot", "crate", "target"];
+  const make = () => {
+    for (const name of entries) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, "lib.rs"), "x".repeat(4096));
+      utimesSync(join(dir, name), new Date(0), new Date(0));
+    }
+  };
+  make();
+  const listed = mutantsStore(tree, "mutants", true);
+  expect(listed.bound).toBeDefined();
+  const release = acquire(lock)!;
+  // The disk at its floor, so the bound takes all it may; the budget none,
+  // and every entry stale.
+  const left = () => entries.filter((name) => existsSync(join(dir, name)));
+  listed.bound!(() => 0);
+  expect(left()).toEqual(entries);
+  holdToBudget([listed], bytesOfStore(listed), { held: 0, free: () => 0, since: Date.now() + 60_000 });
+  expect(left()).toEqual(entries);
+  expect(lockState(lock)).toBe("held");
+  release();
+  // Let go, the same listing prunes them, and leaves the lock as it found it.
+  listed.bound!(() => 0);
+  expect(readdirSync(dir)).toEqual([]);
+  expect(lockState(lock)).toBe("absent");
+  make();
+  holdToBudget([listed], bytesOfStore(listed), { held: 0, free: () => 0, since: Date.now() + 60_000 });
+  expect(readdirSync(dir)).toEqual([]);
+  expect(lockState(lock)).toBe("absent");
 });
 
 // A checkout is in use while a run of it holds a lease or waits for the

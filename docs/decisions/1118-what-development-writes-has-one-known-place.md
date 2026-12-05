@@ -383,3 +383,26 @@ process reads, kept 1 GiB past its working set; its bound is the owner's
 sweep, `sweepSerdeKept`, and "the build" is what's left. Not changed:
 `target/serde/`, Cargo's target of them, which is a build, bounded only
 when Cargo's own units are (#2483's third item).
+
+## Amendment (2026-12-06, #2736): the mutants' store is removed from only under its run's lock
+
+`target/mutants`, a mutation run's builds and the crate's snapshot it
+takes, is left alone while its run holds `target/mutants.lock` (#2272).
+The lock was read once, as the stores were listed (`mutantsStore`), and
+an entry removed later: by the prune beside a check's build (#2498), or by
+the detached measure that holds the budget. A run that took the lock
+between lost its snapshot half-deleted, as the oldest entry; synced into
+its build's crate, it removed the crate's files, the build failed, and its
+split's halves read the snapshot gone (ENOENT), twice in one push's
+mutation job.
+
+Each entry of the store is now removed as #2562's are, only under what a
+run holds, here the lock itself: `removeUnderLock` takes `mutants.lock` at
+once or not at all, removes the entry whole and lets it go. The store's
+bound and the budget both remove by it (`Store.remove`). A run that took
+the lock after the listing keeps every entry; one that asks for it while
+an entry goes waits for that removal, seconds, as `acquire` waits for any
+holder, so no entry is half-removed under a run. A re-read of the lock
+before each removal would have left the removal itself, seconds of `rm`
+of a target, open to a run that began meanwhile. A check doesn't wait on
+its prune for this: the prune still runs beside its build.
