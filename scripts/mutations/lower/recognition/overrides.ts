@@ -85,11 +85,11 @@ export const mutations: Mutation[] = [
   },
   {
     name: "forwarded-called-never",
-    breaks: "a call of std's `is_sorted()`, whose default calls the iterator's own `is_sorted_by`, runs std's default, `true` where native gives the own `false` (#2653)",
+    breaks: "a call of std's `is_sorted_by()`, whose default calls the iterator's own `all`, runs std's default, `true` where native gives the own `false` (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
     find: "        return Some(Forwarded::Called(def, self_ty.unwrap_or(made)));\n",
     replace: "        return None;\n",
-    tests: ["test/diagnostics.test.ts", "-t", "std's is_sorted of an iterator that writes its own is_sorted_by"],
+    tests: ["test/diagnostics.test.ts", "-t", "std's is_sorted_by of an iterator that writes its own all"],
   },
   {
     name: "forwarded-walk-front-only",
@@ -146,5 +146,21 @@ export const mutations: Mutation[] = [
     find: "    any_written_not_by_std(tcx) && forwarding(tcx, typing_env, made, (reached, |_, _| false)).is_some()\n",
     replace: "    false\n",
     tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_chain\\.rs$"],
+  },
+  {
+    name: "default-calls-own-never",
+    breaks: "std's default of `is_sorted` is read to make no call of another provided method, so `C(0).is_sorted()` of an iterator that writes `is_sorted_by` is refused, and generic code's runs std's default, `true` where native prints the own's line (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "    let (called, called_args) = call?;\n",
+    replace: "    let (called, called_args) = call.filter(|_| false)?;\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "default-calls-own-in-its-own-terms",
+    breaks: "the call std's default of `is_sorted` makes is taken in its own terms, of `Self`, not the caller's, so `C(0).is_sorted()` calls `is_sorted_by` of no iterator the crate has (#2653)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "    let called_args = tcx\n        .try_instantiate_and_normalize_erasing_regions(args, typing_env, ty::EarlyBinder::bind(tcx, called_args))\n        .ok()?;\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
   },
 ];

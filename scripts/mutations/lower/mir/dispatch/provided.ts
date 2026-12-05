@@ -42,4 +42,12 @@ export const mutations: Mutation[] = [
     replace: "        let forwarded = false;\n",
     tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
   },
+  {
+    name: "default-call-of-own-of-another-method",
+    breaks: "the call std's default makes is read of `is_sorted_by_key`, not `is_sorted`, so `is_sorted()` of an iterator that writes `is_sorted_by` is refused, and generic code's runs std's default (#2653)",
+    file: "crates/rust-js-mir/src/dispatch/provided.rs",
+    find: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted\") {\n",
+    replace: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted_by_key\") {\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
+  },
 ];

@@ -33,6 +33,7 @@ mod open_calls;
 pub use methods::keeps_each;
 pub(crate) use wrappers::{IntNewtype, PinTarget, pin_pointer};
 mod overrides;
+pub use overrides::default_calls_own;
 pub(crate) use overrides::{
     Forwarded, OVERRIDE_WALK_BOUND, Override, OverrideReach, Writers, dispatched_call, dispatched_override,
     forwarded_override, forwards_an_override, given_by_dispatch, may_forward_an_override, may_hold_an_override,

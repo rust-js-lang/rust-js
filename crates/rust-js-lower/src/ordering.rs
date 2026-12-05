@@ -816,11 +816,23 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 
     /// `is_sorted()` of `items`, a slice or an iterator of `item`s, each two
     /// in a row by their `PartialOrd`: `$isSortedBy(items, (a, b) => a <=
-    /// b)` of numbers, JS's `<=` being `false` of a NaN as `partial_cmp`'s
-    /// is; else their `partial_cmp` at most `Equal`, which `None` isn't.
-    /// Given `drop`, of items with a destructor, `$isSortedBy` drops them
+    /// b)`, `in_order`'s. Given `drop`, of items with a destructor, `$isSortedBy` drops them
     /// where std's `is_sorted_by` does (#776).
     pub(crate) fn is_sorted_call(&mut self, items: Expr, item: Ty<'tcx>, drop: Option<Expr>, span: Span) -> R<Expr> {
+        let in_order = self.in_order(item, span)?;
+        let mut args = vec![items, in_order];
+        if let Some(drop) = drop {
+            args.extend([Expr::js_undefined(), drop]);
+        }
+        Ok(Expr::call_helper("$isSortedBy", args))
+    }
+
+    /// `is_sorted()`'s comparison of two `item`s in a row, std's `|a, b| a
+    /// <= b`: `(a, b) => a <= b` of numbers, JS's `<=` being `false` of a
+    /// NaN as `partial_cmp`'s is; else their `partial_cmp` at most `Equal`,
+    /// which `None` isn't. What `$isSortedBy` is given, and an iterator's
+    /// own `is_sorted_by`, which std's `is_sorted` calls (#2653).
+    pub fn in_order(&mut self, item: Ty<'tcx>, span: Span) -> R<Expr> {
         let made_b = self.unspelled("b");
         let made_a = self.unspelled("a");
         let item = item.peel_refs();
@@ -832,15 +844,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 Expr::bin(Op::Le, Expr::call(cmp, vec![a, b]), Expr::int(0))
             }
         };
-        let in_order = Expr::arrow(
-            vec![made_a.clone().into(), made_b.clone().into()],
+        Ok(Expr::arrow(
+            vec![made_a.into(), made_b.into()],
             vec![StmtKind::Return(Some(le)).at(js::Span::NONE)],
-        );
-        let mut args = vec![items, in_order];
-        if let Some(drop) = drop {
-            args.extend([Expr::js_undefined(), drop]);
-        }
-        Ok(Expr::call_helper("$isSortedBy", args))
+        ))
     }
 
     /// `(a, b) => <their Ordering>`, or the function itself: `$cmp`,

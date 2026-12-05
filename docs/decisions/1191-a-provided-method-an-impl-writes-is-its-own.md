@@ -730,3 +730,59 @@ made again. Mutations `chain-find-unforwarded`,
 `dispatched-override-unreversed`, `forwards-an-override-never`,
 `forwarded-entries-taken-plain` and `chain-forwarding-undropped`, each
 caught; ten retargeted.
+
+## Amended: `is_sorted()` is the call std's default makes (2026-12-06, #2653)
+
+`is_sorted()` of an iterator whose impl writes `is_sorted_by` was refused
+where it was called of it, and generic code's gave std's default: `true`
+of a `C` whose own `is_sorted_by` prints and gives its own answer, both
+builds. Std's `Iterator::is_sorted` is `self.is_sorted_by(|a, b| a <=
+b)`, so Rust runs the impl's own.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **The call is the one std's default makes.** `default_calls_own`
+  (recognition/overrides.rs) reads it from std's body: the call
+  `is_sorted`'s default makes of another method of `Self`'s trait, in the
+  caller's terms, its closure std's own. MIR's `default_call_of_own`
+  (mir/dispatch/provided.rs) gives it its items' `<=` (`in_order`, what
+  `$isSortedBy` was given already) and lowers that call in the place of
+  `is_sorted()` (`mir_call_values_given`), so whether it dispatches is
+  asked of it: called of the impl's type it's its function,
+  `countedIterator_isSortedBy(c, (a, b) => a <= b)`; in generic code
+  `$provided(it, "ownIsSortedBy", [le], () => $isSortedBy(it, le))`; of
+  std's types, a `&mut I` or a `Box<dyn Iterator>`, std's default, as
+  std's impls of those pass none on. What the own asks of what it's given
+  is std's closure's: of no size, nothing to drop, named
+  `<C as Iterator>::is_sorted::{{closure}}` where its type is known, and
+  refused in generic code, which can't name it (#2442). Where no impl not
+  std's writes `is_sorted_by`, the call is std's default as before, its
+  JS unchanged.
+- **`is_sorted_by_key` is untouched.** Std's is `self.map(f).is_sorted()`,
+  a `Map`'s, whose `is_sorted_by` is std's default: it runs none of the
+  iterator's own, as rust-js's runs none.
+- **Still refused:** a call of std's default that reaches an impl's own
+  another way, `is_sorted_by()` of one that writes `all`, which std's
+  `is_sorted_by` calls. Its diagnostics row replaces `is_sorted()`'s.
+- **An own `find` or `rfind` that asks a fact of what it's given, inside
+  std's `chain()`, `fuse()` or `rev()`, is still refused**, a design
+  question: std's adapters give what they hold another type than they're
+  given, `Chain::find` its front side `&mut P` (natively `size_of` 8 where
+  `P`'s is 12, `type_name` `&mut ..`, and `&mut &mut P` of a chain of
+  chains), and their JS, compiled once into `@rust-js/std`, passes on `p`
+  and its drop alone. Running it would need the facts a consumer's
+  overrides ask to travel through std's compiled bodies, and of each type
+  they make of `P`.
+
+Proof: corpus `is_sorted_runs_the_is_sorted_by_an_iterator_writes`
+(called of it, by generic code, by `&mut`, `by_ref()` and a box, numbers
+and strings, `is_sorted_by_key`, one that writes none, the own asking the
+size of what it's given) and the pair
+`library_iterator_is_sorted_runs_its_is_sorted_by` (a library's iterator
+called of it and by generic code, and the library's generic code given the
+consumer's), each against native in both builds, refused or `true` where
+native prints the own's before; the diagnostics row of `is_sorted()`
+becomes `is_sorted_by()` of an own `all`. Mutations
+`default-calls-own-never`, `default-calls-own-in-its-own-terms`,
+`default-call-of-own-of-another-method` and `default-call-undispatched`,
+each caught; `forwarded-called-never` retargeted to the new row.

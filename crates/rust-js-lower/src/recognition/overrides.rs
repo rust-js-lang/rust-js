@@ -84,6 +84,39 @@ pub(crate) fn reversed_provided(tcx: TyCtxt<'_>, provided: DefId) -> Option<DefI
     }
 }
 
+/// The call std's default of `provided`, a provided method of `Iterator`
+/// or `DoubleEndedIterator` called with `args`, makes of another of
+/// `Self`'s, in the caller's terms, read from std's body: `is_sorted`'s
+/// `self.is_sorted_by(|a, b| a <= b)`, of the closure std makes. So the
+/// call of `provided` is that call, which runs an impl's own as Rust's
+/// does, called of it or dispatched (#2653). `None` where std's default
+/// makes none.
+pub fn default_calls_own<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    (provided, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+) -> Option<(DefId, rustc_middle::ty::GenericArgsRef<'tcx>)> {
+    use rustc_middle::{mir, ty};
+    if !tcx.is_mir_available(provided) {
+        return None;
+    }
+    let of = tcx.trait_of_assoc(provided);
+    let self_param = ty::GenericArgs::identity_for_item(tcx, provided).type_at(0);
+    let call = (tcx.optimized_mir(provided).basic_blocks.iter()).find_map(|data| {
+        let mir::TerminatorKind::Call { func, .. } = &data.terminator().kind else {
+            return None;
+        };
+        let (called, called_args) = func.const_fn_def()?;
+        (tcx.trait_of_assoc(called) == of && called_args.types().next() == Some(self_param))
+            .then_some((called, called_args))
+    });
+    let (called, called_args) = call?;
+    let called_args = tcx
+        .try_instantiate_and_normalize_erasing_regions(args, typing_env, ty::EarlyBinder::bind(tcx, called_args))
+        .ok()?;
+    Some((called, called_args))
+}
+
 /// Whose impls' own provided methods an override walk counts
 /// (`reaches_an_override`): any not std's, a library's or the crate's, for
 /// a library's export compiled before the impl was in its reach (#2414),

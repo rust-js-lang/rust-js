@@ -2385,7 +2385,11 @@ What JS sees of a crate:
   one that finds nothing let go; a compiled struct's `DoubleEndedIterator`
   ones, a `fuse()`'s `rfind`, are given where its back is (`$knowing`),
   and its `Iterator` dictionary carries them, so generic code given it in
-  a field runs them too (#2653).
+  a field runs them too (#2653). `is_sorted()` is the call std's default
+  makes, `is_sorted_by` of its items' `<=`, so an iterator's own runs,
+  `countedIterator_isSortedBy(c, (a, b) => a <= b)`, or in generic code
+  `$provided(it, "ownIsSortedBy", [le], () => $isSortedBy(it, le))`
+  (#2653).
   Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,

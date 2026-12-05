@@ -849,4 +849,12 @@ export const mutations: Mutation[] = [
     replace: "            let mut exprs = (values.clone().into_iter()).map(|v| self.value_expr(v, span)).collect::<R<Vec<_>>>()?;\n",
     tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"],
   },
+  {
+    name: "default-call-undispatched",
+    breaks: "the call std's default of `is_sorted()` makes, `is_sorted_by`, isn't asked whether it dispatches, so generic code's `is_sorted()` runs std's default, `true` where native runs the iterator's own (#2653)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "            return self.mir_call_values_given(state, called, (values, &arg_tys, &nulled), output, span, out);\n",
+    replace: "            return self.mir_call_values_undispatched(state, called, (values, &arg_tys, &nulled), output, span, out);\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
+  },
 ];

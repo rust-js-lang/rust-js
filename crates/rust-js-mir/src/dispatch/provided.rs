@@ -1,10 +1,18 @@
 //! Rust's dispatch of generic code's call of an `Iterator`'s provided
 //! method an impl not std's writes, on the steps it holds (#2414, #2421):
 //! where the call is the impl's own, else what `mir_call_values_undispatched`
-//! makes, what it drops after included (#2669).
+//! makes, what it drops after included (#2669). And the call std's default
+//! makes of one, `is_sorted()`'s `is_sorted_by` (#2653).
 
 use super::*;
 use rust_js_lower::temporary_names::Role;
+
+/// A call's function and what it's given of its generic parameters.
+type Callee<'tcx> = (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>);
+
+/// The call std's default makes, and what it's given beside `self`, each
+/// with its type (`default_call_of_own`).
+type DefaultCall<'tcx> = (Callee<'tcx>, Vec<(Expr, Ty<'tcx>)>);
 
 impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     /// Whether the call is generic code's of `Iterator`'s provided method an
@@ -79,5 +87,28 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         self.flush(state, &mut made)?;
         let called = self.provided_on_steps((def_id, generic_args), steps, given, (made, value), span)?;
         Ok(Value::Expr(called))
+    }
+
+    /// The call std's default of `callee` makes of another provided method
+    /// (`recognition::default_calls_own`), with what it's given beside
+    /// `self` and each one's type: `is_sorted()`'s `is_sorted_by` of its
+    /// items' `<=` (`in_order`), lowered in its place, so an impl's own runs
+    /// where Rust's does, called of it or dispatched (#2653). `None` of
+    /// another, whose default rust-js runs, or refuses where it reaches an
+    /// impl's own (`dispatches_forwarded`).
+    pub(super) fn default_call_of_own(&mut self, (id, args): Callee<'tcx>, span: Span) -> R<Option<DefaultCall<'tcx>>> {
+        use rust_js_lower::recognition::{StdItem, default_calls_own, std_item, trait_method};
+        let iterator = std_item(self.tcx, StdItem::Iterator);
+        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, "is_sorted") {
+            return Ok(None);
+        }
+        let (Some(called), Some(item)) = (
+            default_calls_own(self.tcx, self.typing_env, (id, args)),
+            self.iterator_item(args.type_at(0)),
+        ) else {
+            return Ok(None);
+        };
+        let in_order = self.in_order(item, span)?;
+        Ok(Some((called, vec![(in_order, called.1.type_at(1))])))
     }
 }

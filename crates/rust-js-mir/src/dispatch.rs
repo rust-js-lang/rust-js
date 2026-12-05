@@ -774,6 +774,19 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> R<Value<'tcx>> {
+        // The call std's default makes of an impl's own, `is_sorted()`'s
+        // `is_sorted_by(|a, b| a <= b)`, called of it or dispatched as
+        // that call is (`default_call_of_own`, #2653).
+        if let Some((called, more)) = self.default_call_of_own(callee, span)? {
+            let (mut values, arg_tys, nulled) = given;
+            let (mut arg_tys, mut nulled) = (arg_tys.to_vec(), nulled.to_vec());
+            for (value, ty) in more {
+                values.push(Value::Expr(value));
+                arg_tys.push(ty);
+                nulled.push(false);
+            }
+            return self.mir_call_values_given(state, called, (values, &arg_tys, &nulled), output, span, out);
+        }
         match self.call_dispatches(callee, output, span)? {
             true => self.provided_dispatched(state, callee, given, output, span, out),
             false => self.mir_call_values_undispatched(state, callee, given, output, span, out),
