@@ -2,12 +2,12 @@
 // against its usual, and when it's slower.
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { keepFailedLogs } from "../scripts/checkLogs";
 import { expected, keptJobs, keptRuns, readJobTimes, recordJobTimes } from "../scripts/jobTimes";
 import { elapsedSeconds, said, strays, worktreeRoots, type Stray } from "../scripts/strays";
-import { groupSaid, groupSeconds, ranKey, stopGrace } from "../scripts/checkFast";
+import { buildDirs, cargoBlocked, groupSaid, groupSeconds, jobs, lockOf, ranKey, stopGrace } from "../scripts/checkFast";
 import { compared, median, shown, slower, type Timing, underLoad } from "../scripts/timing";
 import { floorBytes, mainCheckoutOf } from "./bounded";
 import { fixture, root } from "./support";
@@ -613,3 +613,120 @@ test("a group's time is its files' own, summed, its longest and its span beside"
   expect(groupSeconds(done)).toBe(113);
   expect(groupSaid(done, 241)).toBe("(3 files, summed; the longest test/next.test.ts 1 min 10 s, all 4 min 1 s from the first's start)");
 });
+
+// A Cargo job waits on another's lock of its build directory, `cargo
+// test`'s while it builds the compiler, which its limit didn't count: the
+// crates for WASI, 279 of its 359 s waiting under a push's load, and a run
+// stopped at its 599 s with an empty log, `--quiet` hiding Cargo's line
+// (#2719). Its wait is said, and not counted; the check stopped as it
+// waits keeps what it said and names the lock.
+test("check:fast's job waiting on Cargo's lock isn't stopped for the wait, and says what it waited on", async () => {
+  const dir = fixture("check-pool-lock-wait");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const child = join(dir, "pool.ts");
+  // Its limit 1 s, three at the most for the load; its wait 6 s.
+  const waits = `echo '    Blocking waiting for file lock on artifact directory' >&2; sleep 6; echo '    Checking rust-js-emit' >&2`;
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+const ran = await run([{ name: "waits", cmd: ["sh", "-c", ${JSON.stringify(waits)}], env: {}, timeout: 1, weight: 1, memory: 0, builds: ${JSON.stringify(join(dir, "target"))} }], "unused", 4, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(join(dir, "logs"))} }), ${JSON.stringify(join(dir, "times"))}, ${JSON.stringify(join(dir, "leases"))});
+console.log(\`ended \${ran[0].code}\`);
+`,
+  );
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const timer = setTimeout(() => p.kill("SIGKILL"), underLoad(30_000));
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  clearTimeout(timer);
+  expect(out).toContain("ended 0");
+  expect(out).toMatch(/ok {3}check:fast waits .*, [\d.]+ s more waiting on Cargo's locks, not counted \(#2719\)/);
+}, underLoad(60_000));
+
+test("check:fast stopped as a job waits on Cargo's lock keeps what it said and names the lock", async () => {
+  const dir = fixture("check-pool-stopped-on-lock");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const child = join(dir, "pool.ts");
+  const started = join(dir, "started");
+  const waits = `echo '   Compiling rust-js-program' >&2; echo '    Blocking waiting for file lock on artifact directory' >&2; touch ${started}; sleep 60`;
+  const store = join(dir, "logs");
+  writeFileSync(
+    child,
+    `import { run } from ${JSON.stringify(join(root, "scripts/checkFast.ts"))};
+import { checkLogRun } from ${JSON.stringify(join(root, "scripts/checkLogs.ts"))};
+// As a run in the machine's lease ends at its \`--limit\` (scripts/leases.ts).
+process.once("SIGTERM", () => process.exit(143));
+await run([{ name: "the crates for WASI", cmd: ["sh", "-c", ${JSON.stringify(waits)}], env: {}, timeout: 600, weight: 1, memory: 0, builds: ${JSON.stringify(join(root, "target", "wasi-check"))} }], "unused", 4, { began: Date.now(), samples: [] }, checkLogRun({ store: ${JSON.stringify(store)} }), ${JSON.stringify(join(dir, "times"))}, ${JSON.stringify(join(dir, "leases"))});
+`,
+  );
+  const p = Bun.spawn(["bun", child], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const deadline = Date.now() + underLoad(30_000);
+  while (!existsSync(started) && Date.now() < deadline) await Bun.sleep(50);
+  // Its said wait read before the stop.
+  await Bun.sleep(300);
+  p.kill("SIGTERM");
+  const out = await new Response(p.stdout).text();
+  await p.exited;
+  expect(out).toContain("STOPPED the crates for WASI: stopped with the check after");
+  expect(out).toContain("waiting on Cargo's lock of the artifact directory, target/wasi-check/debug/.cargo-lock");
+  const runs = readdirSync(store);
+  const log = readFileSync(join(store, runs[0]!, "the-crates-for-WASI.log"), "utf8");
+  expect(log).toContain("Blocking waiting for file lock on artifact directory");
+  expect(log).toContain("[check:fast] the crates for WASI stopped with the check");
+}, underLoad(60_000));
+
+// The check's Cargo jobs say their waits on a lock, none `--quiet`; the
+// crates for WASI build in a directory of their own, inside the
+// checkout's, so they never wait on `cargo test`'s build of the compiler;
+// clippy and `cargo test` share the checkout's (`buildDirs`, #2719).
+test("check:fast's Cargo jobs say their waits, and the crates for WASI build in a directory of their own", () => {
+  const cargo = jobs({ all: true, changed: [], branch: [], extra: [], cores: 8 }).jobs.filter((job) => job.cmd[0] === "cargo");
+  expect(cargo.map((job) => job.name)).toEqual(["clippy", "cargo test", "the crates for WASI"]);
+  expect(cargo.filter((job) => job.cmd.includes("--quiet")).map((job) => job.name)).toEqual([]);
+  const dirs = buildDirs();
+  expect(dirs.wasi.startsWith(`${dirs.compiler}/`)).toBe(true);
+  const named = (name: string) => cargo.find((job) => job.name === name)!;
+  expect(named("the crates for WASI").env.CARGO_TARGET_DIR).toBe(dirs.wasi);
+  expect(named("the crates for WASI").builds).toBe(dirs.wasi);
+  for (const name of ["clippy", "cargo test"]) {
+    expect(named(name).env.CARGO_TARGET_DIR).toBeUndefined();
+    expect(named(name).builds).toBe(dirs.compiler);
+  }
+});
+
+// Cargo's own words as it waits on its build directory's lock, the WASI
+// job's command as the check runs it, its directory's lock held: what
+// `lockWaits` reads and `lockOf` names (#2719).
+test("Cargo says its wait on a build directory's lock as the check's job runs it", async () => {
+  const dir = fixture("cargo-lock-said");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, "debug"), { recursive: true });
+  const held = join(dir, "held");
+  const holder = Bun.spawn(
+    ["perl", "-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; open(H, ">", $ARGV[1]) or die; close(H); sleep 60', join(dir, "debug", ".cargo-lock"), held],
+    { stdout: "ignore", stderr: "inherit" },
+  );
+  const deadline = Date.now() + underLoad(30_000);
+  while (!existsSync(held) && Date.now() < deadline) await Bun.sleep(20);
+  const wasi = jobs({ all: true, changed: [], branch: [], extra: [], cores: 4 }).jobs.find((job) => job.name === "the crates for WASI")!;
+  const p = Bun.spawn(wasi.cmd, { cwd: root, env: { ...process.env, ...wasi.env, CARGO_TARGET_DIR: dir }, stdout: "ignore", stderr: "pipe" });
+  const reader = p.stderr.getReader();
+  let said = "";
+  let blocked: RegExpMatchArray | undefined;
+  let reading = reader.read();
+  while (blocked === undefined && Date.now() < deadline) {
+    const next = await Promise.race([reading, Bun.sleep(500).then(() => undefined)]);
+    if (next === undefined) continue;
+    if (next.done) break;
+    said += new TextDecoder().decode(next.value);
+    reading = reader.read();
+    blocked = said.split("\n").map((line) => line.match(cargoBlocked)).find((m): m is RegExpMatchArray => m !== null && /director/.test(m[1]!));
+  }
+  p.kill("SIGKILL");
+  holder.kill("SIGKILL");
+  await Promise.all([p.exited, holder.exited]);
+  expect(blocked?.[1], said).toMatch(/director/);
+  expect(lockOf(blocked![1]!, dir)).toContain(join(relative(root, dir), "debug", ".cargo-lock"));
+}, underLoad(60_000));

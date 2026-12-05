@@ -1362,7 +1362,10 @@ export function testsEnv(compiler: string, own: string, snapshots: Snapshots, en
     RUST_JS_TARGET: own,
     // A compile that takes long, as an exponential one, is stopped, and
     // its test fails, before the runner runs out of time on it, which
-    // would say nothing: a corpus case compiles in a second or two.
+    // would say nothing: a corpus case compiles in a second or two. Its
+    // 60 s as long as the load makes it where it's run (test/programs.ts'
+    // `compileLimit`), as a control's 6 s compile was stopped at a fixed
+    // 60 s under a push's own load (#2719).
     RUST_JS_COMPILE_TIMEOUT: "60000",
     ...(snapshots === "alone" ? { RUST_JS_SNAPSHOTS: "only" } : snapshots ? {} : { RUST_JS_SNAPSHOTS: "ignore" }),
     // On GitHub's machines bun test writes a failure as an annotation, one

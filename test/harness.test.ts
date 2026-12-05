@@ -63,7 +63,20 @@ test("a compiler that never ends is stopped, and fails the case", () => {
   const hanging = fake("hang", "sleep 60");
   const run = tested(["test/corpus.test.ts", "-t", "index_out_of_bounds"], { RUST_JS_COMPILER: hanging, RUST_JS_COMPILE_TIMEOUT: "1000" });
   expect(run.code).not.toBe(0);
-  expect(run.output).toContain("rust-js crashed: didn't finish in 1s");
+  // Its 1 s, as long as the load makes it (`compileLimit`, #2719).
+  expect(run.output).toMatch(/rust-js crashed: didn't finish in [123](\.\d+)?s/);
+}, underLoad(120_000));
+
+// A compile's limit is as long as the machine's load makes it, as its
+// test's own is (`compileLimit`): fixed, a mutation's control's compile, 6 s
+// alone, was stopped at its 60 s under a push's own load, and its mutation
+// said nothing (#2719). The load given here, three times the cores, makes
+// its 1 s 3 s.
+test("a compile slower than its limit, under a load that makes the limit longer, isn't stopped", () => {
+  const slow = fake("slow", "sleep 1.5\necho 'error: rust-js refuses it, slowly' >&2\nexit 1");
+  const run = tested(["test/corpus.test.ts", "-t", "index_out_of_bounds"], { RUST_JS_COMPILER: slow, RUST_JS_COMPILE_TIMEOUT: "1000", RUST_JS_LOAD_SCALE: "3" });
+  expect(run.output).toContain("refuses it, slowly");
+  expect(run.output).not.toContain("didn't finish in");
 }, underLoad(120_000));
 
 // The real compiler's JS, with a line only the JS as compiled runs, not

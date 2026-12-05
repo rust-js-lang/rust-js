@@ -811,7 +811,8 @@ test("a long function is lowered block by block", async () => {
     const dir = fixture(`long-function-${length}`);
     const pushes = Array.from({ length }, (_, i) => `    v.push(n + ${i});`).join("\n");
     writeFileSync(join(dir, "lib.rs"), `pub fn long(n: u32) -> Vec<u32> {\n    let mut v = Vec::new();\n${pushes}\n    v\n}\n`);
-    const p = ownPeak([compiler, join(dir, "lib.rs"), "-o", join(dir, "mir.js")], dir, 80_000);
+    // In as long as the load makes its 80 s (#2719).
+    const p = ownPeak([compiler, join(dir, "lib.rs"), "-o", join(dir, "mir.js")], dir, underLoad(80_000));
     expect(p.code, p.stderr).toBe(0);
     return { dir, maxRSS: p.maxRSS };
   });

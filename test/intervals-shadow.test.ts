@@ -335,8 +335,10 @@ test("the MIR intervals of serde's derived bodies take what a compile does, not 
   const dir = fixture("inbox-memory");
   const log = join(dir, "shadow.txt");
   writeFileSync(log, "");
-  // Its own peak, not the test worker's (`ownPeak`).
-  const p = ownPeak([compiler, "--shadow", `intervals=${log}`, "examples/inbox.rs", "-o", join(dir, "inbox.js"), "--", ...buildSerde()], root, 110_000);
+  // Its own peak, not the test worker's (`ownPeak`), in as long as the
+  // load makes its 110 s, as the test's own 120 s is: fixed, it was stopped
+  // under a push's own load of three times the cores (#2719).
+  const p = ownPeak([compiler, "--shadow", `intervals=${log}`, "examples/inbox.rs", "-o", join(dir, "inbox.js"), "--", ...buildSerde()], root, underLoad(110_000));
   expect(p.code, p.stderr).toBe(0);
   expect(p.maxRSS).toBeLessThan(2 * 2 ** 30);
   const walked = shadowLines(log, "intervals").find((line) => line.startsWith("walked-for-callers\t"))?.split("\t");

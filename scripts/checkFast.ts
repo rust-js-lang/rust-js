@@ -20,7 +20,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { compilerCrates, isCompilerSource } from "./compiler-crates";
 import { floorBytes } from "../test/bounded";
 import { freeBytes } from "../tooling/bounded.js";
@@ -135,7 +135,73 @@ export type Job = {
   /** What it runs where the change picks it, which its usual is of:
    * `ranKey`'s. */
   ran?: string;
+  /** Of a Cargo job, the build directory it builds in (`buildDirs`), whose
+   * lock a wait it says is of. */
+  builds?: string;
 };
+
+/** The build directories the check's Cargo jobs build in, the one owner of
+ * which of them share one (#2719). Cargo holds a build directory's lock,
+ * its `debug/.cargo-lock`, through a whole build, so a job that shares one
+ * waits on the other's build. Clippy and `cargo test` share the
+ * checkout's `target/`, a by-hand build's too, and `cargo test` waits on
+ * clippy's, the wait not counted against its limit (`lockWaits`). The
+ * crates for WASI share no unit with either, so they build in one of their
+ * own inside it, which `cargo clean` and a worktree's removal take with it:
+ * in the checkout's, they waited on `cargo test`'s build of the compiler,
+ * 279 s of a 359 s run under a push's load, and a run stopped at its 599 s
+ * with an empty log. Their own, on the 15-core M5 Pro, quiet: 9.8-10.4 s
+ * cold, sccache or not, its proc macros built again; 0.2 s warm, 0.3 s
+ * after a change to one of them; 276 MB, 90 MB of it the host's build
+ * scripts and proc macros. */
+export function buildDirs(target = process.env.CARGO_TARGET_DIR || join(root, "target")): { compiler: string; wasi: string } {
+  return { compiler: target, wasi: join(target, "wasi-check") };
+}
+
+/** Cargo's line as it waits on one of its locks, which it says unless
+ * `--quiet`: of a build directory, `artifact directory` or `build
+ * directory` as Cargo names it, or the package cache. */
+export const cargoBlocked = /Blocking waiting for file lock on (.+?)\s*$/;
+
+/** The lock a Cargo job waits on, by what Cargo calls it, `what`, and the
+ * job's build directory, `builds`: a build directory's `debug/.cargo-lock`,
+ * or the package cache's, `$CARGO_HOME/.package-cache`. */
+export function lockOf(what: string, builds?: string): string {
+  if (/package cache/.test(what)) return `Cargo's lock of the ${what}, ${process.env.CARGO_HOME || "$CARGO_HOME"}/.package-cache`;
+  if (/director/.test(what) && builds !== undefined) return `Cargo's lock of the ${what}, ${join(relative(root, builds) || ".", "debug", ".cargo-lock")}`;
+  return `Cargo's lock of the ${what}`;
+}
+
+/** A job's waits on Cargo's locks, read from what it says as it says it,
+ * `said` (#2719), timed by `ms`, the job's own clock: how long it has
+ * waited, `waited`, which its limit doesn't count, as it's another's
+ * build, held to that one's limit; and what it waits on now, `waiting`,
+ * which a stop of it says. A wait ends at Cargo's next line. */
+export function lockWaits(ms: () => number) {
+  let since: number | undefined;
+  let on: string | undefined;
+  let total = 0;
+  let partial = "";
+  return {
+    said(text: string) {
+      const lines = (partial + text).split("\n");
+      partial = lines.pop()!;
+      for (const line of lines) {
+        const blocked = line.match(cargoBlocked);
+        if (blocked) {
+          since ??= ms();
+          on = blocked[1];
+        } else if (since !== undefined && line.trim() !== "") {
+          total += ms() - since;
+          since = undefined;
+          on = undefined;
+        }
+      }
+    },
+    waited: () => total + (since === undefined ? 0 : ms() - since),
+    waiting: () => on,
+  };
+}
 
 /** What the check is of: `--all`, or the files the change touches, those
  * the branch changed since `main`, the mutations it adds and the files
@@ -425,11 +491,14 @@ export function jobs({ all, changed, branch, mutations, extra, cores, picked, fo
     ),
   ];
   if (capped) return { jobs: [...inParts("corpus", "test/corpus.test.ts"), ...everyFile, ...extra.map((file) => job(file, ["bun", "test", file]))] };
+  // Where each Cargo job builds (`buildDirs`), none `--quiet`, so a wait
+  // on a lock is said, and kept where it's stopped (#2719).
+  const dirs = buildDirs();
   return {
     jobs: [
       job("fmt", ["bun", "run", "fmt:check"], { ci: "bun run fmt:check" }),
       job("typecheck", ["bun", "run", "typecheck"], { ci: "bun run typecheck" }),
-      job("clippy", ["cargo", "clippy", "--locked", "--quiet", "--all-targets", "--", "-D", "warnings"], { weight: 2, memory: peakGB.compilerCheck, ci: "cargo clippy --locked --all-targets -- -D warnings" }),
+      job("clippy", ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"], { weight: 2, memory: peakGB.compilerCheck, ci: "cargo clippy --locked --all-targets -- -D warnings", builds: dirs.compiler }),
       // With `--all`, the compiler's unit tests, tidy's passes and
       // decisions, red on `main` unseen after 801d40c55 (#523, #732): its
       // build waits on clippy's lock of `target/`, then takes 13 s here,
@@ -438,12 +507,14 @@ export function jobs({ all, changed, branch, mutations, extra, cores, picked, fo
       // rust-js writes, then Vite's: 4 s.
       ...(rust
         ? [
-            job("cargo test", ["cargo", "test", "--locked", "--quiet"], { timeout: 600, weight: 2, memory: peakGB.compilerCheck, ci: "cargo test --locked" }),
+            job("cargo test", ["cargo", "test", "--locked"], { timeout: 600, weight: 2, memory: peakGB.compilerCheck, ci: "cargo test --locked", builds: dirs.compiler }),
             // The crates with no rustc in them, built for WASI, as the
             // playground's compiler links them (ADR 1181): the full WASI
             // build is CI's `wasm` job's, minutes of rustc's front end;
-            // this is seconds.
-            job("the crates for WASI", ["cargo", "check", "--locked", "--quiet", "--target", "wasm32-wasip1", "--workspace", "--exclude", "rust-js", "--exclude", "rust-js-lower", "--exclude", "rust-js-mir", "--exclude", "rust-js-jsx"], {
+            // this is seconds, in a build directory of its own.
+            job("the crates for WASI", ["cargo", "check", "--locked", "--target", "wasm32-wasip1", "--workspace", "--exclude", "rust-js", "--exclude", "rust-js-lower", "--exclude", "rust-js-mir", "--exclude", "rust-js-jsx"], {
+              env: { CARGO_TARGET_DIR: dirs.wasi },
+              builds: dirs.wasi,
               memory: peakGB.compilerCheck,
               ci: "cargo check --locked --target wasm32-wasip1 --workspace --exclude rust-js --exclude rust-js-lower --exclude rust-js-mir --exclude rust-js-jsx",
             }),
@@ -638,10 +709,11 @@ export type Clock = { began: number; samples: { at: number; busy: number }[] };
  * it kept busy; and of its seconds, `yielded`, those it was paused for a
  * push, the check's turn let go, which its own time leaves out (`ranFor`,
  * #2585). */
-type Ran = { job: Job; code: number; log: string; start: number; end: number; yielded: number; cpu: number; cut?: true };
+type Ran = { job: Job; code: number; log: string; start: number; end: number; yielded: number; cpu: number; cut?: true; locked?: number };
 
-/** A job's own seconds: its run, less what it was paused for a push. */
-const ranFor = (r: Pick<Ran, "start" | "end" | "yielded">) => r.end - r.start - r.yielded;
+/** A job's own seconds: its run, less what it was paused for a push and
+ * what it waited on Cargo's locks, `locked` (`lockWaits`, #2719). */
+const ranFor = (r: Pick<Ran, "start" | "end" | "yielded" | "locked">) => r.end - r.start - r.yielded - (r.locked ?? 0);
 
 /** The share of the machine's cores busy since the last call, from
  * `os.cpus()`'s counters, which agree with `top`'s on macOS and Linux. */
@@ -680,14 +752,17 @@ export function stopJob(pid: number, readers: ReadableStreamDefaultReader<Uint8A
   }, grace);
 }
 
-/** What `reader` reads, whole, to its end or to its being let go. */
-async function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+/** What `reader` reads, whole, to its end or to its being let go, each
+ * piece told to `said` as it comes. */
+async function textOf(reader: ReadableStreamDefaultReader<Uint8Array>, said: (text: string) => void = () => {}): Promise<string> {
   const decoder = new TextDecoder();
   let text = "";
   for (;;) {
     const read = await reader.read().catch(() => ({ done: true as const, value: undefined }));
-    if (read.done) return text + decoder.decode();
-    text += decoder.decode(read.value, { stream: true });
+    const piece = read.done ? decoder.decode() : decoder.decode(read.value, { stream: true });
+    text += piece;
+    said(piece);
+    if (read.done) return text;
   }
 }
 
@@ -799,6 +874,22 @@ export function run(
   // (`failFast`), and whether it has.
   const live = new Map<ReturnType<typeof Bun.spawn>, () => void>();
   let cutting = false;
+  // Of each job running, what it has said so far, its time and what it
+  // waits on: kept and said where the check itself is stopped as it runs,
+  // its `--limit` or a signal, which ended its jobs with it, each with
+  // nothing kept, and one waiting on Cargo's lock with an empty log under
+  // `--quiet` (#2719).
+  const saying = new Map<ReturnType<typeof Bun.spawn>, { name: string; text: () => string; ms: () => number; locks: ReturnType<typeof lockWaits>; builds?: string }>();
+  const stoppedWithTheCheck = () => {
+    for (const { name, text, ms, locks, builds } of saying.values()) {
+      const on = locks.waiting();
+      const why = `stopped with the check after ${Math.round(ms() / 1000)} s of its own${on === undefined ? "" : `, waiting on ${lockOf(on, builds)}, ${Math.round(locks.waited() / 1000)} s of it`}`;
+      const kept = logs.keep(name, `${text()}\n[check:fast] ${name} ${why} (#2719)\n`);
+      console.log(`STOPPED ${name}: ${why}; its output so far: ${kept}`);
+    }
+    saying.clear();
+  };
+  process.on("exit", stoppedWithTheCheck);
   // A push waits for the turn this run holds (`pushWaits`, of a check that
   // took it itself, or of one in a retirement's lease, not a push's own):
   // no job more is started (`next`); once each running has ended or paused
@@ -895,17 +986,31 @@ export function run(
               if (!stopping) stopJob(p.pid, readers);
               stopping = true;
             });
+            // Its waits on Cargo's locks, read from its stderr as it says
+            // them, which its limit doesn't count (#2719).
+            const locks = lockWaits(ownMs);
+            let so = "";
+            saying.set(p, { name, text: () => so, ms: ownMs, locks, builds: job.builds });
             const stop = setInterval(() => {
               timeout = Math.round(Math.max(given * scale, Number.isFinite(own) ? 2 * own : 0));
-              if (ownMs() > timeout * 1000) live.get(p)?.();
+              if (ownMs() - locks.waited() > timeout * 1000) live.get(p)?.();
             }, 1000);
-            const [out, err] = await Promise.all(readers.map(textOf));
+            const [out, err] = await Promise.all(
+              readers.map((reader, i) =>
+                textOf(reader, (piece) => {
+                  so += piece;
+                  if (i === 1) locks.said(piece);
+                }),
+              ),
+            );
             const code = await p.exited;
             live.delete(p);
+            saying.delete(p);
             clearInterval(stop);
             const started = marker === undefined || existsSync(marker);
             if (marker !== undefined) rmSync(marker, { force: true });
-            return { p, code, out, err, crash: crashedAtStart({ signal: typeof p.signalCode === "string" ? p.signalCode : null, stopped: stopping, started }) };
+            const waiting = stopping ? locks.waiting() : undefined;
+            return { p, code, out, err, locked: locks.waited(), waiting, crash: crashedAtStart({ signal: typeof p.signalCode === "string" ? p.signalCode : null, stopped: stopping, started }) };
           };
           let ended = await attempt();
           // Bun's start crashed before any test ran: once more, said so,
@@ -916,19 +1021,25 @@ export function run(
             console.log(`RERUN ${name}: Bun died of ${ended.crash} before its first test (#2472), run once more; its output: ${kept}`);
             ended = await attempt();
           }
-          const { p, code, out, err } = ended;
+          const { p, code, out, err, waiting: blocked } = ended;
           freed(holds, job.memory);
           // One a fail-fast run stopped: nothing of the compiler.
           const paused = (Date.now() - start - ownMs()) / 1000;
           if (cutting && code !== 0) return { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu: 0, cut: true } as Ran;
-          const seconds = ownMs() / 1000;
+          // Its own seconds, less its waits on Cargo's locks, said apart.
+          const locked = ended.locked / 1000;
+          const seconds = ownMs() / 1000 - locked;
+          const waited = locked >= 1 ? `, ${shown(locked)} more waiting on Cargo's locks, not counted (#2719)` : "";
           const stopped = code !== 0 && seconds >= timeout ? `, stopped at its ${timeout} s (×${scale.toFixed(1)} for the load)` : "";
           const cpu = Number(p.resourceUsage()?.cpuTime.total ?? 0) / 1e6;
-          const result: Ran = { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu };
+          const result: Ran = { job, code, log: out + err, start: (start - began) / 1000, end: (Date.now() - began) / 1000, yielded: paused, cpu, locked };
           for (const warning of childWarnings(result.log)) console.warn(name + ": " + warning);
           // Its whole output kept as it fails: a check an outer limit
-          // stops keeps it (#1706).
-          if (code !== 0) console.log(`FAIL ${name} (${seconds.toFixed(0)}s${stopped}), its whole output: ${logs.keep(name, result.log)}`);
+          // stops keeps it (#1706). One stopped as it waited on a lock
+          // says which, and one that said nothing says so (#2719).
+          const onLock = blocked === undefined ? "" : `, stopped as it waited on ${lockOf(blocked, job.builds)}`;
+          const keepLog = () => logs.keep(name, result.log.trim() === "" ? `[check:fast] ${name} printed nothing in its ${seconds.toFixed(0)} s${stopped}${onLock}\n` : result.log);
+          if (code !== 0) console.log(`FAIL ${name} (${seconds.toFixed(0)}s${stopped}${onLock}${waited}), its whole output: ${keepLog()}`);
           if (code !== 0 && failFast && !cutting) {
             cutting = true;
             console.log(`stopped at its first failure: ${pending.length} jobs not started, ${live.size} stopped`);
@@ -936,7 +1047,7 @@ export function run(
             for (const stop of live.values()) stop();
             for (const wake of waiting.splice(0)) wake();
           }
-          else if (group === undefined) console.log(`ok   ${timed(`check:fast ${name}`, seconds, { cores: kept(cpu, start, Date.now(), seconds), ran: job.ran })}`);
+          else if (group === undefined) console.log(`ok   ${timed(`check:fast ${name}`, seconds, { cores: kept(cpu, start, Date.now(), seconds), ran: job.ran })}${waited}`);
           if (group !== undefined) {
             const done = groups.get(group)!;
             done.push(result);
@@ -976,6 +1087,7 @@ export function run(
     .finally(() => {
       clearInterval(watching);
       clearInterval(sampling);
+      process.off("exit", stoppedWithTheCheck);
       if (frees.some((cores) => cores < all)) {
         const mean = frees.reduce((sum, cores) => sum + cores, 0) / frees.length;
         console.log(`the work beside it took some of the machine's ${all} cores: ${Math.min(...frees)} to ${Math.max(...frees)} free for it, ${mean.toFixed(1)} on average`);

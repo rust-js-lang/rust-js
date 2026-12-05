@@ -137,8 +137,8 @@ export const mutations: Mutation[] = [
     name: "native-run-kept-past-given-floor",
     breaks: "a native run's build is kept by the real disk, not the one its caller gives, so a test of what's kept passes or fails by the machine's free space (#2505)",
     file: "test/programs.ts",
-    find: "    const built = nativeProgram(file, flags, compileTimeout, free);",
-    replace: "    const built = nativeProgram(file, flags, compileTimeout);",
+    find: "    const built = nativeProgram(file, flags, compileLimit(), free);",
+    replace: "    const built = nativeProgram(file, flags, compileLimit());",
     tests: ["test/native-outcomes.test.ts", "-t", "below the disk's floor it's given"],
   },
   {
@@ -156,5 +156,13 @@ export const mutations: Mutation[] = [
     find: '  return typeof run !== "string" && typeof run.outcome !== "string" && run.stopped !== true && (target === "host" || returned(run.outcome));\n',
     replace: '  return typeof run !== "string" && typeof run.outcome !== "string" && run.stopped !== true && (target === "host" || target === "wasm32");\n',
     tests: ["test/reduce.test.ts", "-t", "a wasm32 program that panics"],
+  },
+  {
+    name: "compile-limit-fixed",
+    breaks: "a compile's limit is fixed, never as long as the load makes it, so a mutation's control's compile of 6 s was stopped at its 60 s under a push's own load, and its mutation said nothing (#2719)",
+    file: "test/programs.ts",
+    find: "export const compileLimit = () => underLoad(compileTimeout);",
+    replace: "export const compileLimit = () => compileTimeout;",
+    tests: ["test/harness.test.ts", "-t", "slower than its limit"],
   },
 ];

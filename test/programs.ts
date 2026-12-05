@@ -8,6 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { testShareBytes } from "../scripts/shard";
+import { underLoad } from "../scripts/timing";
 import { compileFailure, run as runAsync, runBuilds, runSync, stopped, type Exit } from "./child";
 import { decode, encode, same, type Outcome } from "./oracle";
 import { helpersModule, stdDir } from "./packages-of";
@@ -46,12 +47,17 @@ export type Run = { stdout: string; stderr: string; bytes: Exit["bytes"]; outcom
 // A case runs for at most this long, so one that never ends fails instead
 // of stopping the suite, and is compiled for at most the other, natively or
 // by rust-js: `RUST_JS_COMPILE_TIMEOUT` shortens it for a test of a
-// compiler that never ends.
+// compiler that never ends, a mutation's (scripts/mutations.ts' 60 s).
 const timeout = 10_000;
 // A native binary's first run waits for macOS to check it, behind the
 // other new ones when the test files run side by side (`nativeBinary`).
 const firstRunTimeout = 60_000;
 const compileTimeout = Number(process.env.RUST_JS_COMPILE_TIMEOUT ?? 120_000);
+/** A compile's limit: `compileTimeout` as long as the machine's load makes
+ * it as the compile starts (`underLoad`), as its test's own is. Fixed, a
+ * mutation's control's compile of 6 s alone was stopped at its 60 s under
+ * a push's own load, and its mutation said nothing (#2719). */
+export const compileLimit = () => underLoad(compileTimeout);
 
 /** A program run as a process, `cmd`, a native binary or a binary's JS, as
  * a user runs it (#2447), with `RUST_BACKTRACE` unset, as each side's hook
@@ -184,7 +190,7 @@ function runNativeLocated(file: string, dir: string, edition: string, rustc: str
   const keeps = !fresh && keepsRun(of);
   const kept = keeps ? keptRun(key) : undefined;
   const ran = () => {
-    const built = nativeProgram(file, flags, compileTimeout, free);
+    const built = nativeProgram(file, flags, compileLimit(), free);
     if ("error" in built) return built.error;
     const at = join(dir, "runs", "native");
     const run = shippedRun(runProcess(nativeCommand(built.binary, at), at, built.built ? firstRunTimeout : timeout));
@@ -298,7 +304,7 @@ export const nativeFlags = (edition: string) => [...programFlags(edition), "-Cst
 // its flags besides, a library built for wasm32 too.
 function runWasm32(file: string, dir: string, edition: string, rustc: string[] = []): Run | string {
   const flags = [...programFlags(edition), "--target=wasm32-wasip1", "-Cstrip=debuginfo", "-Awarnings", remapRoot, ...rustc];
-  const built = nativeProgram(file, flags, compileTimeout);
+  const built = nativeProgram(file, flags, compileLimit());
   if ("error" in built) return built.error;
   const runner = join(root, "test", "wasi-run.ts");
   return ranOnce(built, runProcess([process.execPath, runner, built.binary], join(dir, "runs", "native"), built.built ? firstRunTimeout : timeout));
@@ -339,7 +345,8 @@ export function compileJs(
   rustc: string[] = [],
 ): { js: string } | CompileError {
   const { cmd, js } = compileCommand(file, dir, edition, build, flags, rustc);
-  return compiled(runSync(cmd, root, compileTimeout, env), js);
+  const limit = compileLimit();
+  return compiled(runSync(cmd, root, limit, env), js, limit);
 }
 
 /** `compileJs` of each of `builds` of `file`: those not kept compiled
@@ -350,13 +357,14 @@ export async function compileBuilds(file: string, dir: string, edition: string, 
   const commands = builds.map((build) => compileCommand(file, dir, edition, build, []));
   const sessions = [builds.flatMap((build, i) => (build === "binary" ? [i] : [])), builds.flatMap((build, i) => (build === "binary" ? [] : [i]))].filter((session) => session.length > 0);
   const exits: Exit[] = new Array(builds.length);
+  const limit = compileLimit();
   await Promise.all(
     sessions.map(async (session) => {
-      const ran = await runBuilds(session.map((i) => commands[i].cmd), root, compileTimeout);
+      const ran = await runBuilds(session.map((i) => commands[i].cmd), root, limit);
       session.forEach((i, at) => (exits[i] = ran[at]));
     }),
   );
-  return exits.map((p, i) => compiled(p, commands[i].js));
+  return exits.map((p, i) => compiled(p, commands[i].js, limit));
 }
 
 /** `file`, a library crate `crate` another compile uses, compiled into
@@ -373,7 +381,8 @@ export function compileJsLibrary(
   const rmeta = join(dir, `lib${crate}.rmeta`);
   const cmd = [compiler, file, "-o", join(dir, crate, "lib.js"), "--library", "--manifest", manifest, ...flags,
     "--", "--crate-name", crate, `--emit=metadata=${rmeta}`, `--edition=${edition}`, "-Awarnings", remapRoot];
-  const done = compiled(runSync(cmd, root, compileTimeout), manifest);
+  const limit = compileLimit();
+  const done = compiled(runSync(cmd, root, limit), manifest, limit);
   return "js" in done ? { manifest, rmeta } : done;
 }
 
@@ -388,7 +397,8 @@ export async function compileJsAsync(
   flags: string[] = [],
 ): Promise<{ js: string } | CompileError> {
   const { cmd, js } = compileCommand(file, dir, edition, build, flags);
-  return compiled(await runAsync(cmd, root, compileTimeout, env), js);
+  const limit = compileLimit();
+  return compiled(await runAsync(cmd, root, limit, env), js, limit);
 }
 
 /** How `file` is compiled into `dir` as `build` says, and where its JS
@@ -424,9 +434,9 @@ export function compileCommand(file: string, dir: string, edition: string, build
 }
 
 /** A compile's JS, or how it failed. */
-function compiled(p: Exit, js: string): { js: string } | CompileError {
-  if (p.code === 0 && !stopped(p, compileTimeout)) return { js };
-  const { kind, reason } = compileFailure(p, compileTimeout);
+function compiled(p: Exit, js: string, limit: number): { js: string } | CompileError {
+  if (p.code === 0 && !stopped(p, limit)) return { js };
+  const { kind, reason } = compileFailure(p, limit);
   return { kind, reason, error: kind === "crashed" ? `rust-js crashed: ${reason}\n${p.stderr}` : p.stderr };
 }
 
@@ -516,7 +526,7 @@ export function mergedStreams(
   dir: string,
   edition = "2024",
 ): { native: string; js: string; nativeLines: string[]; browserLines: string[] } {
-  const built = nativeProgram(file, nativeFlags(edition), compileTimeout);
+  const built = nativeProgram(file, nativeFlags(edition), compileLimit());
   if ("error" in built) throw new Error(built.error);
   // As `runProcess` runs it: with no `RUST_BACKTRACE`, a thread's OS id
   // left out, and natively, std's files named as rust-js names them.
