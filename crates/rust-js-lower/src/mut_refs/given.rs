@@ -50,7 +50,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// give the `&mut` back; and bound by nothing but function traits, auto
     /// traits and sizedness, as another bound's impl, `F: FnMut() +
     /// Rearm`'s, made for what its caller holds, would be given the function
-    /// and its write through lost (#2720). Not of what isn't a function, a
+    /// and its write through lost (#2720); and no other bound's associated
+    /// type, `S: Sink<Item = F>`, whose impl generic code may give it to
+    /// (#2723). Not of what isn't a function, a
     /// struct an aggregate makes holding the `&mut`, which gives it back
     /// (`fn_like_sig`, #2061).
     fn only_called_param(&self, def_id: DefId, param: Ty<'tcx>) -> bool {
@@ -58,17 +60,22 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             return false;
         };
         let tcx = self.tcx;
+        let mentions = |ty: Ty<'tcx>| ty.walk().any(|part| part.as_type() == Some(param));
         let bound_as_called = |clause: ty::Clause<'tcx>| match clause.as_trait_clause() {
             Some(bound) if bound.self_ty().skip_binder() == param => {
                 let id = bound.def_id();
                 tcx.fn_trait_kind_from_def_id(id).is_some() || tcx.trait_is_auto(id) || is_sizedness(tcx, id)
             }
+            // Nor another's associated type, `S: Sink<Item = F>`, through
+            // which its impl, made for what its caller holds, takes it
+            // (#2723).
             _ => clause.as_projection_clause().is_none_or(|equal| {
-                let term = equal.skip_binder().projection_term;
-                term.self_ty() != param || tcx.fn_trait_kind_from_def_id(term.trait_def_id(tcx)).is_some()
+                let equal = equal.skip_binder();
+                let term = equal.projection_term;
+                (term.self_ty() != param || tcx.fn_trait_kind_from_def_id(term.trait_def_id(tcx)).is_some())
+                    && !equal.term.as_type().is_some_and(mentions)
             }),
         };
-        let mentions = |ty: Ty<'tcx>| ty.walk().any(|part| part.as_type() == Some(param));
         tcx.param_env(def_id).caller_bounds().all(bound_as_called)
             && !mentions(sig.output())
             && sig.inputs().iter().filter(|&&input| mentions(input)).count() <= 1
@@ -404,14 +411,305 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// function it calls: each `&mut` held in a box read through,
     /// `lent.value`, a shared one or a `Box` the value itself (#1909).
     pub fn called_value(&self, value: Expr, ty: Ty<'tcx>) -> Expr {
+        (0..self.held_reads(ty)).fold(value, |value, _| Expr::member(value, js::HELD))
+    }
+
+    /// How many boxes `ty`, a function through references and boxes, is
+    /// read through to the function (`called_value`): one of each `&mut`
+    /// JS holds in a cell, `lent.value`, none of a shared one or a `Box`,
+    /// the value itself (#1909).
+    fn held_reads(&self, ty: Ty<'tcx>) -> usize {
         match ty.kind() {
-            ty::Ref(_, inner, Mutability::Mut) if self.mut_ref_form(*inner).is_cell() => {
-                self.called_value(Expr::member(value, js::HELD), *inner)
-            }
-            ty::Ref(_, inner, _) => self.called_value(value, *inner),
-            _ if let Some(inner) = ty.boxed_ty() => self.called_value(value, inner),
-            _ => value,
+            ty::Ref(_, inner, Mutability::Mut) if self.mut_ref_form(*inner).is_cell() => 1 + self.held_reads(*inner),
+            ty::Ref(_, inner, _) => self.held_reads(*inner),
+            _ if let Some(inner) = ty.boxed_ty() => self.held_reads(inner),
+            _ => 0,
         }
+    }
+
+    /// What `def_id`'s parameter of `declared` type, in its call of `args`,
+    /// is given where it names a function-bound type parameter inside
+    /// another type, `Option<F>`, `(F, u32)`, `Vec<F>`, whose caller's value
+    /// there JS holds apart from the function, `&mut Box<dyn FnMut()>`'s
+    /// `{ get value() .. }`, where generic code holds `F`, and a `&mut F`,
+    /// as the function it calls (ADR 0099) (#2721). Not `F`, `&F` or
+    /// `&mut F` itself, #1909's and #2698's (`given_as_the_value`). Each read
+    /// through (`ReadThrough`), as `called_value` reads it, where `F` is
+    /// only called there (`only_called_param`) and each part holding it is
+    /// a tuple, an array, a `Vec`, an `Option` or a `Box` taken by value,
+    /// made anew where nothing else holds them: generic code can then only
+    /// call it, move it and drop it, and a write through a `&mut F` of its
+    /// own is refused (ADR 0099), so no write through the caller's `&mut`
+    /// is lost. Elsewhere, given back or kept, behind a reference or in a
+    /// struct, its caller's place is what generic code holds: as it is
+    /// where generic code never calls it (`may_call`), which then holds it
+    /// as its caller does, `fn first<F: FnMut()>(v: Vec<F>) -> Option<F>`;
+    /// else refused.
+    pub fn called_within(
+        &self,
+        def_id: DefId,
+        args: ty::GenericArgsRef<'tcx>,
+        declared: Ty<'tcx>,
+        span: Span,
+    ) -> R<Option<ReadThrough>> {
+        if self.called_leaf(def_id, declared).is_some() {
+            return Ok(None);
+        }
+        let mut read = Vec::new();
+        let shape = self.read_through(def_id, args, declared, None, &mut read);
+        let Some(&(_, leaf)) = read.first() else {
+            return Ok(None);
+        };
+        let params: Vec<Ty<'tcx>> = read.iter().map(|&(param, _)| param).collect();
+        // What holds it otherwise, behind a reference or in a struct, if
+        // that's why it isn't read through.
+        let held_otherwise = match shape {
+            Ok(Some(shape)) if params.iter().all(|&param| self.only_called_param(def_id, param)) => {
+                return Ok(Some(shape));
+            }
+            Ok(_) => None,
+            Err(holder) => Some(holder),
+        };
+        if !self.may_call(def_id, &params) {
+            return Ok(None);
+        }
+        // Its words are made only here, where it's refused: a type printed
+        // forces rustc's walk of every crate's modules, which a lowering
+        // that keeps it as its caller holds it never asks (#2314).
+        let why = match held_otherwise {
+            None => format!(
+                "inside `{declared}`, which `{}` calls and gives back or takes in another parameter, or bounds by another trait (#2720) or names as another's associated type (#2723)",
+                self.tcx.item_name(def_id)
+            ),
+            Some(holder) => format!(
+                "inside `{holder}`, which holds it as its caller does where `{}` calls it",
+                self.tcx.item_name(def_id)
+            ),
+        };
+        let what = format!(
+            "a `{}` given for `{leaf}` {why}: what's given would have to be both the function it calls and the place a write through it changes (#2721)",
+            self.instantiated(leaf, args)
+        );
+        Err(self.unconverted(span, crate::refusal::Crossing::BoxOnMir, &what))
+    }
+
+    /// How a value of `declared`, a type of `def_id`'s parameters or a part
+    /// of one, its call's `args`, is read through to the functions of
+    /// function-bound type parameters inside it whose caller's value JS
+    /// holds apart (`called_within`), each such `F`, `&F` or `&mut F` and
+    /// its type parameter put in `read`: `None` where none is; each part
+    /// by value, a tuple's, an array's, a `Vec`'s, an `Option`'s and a
+    /// `Box`'s, the value itself; else `held`, the type that holds one
+    /// otherwise, behind a reference or in a struct, `Err`.
+    fn read_through(
+        &self,
+        def_id: DefId,
+        args: ty::GenericArgsRef<'tcx>,
+        declared: Ty<'tcx>,
+        held: Option<Ty<'tcx>>,
+        read: &mut Vec<(Ty<'tcx>, Ty<'tcx>)>,
+    ) -> Result<Option<ReadThrough>, Ty<'tcx>> {
+        let tcx = self.tcx;
+        if let Some(param) = self.called_leaf(def_id, declared) {
+            let reads = self.held_reads(self.instantiated(declared, args));
+            if reads == 0 {
+                return Ok(None);
+            }
+            read.push((param, declared));
+            return match held {
+                Some(held) => Err(held),
+                None => Ok(Some(ReadThrough::Reads(reads))),
+            };
+        }
+        let each = |part: Ty<'tcx>, read: &mut Vec<_>| self.read_through(def_id, args, part, held, read);
+        match *declared.kind() {
+            ty::Tuple(parts) if held.is_none() => {
+                let parts = (parts.iter())
+                    .map(|part| each(part, read))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(parts.iter().any(Option::is_some).then_some(ReadThrough::Parts(parts)))
+            }
+            ty::Array(item, _) if held.is_none() => Ok(each(item, read)?.map(|item| ReadThrough::Each(Box::new(item)))),
+            ty::Adt(adt, adt_args) if held.is_none() && is_std_path(tcx, adt.did(), StdPath::Vec) => {
+                Ok(each(adt_args.type_at(0), read)?.map(|item| ReadThrough::Each(Box::new(item))))
+            }
+            ty::Adt(adt, adt_args) if held.is_none() && tcx.is_lang_item(adt.did(), LangItem::Option) => {
+                Ok(each(adt_args.type_at(0), read)?.map(|held| ReadThrough::Some(Box::new(held))))
+            }
+            _ if held.is_none()
+                && let Some(inner) = declared.boxed_ty() =>
+            {
+                each(inner, read)
+            }
+            // Held otherwise: each `F` it holds, as it's held, and each a
+            // type parameter's bound says its associated type is, the items
+            // of an `impl IntoIterator<Item = F>`. Not one a `dyn`'s trait,
+            // a projection or a function pointer names, of no value of it,
+            // a `dyn`'s entries #2706's (`dyn_given_back_through`).
+            _ => {
+                let held = held.or(Some(declared));
+                let env = tcx.param_env(def_id);
+                let mut walk = declared.walk();
+                while let Some(part) = walk.next() {
+                    let Some(part) = part.as_type() else {
+                        continue;
+                    };
+                    let of_no_value = matches!(
+                        part.kind(),
+                        ty::Dynamic(..) | ty::Alias(..) | ty::FnPtr(..) | ty::FnDef(..)
+                    ) || matches!(part.kind(), ty::Adt(marker, _) if marker.is_phantom_data());
+                    if of_no_value {
+                        walk.skip_current_subtree();
+                        continue;
+                    }
+                    if part != declared && self.called_leaf(def_id, part).is_some() {
+                        walk.skip_current_subtree();
+                        self.read_through(def_id, args, part, held, read)?;
+                        continue;
+                    }
+                    if !crate::generic_facts::is_type_parameter(part) {
+                        continue;
+                    }
+                    let associated = (env.caller_bounds())
+                        .filter_map(|clause| clause.as_projection_clause())
+                        .filter(|equal| equal.skip_binder().projection_term.self_ty() == part)
+                        .filter_map(|equal| equal.skip_binder().term.as_type());
+                    for named in associated.flat_map(|term| term.walk().filter_map(|named| named.as_type())) {
+                        if self.called_leaf(def_id, named).is_some() {
+                            self.read_through(def_id, args, named, held, read)?;
+                        }
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// The function-bound type parameter of `def_id`'s that `ty`, a part
+    /// of one of its parameters' types, is the value of, as generic code
+    /// holds it, the function (ADR 0099): `F`, `&F` or `&mut F` of an `F`
+    /// `called_param` names.
+    fn called_leaf(&self, def_id: DefId, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let param = match *ty.kind() {
+            ty::Ref(_, param, _) => param,
+            _ => ty,
+        };
+        self.called_param(def_id, param)
+    }
+
+    /// Whether `def_id`'s code may call a value of one of `params`, type
+    /// parameters of its bound by function traits, as a function: its own
+    /// body or a closure's in it (#2721). It may where it calls one through
+    /// its function trait, `f(2)`; where it makes a `dyn` of what names
+    /// one; where it gives one, or what names one, to code that may rely
+    /// on what it knows of it, a function whose bounds, as its call
+    /// instantiates them, don't hold of `params` known only to be sized,
+    /// `G: FnMut()` of a `G = F`, or one it can't tell, a type parameter's
+    /// trait's method, given one through its associated type too; and
+    /// where its code can't be read. A function generic code calls can
+    /// call its type parameter only through a bound that says it may, so
+    /// a function of none, `Vec::into_iter`, can't.
+    fn may_call(&self, def_id: DefId, params: &[Ty<'tcx>]) -> bool {
+        use rustc_middle::mir::{CastKind, Rvalue, StatementKind, TerminatorKind};
+        use rustc_middle::ty::adjustment::PointerCoercion;
+        use rustc_trait_selection::infer::TyCtxtInferExt;
+        use rustc_trait_selection::traits::query::evaluate_obligation::InferCtxtExt;
+        let tcx = self.tcx;
+        let named = |arg: ty::GenericArg<'tcx>| {
+            arg.walk()
+                .any(|part| part.as_type().is_some_and(|t| params.contains(&t)))
+        };
+        let names = |ty: Ty<'tcx>| named(ty.into());
+        let clause_names = |clause: ty::Clause<'tcx>| match clause.kind().skip_binder() {
+            ty::ClauseKind::Trait(bound) => bound.trait_ref.args.iter().any(named),
+            ty::ClauseKind::Projection(equal) => {
+                equal.projection_term.args.iter().any(named) || equal.term.as_type().is_some_and(names)
+            }
+            ty::ClauseKind::TypeOutlives(outlives) => names(outlives.0),
+            _ => false,
+        };
+        // Its bounds, but of `params` only sizedness and auto traits.
+        let sized_only = |clause: &ty::Clause<'tcx>| match clause.as_trait_clause() {
+            Some(bound) if params.contains(&bound.self_ty().skip_binder()) => {
+                is_sizedness(tcx, bound.def_id()) || tcx.trait_is_auto(bound.def_id())
+            }
+            _ => !clause_names(*clause),
+        };
+        let env = tcx.param_env(def_id);
+        let unknown = ty::ParamEnv::new(tcx, env.caller_bounds().filter(sized_only));
+        let infcx = tcx.infer_ctxt().build(ty::TypingMode::non_body_analysis());
+        let holds_unknown = |clause: ty::Clause<'tcx>| {
+            let obligation = rustc_trait_selection::traits::Obligation::new(
+                tcx,
+                rustc_trait_selection::traits::ObligationCause::dummy(),
+                unknown,
+                clause,
+            );
+            infcx.predicate_must_hold_modulo_regions(&obligation)
+        };
+        let typing_env = ty::TypingEnv::post_analysis(tcx, def_id);
+        // Whether a call of `callee` of `callee_args`, `given_one` where
+        // what it's given names one, may rely on it.
+        let relies = |callee: DefId, callee_args: ty::GenericArgsRef<'tcx>, given_one: bool| {
+            if !callee_args.iter().any(named) {
+                return given_one;
+            }
+            match crate::traits::resolve(tcx, typing_env, callee, callee_args) {
+                Ok(Some(instance)) if matches!(instance.def, ty::InstanceKind::Item(_)) => {
+                    let bounds = tcx.clauses_of(instance.def_id()).instantiate(tcx, instance.args);
+                    (bounds.into_iter())
+                        .map(|(clause, _)| clause.skip_normalization())
+                        .any(|clause| clause_names(clause) && !holds_unknown(clause))
+                }
+                _ => true,
+            }
+        };
+        let mut work = vec![def_id];
+        let mut seen: IndexSet<DefId> = IndexSet::default();
+        while let Some(id) = work.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if !tcx.is_mir_available(id) {
+                return true;
+            }
+            let body = tcx.optimized_mir(id);
+            // Each closure it makes, whose body may call one it captures.
+            for part in (body.local_decls.iter()).flat_map(|decl| decl.ty.walk().filter_map(|part| part.as_type())) {
+                if let ty::Closure(closure, _) | ty::CoroutineClosure(closure, _) | ty::Coroutine(closure, _) =
+                    *part.kind()
+                {
+                    work.push(closure);
+                }
+            }
+            for data in body.basic_blocks.iter() {
+                let made_dyn = (data.statements.iter()).any(|statement| {
+                    matches!(&statement.kind, StatementKind::Assign(assign)
+                        if matches!(&assign.1, Rvalue::Cast(CastKind::PointerCoercion(PointerCoercion::Unsize, _), op, _)
+                            if names(op.ty(body, tcx))))
+                });
+                if made_dyn {
+                    return true;
+                }
+                if let TerminatorKind::Call { func, args, .. } = &data.terminator().kind {
+                    let given_one = (args.iter()).any(|arg| names(arg.node.ty(body, tcx)));
+                    let calls_one = match *func.ty(body, tcx).kind() {
+                        ty::FnDef(callee, callee_args) => relies(callee, callee_args.skip_binder(), given_one),
+                        _ => given_one,
+                    };
+                    if calls_one {
+                        return true;
+                    }
+                }
+            }
+            // Each function it names as a value, which may be called later.
+            if (crate::instances::called(body).into_iter())
+                .any(|(callee, callee_args)| relies(callee, callee_args, false))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether `ty` is a function, or one through references and boxes,
@@ -442,6 +740,41 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                             || crate::recognition::is_std_def(self.tcx, id, crate::recognition::StdItem::IntoIterator)
                     })
             })
+    }
+}
+
+/// How a value generic code takes is read through to the functions inside
+/// it it calls (`called_within`, #2721), as `$readThrough` takes it: a
+/// function through boxes read through so many of them, the parts of a
+/// tuple, each item of an array or a `Vec`, and what an `Option` holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadThrough {
+    Reads(usize),
+    Parts(Vec<Option<ReadThrough>>),
+    Each(Box<ReadThrough>),
+    Some(Box<ReadThrough>),
+}
+
+impl ReadThrough {
+    /// Its runtime code: the number of boxes read through, a list of a
+    /// tuple's parts, each `0` as it is, `{ each }` of the items and `{
+    /// some }` of what an `Option` holds.
+    fn code(&self) -> Expr {
+        match self {
+            ReadThrough::Reads(reads) => Expr::int(*reads as i128),
+            ReadThrough::Parts(parts) => Expr::array(
+                (parts.iter())
+                    .map(|part| part.as_ref().map_or_else(|| Expr::int(0), ReadThrough::code))
+                    .collect(),
+            ),
+            ReadThrough::Each(item) => Expr::object(vec![Prop::Field("each".into(), item.code())]),
+            ReadThrough::Some(held) => Expr::object(vec![Prop::Field("some".into(), held.code())]),
+        }
+    }
+
+    /// `value` read through so, `$readThrough(fs, { each: 1 })`.
+    pub fn given(&self, value: Expr) -> Expr {
+        Expr::call_helper("$readThrough", vec![value, self.code()])
     }
 }
 

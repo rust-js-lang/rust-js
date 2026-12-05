@@ -504,6 +504,7 @@ pub const MODELS: &[Entry] = &[
     entry("rcFromTrustedLen", Form(&[Row(StdRow::RcFromTrustedLen)]), "the lowering's, iterators/mir_steps/collect.rs"),
     entry("rcSliceLayout", Form(&[Row(StdRow::RcSliceLayout)]), "the lowering's, iterators/mir_steps/collect.rs"),
     entry("rchunksMut", Model(Unproven(Why::Collections), &[]), ""),
+    entry("readThrough", Glue, ""),
     entry("reduce", Model(Unproven(Why::Consumers), &[]), ""),
     entry("refCellEq", Form(&[Row(StdRow::RefCellEq)]), "the lowering's, std_impls.rs"),
     entry("refCellSwap", Model(Unproven(Why::Cells), &[Row(StdRow::RefCellSwap)]), "its rows of `$stdSites`, std's sites of its function's panics, its row read by the lowering's std_types/cell.rs"),

@@ -1324,3 +1324,64 @@ the list is gone. Mutations: `fn-only-called-another-bound-allowed`,
 retargeted; with #1909's `fn-mut-ref-given-back-unrefused` and
 `fn-called-param-unbound`, 16 of 16 caught. An `F` given inside another
 type of a parameter, `Option<F>` or `Vec<F>`, is #2721, apart.
+
+## Amendment, 2026-12-05: an `F` given inside another type of a parameter (#2721, #2723)
+
+#1909's and #2698's rule saw a parameter declared `F` or `&mut F`; an `F`
+inside another type of one, `Option<F>`, `(F, u32)`, `Vec<F>`, was given
+as its caller holds it, so a `&mut Box<dyn FnMut>` reached generic code as
+the cell that holds the box, `{ get value() .. }`, which it called: `f is
+not a function` where native prints `opt 30`, `pair 40`, `vec 20`. The
+rule's owner, mut_refs/given.rs, answers it too (`called_within`, asked by
+assign/boxed_args.rs beside #1909's crossing):
+
+- Where each such `F` is held by value, in a tuple, an array, a `Vec`, an
+  `Option` or a `Box`, all of which generic code is given whole and its
+  caller no longer holds, and `F` is only called there
+  (`only_called_param`, the shared test), the value is made anew with
+  each `&mut` read through as `called_value` reads it,
+  `$readThrough(value, shape)` of runtime/cell_of.js, its shape a count of
+  boxes, a list of a tuple's parts, `{ each }` of an array's or a `Vec`'s
+  items, `{ some }` of an `Option`'s. Generic code can then only call each
+  function, move it and drop it: a write of a whole `F` through a `&mut F`
+  of its own is refused already (ADR 0099), and it gives back no `F`, so
+  no write through its caller's `&mut` is lost.
+- Where generic code never calls it, it's given as its caller holds it,
+  the place, as before: `fn first<F: FnMut()>(v: Vec<F>) -> Option<F>`
+  gives back what its caller then calls and writes through. Whether it
+  may call one (`may_call`) is read of its optimized MIR and its
+  closures', conservatively: a call through a function trait, a `dyn`
+  made of what names `F`, a call given what names `F` of code whose
+  bounds, as the call instantiates them, don't hold of an `F` known only
+  to be sized, `call_each::<F>` of a `G: FnMut()`, or that can't be
+  resolved, a trait's method given it through an associated type, a
+  function named as a value, or a body that can't be read, each says it
+  may.
+- Else, where it's held otherwise, behind a reference, `&mut Vec<F>`, in a
+  struct's field, `Holder<F>`, as an iterator's items, `impl
+  IntoIterator<Item = F>`, or `F` is also given back, in another
+  parameter or bound by another trait, it's refused under Campaign 6's
+  `Crossing::BoxOnMir`, as #1909's and #2706's are: what's given would
+  have to be both the function generic code calls and the place a write
+  through it changes.
+
+Found beside it and fixed here as the same predicate, #2723 (P0):
+`only_called_param` let an `F` another bound names as its associated type
+through, so `feed<F: FnMut(u32) -> u32, S: Sink<Item = F>>(f: F, sink: &mut
+S)` given `&mut boxed` was given the function, and `Sink`'s impl for the
+`&mut Box` lost its write of a new box through it, `10` where native prints
+`101`. It now asks that no projection clause's term name `F` but a
+function trait's own `Output`, and it's refused as one given back is.
+
+A struct's field of a function-bound type parameter given a `&mut` to a
+plain closure, which crashes apart from boxes through #1405's field rule,
+is #2724, apart.
+
+Case (ADR 0262): results change, Rust's kept; D where one JS can't say.
+test/corpus/fn_box_lent_inside_a_generic_parameter.rs is new, against
+native in both builds; nine compile-fail cases beside it, each compiled
+before (`fn_box_lent_inside_a_*_refused`, `fn_box_lent_as_an_iterators_items_refused`,
+`fn_box_lent_for_an_f_an_associated_type_names_refused`). Where `Sink`'s
+impl is concrete code that holds what its caller holds, the nested case
+is refused too, conservatively: generic code can't tell it from a generic
+impl that calls each item. test/architecture-stopgaps.test.ts counts 54 stopgap refusals.

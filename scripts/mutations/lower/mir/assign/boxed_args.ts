@@ -230,4 +230,12 @@ export const mutations: Mutation[] = [
     replace: "                && let Some(entries) = self.dyn_given_back_through(id, args, declared, span)?.filter(|_| false)\n",
     tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry\\.rs$"],
   },
+  {
+    name: "fn-within-given-as-its-place",
+    breaks: "a `&mut` to a boxed function given inside an `Option<F>`, a tuple or a `Vec<F>` of an `F` generic code only calls is given unread, the place that holds the box, which it calls: `f is not a function` (#2721)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                exprs.push(within.given(value));\n",
+    replace: "                exprs.push(value);\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_inside_a_generic_parameter\\.rs$"],
+  },
 ];

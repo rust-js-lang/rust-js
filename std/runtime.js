@@ -12843,6 +12843,22 @@ export function $givingBack(dictionary, back) {
   return giving;
 }
 
+// A value given generic code that holds, inside it, a `&mut` to a function
+// JS holds in a cell, `Vec<&mut Box<dyn FnMut()>>`, where generic code holds
+// a function-bound `F` and its `&mut F` as the function: made anew with each
+// read through, as `shape` says, a number the boxes read through, a list a
+// tuple's parts, each `0` as it is, `{ each }` an array's items and `{ some }`
+// what an `Option` holds (#2721).
+export function $readThrough(value, shape) {
+  if (typeof shape === "number") {
+    for (let i = 0; i < shape; i++) value = value.value;
+    return value;
+  }
+  if (Array.isArray(shape)) return shape.map((part, i) => $readThrough(value[i], part));
+  if ("each" in shape) return value.map((item) => $readThrough(item, shape.each));
+  return value == null ? value : $some($readThrough($someValue(value), shape.some));
+}
+
 // A value given generic code that holds an iterator JS holds as no object
 // in a place of its own, `{ value }`, in its form there: as `shape` says,
 // `1` in a place, a list a tuple's parts each in its own, `0` as it is

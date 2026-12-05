@@ -1,6 +1,7 @@
 // Mutations of crates/rust-js-lower/src/mut_refs/given.rs, what a type parameter is given
-// for a `&mut` to a function or an iterator (#992, #1909, #2698), and what a
-// trait's entry gives back of one (#2706).
+// for a `&mut` to a function or an iterator (#992, #1909, #2698), what a
+// trait's entry gives back of one (#2706), and one inside another type of a
+// parameter (#2721).
 import type { Mutation } from "../../../mutations";
 
 const file = "crates/rust-js-lower/src/mut_refs/given.rs";
@@ -11,6 +12,7 @@ const lentToMutRef = ["test/corpus.test.ts", "-t", "^fn_box_lent_to_a_generic_mu
 const mutRefGivenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_to_a_generic_mut_ref_given_back_refused.rs$"];
 const givenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry.rs$"];
 const refusedCase = (name: string) => ["test/corpus.test.ts", "-t", `^${name}_refused.rs$`];
+const within = ["test/corpus.test.ts", "-t", "^fn_box_lent_inside_a_generic_parameter.rs$"];
 
 export const mutations: Mutation[] = [
   {
@@ -33,8 +35,8 @@ export const mutations: Mutation[] = [
     name: "fn-held-mut-not-read-through",
     breaks: "a `&mut` to a boxed function held in a `&mut` that's boxed itself is given as that box, `invoke(lent)`, not `invoke(lent.value)`, and its call throws",
     file,
-    find: "                self.called_value(Expr::member(value, js::HELD), *inner)\n",
-    replace: "                self.called_value(value, *inner)\n",
+    find: "            ty::Ref(_, inner, Mutability::Mut) if self.mut_ref_form(*inner).is_cell() => 1 + self.held_reads(*inner),\n",
+    replace: "            ty::Ref(_, inner, Mutability::Mut) if self.mut_ref_form(*inner).is_cell() => self.held_reads(*inner),\n",
     tests: through,
   },
   {
@@ -156,5 +158,117 @@ export const mutations: Mutation[] = [
     find: "        if bounds.clone().any(bound_names) || associated {\n",
     replace: "        if associated {\n",
     tests: refusedCase("fn_box_lent_back_through_a_supertrait"),
+  },
+  {
+    name: "fn-only-called-associated-type-allowed",
+    breaks: "a `&mut` to a boxed function given for an `F` another bound names as its associated type, `S: Sink<Item = F>`, is given the function, so `Sink`'s impl, made for the `&mut Box`, loses its write of a new box through it (#2723)",
+    file,
+    find: "                    && !equal.term.as_type().is_some_and(mentions)\n",
+    replace: "",
+    tests: refusedCase("fn_box_lent_for_an_f_an_associated_type_names"),
+  },
+  {
+    name: "fn-within-unread",
+    breaks: "a `&mut` to a boxed function given inside an `Option<F>`, a tuple or a `Vec<F>` of an `F` generic code only calls is given as the place that holds the box, which it calls: `f is not a function` (#2721)",
+    file,
+    find: "                return Ok(Some(shape));\n",
+    replace: "                return Ok(None);\n",
+    tests: within,
+  },
+  {
+    name: "fn-within-read-where-given-back",
+    breaks: "a `&mut` to a boxed function given inside a `Vec<F>` that generic code calls and gives back is given read through, so its caller's write through what comes back is lost (#2721)",
+    file,
+    find: "            Ok(Some(shape)) if params.iter().all(|&param| self.only_called_param(def_id, param)) => {\n",
+    replace: "            Ok(Some(shape)) => {\n",
+    tests: refusedCase("fn_box_lent_inside_a_parameter_and_given_back"),
+  },
+  {
+    name: "fn-within-kept-uncalled-refused",
+    breaks: "a `&mut` to a boxed function given inside a `Vec<F>` that generic code gives back without calling, `first`, is refused, though its caller's place is what it gives back (#2721)",
+    file,
+    find: "        if !self.may_call(def_id, &params) {\n",
+    replace: "        if false {\n",
+    tests: within,
+  },
+  {
+    name: "fn-within-called-unrefused",
+    breaks: "a `&mut` to a boxed function given in a generic struct's field that generic code calls isn't refused, and is given as the place, which it calls: `h.f is not a function` (#2721)",
+    file,
+    find: "        if !self.may_call(def_id, &params) {\n",
+    replace: "        if true {\n",
+    tests: refusedCase("fn_box_lent_inside_a_generic_struct"),
+  },
+  {
+    name: "fn-within-reads-one-box",
+    breaks: "a `&mut` to a `&mut Box<dyn FnMut>` given inside an `Option<&mut F>` is read through one box, not two, so generic code calls the cell that holds the box: `f is not a function` (#2721)",
+    file,
+    find: "                None => Ok(Some(ReadThrough::Reads(reads))),\n",
+    replace: "                None => Ok(Some(ReadThrough::Reads(1))),\n",
+    tests: within,
+  },
+  {
+    name: "fn-within-behind-a-reference-read",
+    breaks: "a `&mut` to a boxed function given inside a `&mut Vec<F>` is read through into a copy of the `Vec`, which its caller never sees, and its write through it after isn't refused (#2721)",
+    file,
+    find: "                && let Some(inner) = declared.boxed_ty() =>\n",
+    replace: "                && let Some(inner) = declared.boxed_ty().or(declared.builtin_deref(true)) =>\n",
+    tests: refusedCase("fn_box_lent_inside_a_mut_parameter"),
+  },
+  {
+    name: "fn-within-held-otherwise-unseen",
+    breaks: "a `&mut` to a boxed function given in a generic struct's field, or behind a reference, isn't seen, so it's given as the place generic code calls: `h.f is not a function` (#2721)",
+    file,
+    find: "                    if part != declared && self.called_leaf(def_id, part).is_some() {\n",
+    replace: "                    if false {\n",
+    tests: refusedCase("fn_box_lent_inside_a_generic_struct"),
+  },
+  {
+    name: "fn-within-items-unseen",
+    breaks: "a `&mut` to a boxed function given as an item of an `impl IntoIterator<Item = F>` isn't seen, so generic code steps and calls the place that holds the box: `f is not a function` (#2721)",
+    file,
+    find: "                        .filter(|equal| equal.skip_binder().projection_term.self_ty() == part)\n",
+    replace: "                        .filter(|_| false)\n",
+    tests: refusedCase("fn_box_lent_as_an_iterators_items"),
+  },
+  {
+    name: "fn-within-dyn-held",
+    breaks: "a `&dyn Count<F>` of a trait that names `F` but gives none back is taken to hold an `F`, and refused where generic code calls its entries, though no `F` crosses (#2721)",
+    file,
+    find: "                        ty::Dynamic(..) | ty::Alias(..) | ty::FnPtr(..) | ty::FnDef(..)\n",
+    replace: "                        ty::Alias(..) | ty::FnPtr(..) | ty::FnDef(..)\n",
+    tests: within,
+  },
+  {
+    name: "fn-may-call-closures-unread",
+    breaks: "a closure generic code makes and gives back, which calls each `F` of the `Vec<F>` it captures, isn't read for what it calls, so a `&mut` to a boxed function inside the `Vec` is given as the place the closure calls: `f is not a function` (#2721)",
+    file,
+    find: "                    work.push(closure);\n",
+    replace: "",
+    tests: refusedCase("fn_box_lent_inside_a_parameter_called_by_a_closure"),
+  },
+  {
+    name: "fn-may-call-dyn-unseen",
+    breaks: "generic code that makes a `Box<dyn FnMut>` of an `F` its caller then calls is taken never to call it, so a `&mut` to a boxed function inside the `Vec<F>` it gives back is given as the place, which the `dyn` calls: `last is not a function` (#2721)",
+    file,
+    find: "                if made_dyn {\n",
+    replace: "                if false && made_dyn {\n",
+    tests: refusedCase("fn_box_lent_inside_a_parameter_made_a_dyn"),
+  },
+  {
+    name: "fn-may-call-bounds-unasked",
+    breaks: "generic code that gives its `F` to generic code of its own bound by `FnMut`, `call_each(&mut fs)`, is taken never to call it, so a `&mut` to a boxed function inside the `Vec<F>` it gives back is given as the place, which that code calls: `f is not a function` (#2721)",
+    file,
+    find: "                        .any(|clause| clause_names(clause) && !holds_unknown(clause))\n",
+    replace: "                        .any(|_| false)\n",
+    tests: refusedCase("fn_box_lent_inside_a_parameter_and_given_back"),
+  },
+  {
+    name: "fn-may-call-associated-type-unasked",
+    breaks: "generic code that gives its `F` on through a bound's associated type, `sink.put(f)` of an `S: Sink<Item = F>`, whose callee's arguments don't name it, is taken never to call it, so a `&mut` to a boxed function inside a `Vec<F>` is given as the place, which the impl calls (#2721, #2723)",
+    file,
+    find: "                return given_one;\n",
+    replace: "                return false;\n",
+    tests: refusedCase("fn_box_lent_inside_a_parameter_given_to_a_sink"),
   },
 ];

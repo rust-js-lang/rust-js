@@ -217,7 +217,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 && self.called_box_escapes(id, declared, instantiated)
             {
                 return Err(self.unconverted(span, rust_js_lower::refusal::Crossing::BoxOnMir, &format!(
-                        "a `{instantiated}` given for `{declared}`, which `{}` calls and gives back or takes in another parameter, or bounds by another trait (#2720): what's given would have to be both the function it calls and the place a write through it changes (#1909)",
+                        "a `{instantiated}` given for `{declared}`, which `{}` calls and gives back or takes in another parameter, or bounds by another trait (#2720) or names as another's associated type (#2723): what's given would have to be both the function it calls and the place a write through it changes (#1909)",
                         self.tcx.item_name(id)
                     ),
                 ));
@@ -232,6 +232,18 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             {
                 let pair = self.value_expr(value, span)?;
                 exprs.push(self.pair_given_back(pair, &entries, out));
+                continue;
+            }
+            // A `&mut` to a function in a box given for a function-bound `F`
+            // inside what generic code takes by value, `Option<F>`, `(F, u32)`,
+            // `Vec<F>`: each read through where `F` is only called, refused
+            // where generic code may call it and can't be given it so (#2721).
+            if let Some((id, args)) = callee
+                && let Some((_, declared, _)) = crossing
+                && let Some(within) = self.called_within(id, args, declared, span)?
+            {
+                let value = self.value_expr(value, span)?;
+                exprs.push(within.given(value));
                 continue;
             }
             // A `&mut` to a function or an iterator given for a type

@@ -84,8 +84,10 @@ test("a lowering forces no walk of every crate's modules, and a timed compile sa
   // which printed a type or a path in compiles that refuse nothing: a
   // trait's dictionary through a box, one generic code holds in a place of
   // its own, a counted `Rc` made a `dyn`, two `Rc`s compared, and an item's
-  // built types ordered by their text where no two of one item tie (#2321).
-  for (const name of ["as_ref_and_borrow_through_a_mut", "copy_mutation", "dyn_any_counted_rc", "rc_eq_by_address_first", "clone_from_generic_std_own"]) {
+  // built types ordered by their text where no two of one item tie (#2321),
+  // and a function-bound `F` inside a parameter generic code keeps without
+  // calling it (#2721).
+  for (const name of ["as_ref_and_borrow_through_a_mut", "copy_mutation", "dyn_any_counted_rc", "rc_eq_by_address_first", "clone_from_generic_std_own", "fn_box_lent_inside_a_generic_parameter"]) {
     expect([name, forced([join(root, "test/corpus", `${name}.rs`)], quiet)]).toEqual([name, [[]]]);
   }
   const sources = (at: string): string[] =>
