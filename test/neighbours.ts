@@ -157,7 +157,7 @@ export function readKnown(text = knownText("neighbours")): Known[] {
   const known: Known[] = [];
   let issue: string | undefined;
   for (const line of text.split("\n")) {
-    if (line === "" || line.startsWith("//")) continue;
+    if (line === "" || line.startsWith("//") || line.startsWith("refused ")) continue;
     const heading = /^#(\d+) /.exec(line);
     if (heading) {
       issue = heading[1];
@@ -181,6 +181,44 @@ export function readKnown(text = knownText("neighbours")): Known[] {
 export function listed(known: Known[], build: string, victim: string | undefined, beside: string[]): Known | undefined {
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((name) => b.includes(name));
   return known.find((k) => k.builds.includes(build) && k.victim === victim && same(k.beside, beside));
+}
+
+/** A class of refusal test/known/neighbours/ lists: an issue's `refused
+ * /<pattern>/` line, what each refusal of that class says. */
+export type Class = { issue: string; said: RegExp };
+
+/** test/known/neighbours/'s classes (`knownText`), or why a line isn't one. */
+export function readClasses(text = knownText("neighbours")): Class[] {
+  const classes: Class[] = [];
+  let issue: string | undefined;
+  for (const line of text.split("\n")) {
+    issue = /^#(\d+) /.exec(line)?.[1] ?? issue;
+    if (!line.startsWith("refused ")) continue;
+    const pattern = /^refused \/(.+)\/$/.exec(line)?.[1];
+    if (issue === undefined || pattern === undefined) throw new Error(`test/known/neighbours: \`${line}\` isn't \`refused /<pattern>/\` under an \`#<issue>\``);
+    classes.push({ issue, said: new RegExp(pattern) });
+  }
+  return classes;
+}
+
+/** What the shuffle found going wrong in `build`: `victim`, `undefined` of
+ * one that points at none, beside `beside`, and, where its crate didn't
+ * compile, how, `rejected: ..` or `crashed: ..`; else it ran otherwise
+ * than native. */
+export type Found = { build: string; victim: string | undefined; beside: string[]; compiled?: string };
+
+/** How the job takes what it found (#2729): `listed` where
+ * test/known/neighbours/ lists its pair; `reported` under its class's
+ * issue where it's a new pair refused as a listed class refuses, which the
+ * job's summary says and the job passes, as each night's seed meets new
+ * pairs of the same few classes; else `failed`: a wrong answer, a crash, or
+ * a refusal of no listed class. */
+export function judged(found: Found, known: Known[], classes: Class[]): { verdict: "listed" | "reported" | "failed"; issue?: string } {
+  const pair = listed(known, found.build, found.victim, found.beside);
+  if (pair) return { verdict: "listed", issue: pair.issue };
+  const refused = found.compiled?.startsWith("rejected: ") ? found.compiled : undefined;
+  const of = refused === undefined ? undefined : classes.find((c) => c.said.test(refused));
+  return of ? { verdict: "reported", issue: of.issue } : { verdict: "failed" };
 }
 
 // `bun test/neighbours.ts crate a.rs b.rs ..`: the crate of these cases, to

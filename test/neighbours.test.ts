@@ -11,10 +11,10 @@
 //   bun test/neighbours.ts crate a.rs b.rs                               # a pair's crate, by hand
 
 import { beforeAll, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { crateOf, groups, listed, narrowed, neighbourly, readKnown, victim, writeCrate, type Known } from "./neighbours";
+import { crateOf, groups, judged, listed, narrowed, neighbourly, readClasses, readKnown, victim, writeCrate, type Known } from "./neighbours";
 import { deadlineOf, reducedRepros, toReduce, type Reduction } from "./reduced";
 import { agree, compileJs, runJs, runNative, runtimes, show, type Run } from "./programs";
 import { buildCompiler, fixture, knownFileOf } from "./support";
@@ -38,6 +38,14 @@ const chosen = shard(
   partsOf,
 ).map(Number);
 const known = readKnown();
+const classes = readClasses();
+
+/** A new pair refused as a listed class refuses, said under its issue in
+ * the job's summary, where there's one, and on the test's output (#2729). */
+function report(line: string): void {
+  console.log(`neighbour shuffle, a listed class: ${line}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+}
 
 /** The two builds: the default, and std's iterator structs (ADR 0908). */
 const builds: [string, string[]][] = [
@@ -140,7 +148,10 @@ for (const index of chosen) {
             ? await narrowed(named, group.filter((name) => name !== named), refused)
             : await fewest(group, refused);
         const victimOf = named !== undefined && group.includes(named) ? named : undefined;
-        if (!listed(known, build, victimOf, beside)) {
+        const taken = judged({ build, victim: victimOf, beside, compiled: ran }, known, classes);
+        if (taken.verdict === "reported") {
+          report(`#${taken.issue} (${build}): ${victimOf ?? "-"} refused beside ${beside.join(" ")}, seed ${seed} group ${index}: ${signature}`);
+        } else if (taken.verdict === "failed") {
           failing.push({ at: problems.length, reduction: toReduce(inlinedCrate([...(victimOf === undefined ? [] : [victimOf]), ...beside]), build, "2024", "host") });
           problems.push(`${build}: ${victimOf ?? "-"} refused beside ${beside.join(" ")}, though each compiles alone: ${ran}`);
         }
@@ -160,7 +171,8 @@ for (const index of chosen) {
       };
       const others = group.filter((name) => name !== hurt);
       const beside = hurt === undefined ? group : await narrowed(hurt, others, fails);
-      if (hurt !== undefined && listed(known, build, hurt, beside)) continue;
+      // A wrong answer fails the job but where its pair is listed (#2729).
+      if (hurt !== undefined && judged({ build, victim: hurt, beside }, known, classes).verdict === "listed") continue;
       failing.push({ at: problems.length, reduction: toReduce(inlinedCrate(hurt === undefined ? group : [hurt, ...beside]), build, "2024", "host") });
       problems.push(
         (hurt === undefined
@@ -257,4 +269,25 @@ test("a listed pair is read under its issue, and a malformed line is refused", (
   expect(listed(read, "std", "a.rs", ["b.rs"])).toBeUndefined();
   expect(() => readKnown("plain a.rs beside b.rs\n")).toThrow();
   expect(() => readKnown("#7 t\nnative a.rs beside b.rs\n")).toThrow();
+});
+
+// The job's rule (#2729): each night's seed meets new pairs of the same few
+// classes of refusal, which a pair's line can't list ahead of it.
+const capacity = "rejected: error: rust-js does not support a `Vec` grown by a `std::iter::Take<std::iter::Cycle<std::ops::Range<i32>>>` in a crate that reads a `Vec`'s capacity, which std grows by that iterator's `size_hint()`";
+const classText = "#7 P2: a Vec grown by what rust-js can't count\nrefused /a `Vec` grown by .* in a crate that reads a `Vec`'s capacity/\nplain std a.rs beside b.rs\n";
+
+test("a new pair refused as a listed class refuses is reported under its issue, and the job passes", () => {
+  const [known, classes] = [readKnown(classText), readClasses(classText)];
+  expect(classes.map((c) => c.issue)).toEqual(["7"]);
+  expect(judged({ build: "plain", victim: "c.rs", beside: ["d.rs"], compiled: capacity }, known, classes)).toEqual({ verdict: "reported", issue: "7" });
+  expect(judged({ build: "std", victim: "a.rs", beside: ["b.rs"], compiled: capacity }, known, classes)).toEqual({ verdict: "listed", issue: "7" });
+  expect(() => readClasses("refused /x/\n")).toThrow();
+  expect(() => readClasses("#7 t\nrefused x\n")).toThrow();
+});
+
+test("a wrong answer, a crash, or a refusal of no listed class fails the job, a listed class's or not", () => {
+  const [known, classes] = [readKnown(classText), readClasses(classText)];
+  expect(judged({ build: "plain", victim: "c.rs", beside: ["d.rs"] }, known, classes)).toEqual({ verdict: "failed" });
+  expect(judged({ build: "plain", victim: "c.rs", beside: ["d.rs"], compiled: capacity.replace("rejected: ", "crashed: ") }, known, classes)).toEqual({ verdict: "failed" });
+  expect(judged({ build: "plain", victim: "c.rs", beside: ["d.rs"], compiled: "rejected: error: rust-js does not support cloning `std::iter::Fuse<n7::Loud>` yet" }, known, classes)).toEqual({ verdict: "failed" });
 });

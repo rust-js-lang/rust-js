@@ -11,3 +11,8 @@
 // Each issue's lines are a file of its own here, named for its heading,
 // `1022.txt` or `difference-39.txt`, the heading its first line, so two
 // fixes never edit one file (#2260); `knownText` reads them as one list.
+// A line `refused /<pattern>/` under an issue names a class of refusal, what
+// each of its refusals says (`readClasses`): a new pair the nightly's seed
+// finds refused so, though no line lists it, is reported in the job's
+// summary under that issue and doesn't fail the job; a wrong answer, a
+// crash, or a refusal no class's pattern matches does (`judged`, #2729).

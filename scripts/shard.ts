@@ -967,6 +967,9 @@ export const harness = [
   "CHILD_LEFT_OUT",
   "FUZZ_REDUCE_BUDGET",
   "FUZZ_REPORT",
+  // A job's summary on GitHub, where the neighbour shuffle reports a new
+  // pair refused as a listed class refuses (#2729).
+  "GITHUB_STEP_SUMMARY",
   "ITERATOR_MATRIX_REPORT",
   "MEMORY_NET_START",
   "METAMORPHIC_REWRITES",

@@ -1,4 +1,5 @@
 #1295 P2 (neighbours): a borrow in generic code of an associated type's value is refused in any crate that asks an address
+refused /a borrow of where an object is stored, in generic code/
 plain std panic_mid_fold_drops.rs beside mut_assoc_through_dictionary.rs pointer_offset_from.rs scope_struct_of_type_parameters.rs
 plain std blanket_iterator_trait.rs beside map_extend_unwinds_what_is_left.rs text_bytes_pointer_within.rs
 plain std generic_from_iter_in_place.rs beside identity_partial_eq.rs text_bytes_pointer_within.rs

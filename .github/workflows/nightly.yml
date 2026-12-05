@@ -471,8 +471,10 @@ jobs:
 
   # The neighbour shuffle (#853, ADR 1103): the day's seed's groups of the
   # corpus's cases, each group one crate, in both builds against native
-  # Rust, but the pairs test/known/neighbours/ lists; each push runs seed
-  # 0's first two groups and each listed pair.
+  # Rust, but the pairs test/known/neighbours/ lists; a new pair refused as
+  # a class it lists is said in the job's summary under its issue, not
+  # failed (#2729); each push runs seed 0's first two groups and each
+  # listed pair.
   neighbours:
     name: neighbour shuffle
     needs: [matrix, seeds]

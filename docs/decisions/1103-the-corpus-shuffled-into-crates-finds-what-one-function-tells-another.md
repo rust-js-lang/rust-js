@@ -86,3 +86,7 @@ techniques; TESTS.md lists the test file.
 ## Amendment: its known list is a directory, a file per issue (2026-11-21, #2260)
 
 Its known failures are `test/known/neighbours/`, one file per issue, named for its heading, `1022.txt` or `difference-39.txt`, and read as one list by `knownText` ([1180](1180-a-known-list-is-a-directory-a-file-per-issue.md)).
+
+## Amendment: a new pair of a listed class of refusal is reported, not failed (2026-12-06, #2729)
+
+Each night's seed met 16 to 20 new pairs, nearly all refusals of the same few open classes, and a known line matches only its exact victim and neighbours, so the job was red every night from 11-30 on pairs no line could list ahead of the seed that meets them. The lead's rule: an issue's file in `test/known/neighbours/` may name its class of refusal, `refused /<pattern>/`, what its refusals say (`readClasses`); a new pair whose crate is refused (`rejected`, not `crashed`) with words a class's pattern matches is reported under that issue, on the test's output and in the job's summary (`$GITHUB_STEP_SUMMARY`), and the job passes. A wrong answer, any run that differs from native's, a crash, or a refusal no class names still fails it, as does a listed pair that runs as Rust does (`judged`). A refused crate runs none of its cases, so a wrong answer in the same group is unseen that night, as it was when the refusal failed the job.
