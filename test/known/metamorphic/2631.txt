@@ -1,0 +1,2 @@
+#2631 P1: a library's generic size_hint of v.iter().skip(1).copied(), compiled in the consumer for a tuple T, throws it.len is not a function
+plain library size_hint_of_adapters_made_in_place_over_a_type_parameters_items.rs

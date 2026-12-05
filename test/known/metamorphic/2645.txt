@@ -1,0 +1,2 @@
+#2645 P1: a tuple struct LiteMap(pub S, pub PhantomData<(K, V)>) with a StoreMut<K, V> impl crashes the compile: 'V is read, and nothing declares it' (metamorphic tuple-struct of store_get_mut)
+plain std tuple-struct store_get_mut.rs
