@@ -857,4 +857,12 @@ export const mutations: Mutation[] = [
     replace: "            return self.mir_call_values_undispatched(state, called, (values, &arg_tys, &nulled), output, span, out);\n",
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
   },
+  {
+    name: "sorted-rest-lent-its-value-not-its-place",
+    breaks: "the `all` std's `is_sorted_by` calls is lent `self`'s value, not the place its steps step, so an enum JS holds as no object is lent a copy, and its own `all` sees none of the first step, `own all at undefined` where native prints `own all at Green` (#2738)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "                let place = self.own_steps_place(receiver, all.1.type_at(0));\n",
+    replace: "                let place = receiver;\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
 ];

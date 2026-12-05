@@ -786,3 +786,72 @@ becomes `is_sorted_by()` of an own `all`. Mutations
 `default-calls-own-never`, `default-calls-own-in-its-own-terms`,
 `default-call-of-own-of-another-method` and `default-call-undispatched`,
 each caught; `forwarded-called-never` retargeted to the new row.
+
+## Amended: `is_sorted_by`'s `all` is the call std's body makes (2026-12-06, #2738)
+
+Generic code's `is_sorted_by()` and `is_sorted()` of an iterator whose
+impl writes `all` gave std's default, `true` where native prints the
+own's line and gives its `false`, in both builds; a library's generic
+code given one, and a consumer's call of a library's iterator that
+writes one, likewise; called of the crate's iterator it was refused.
+Std's `Iterator::is_sorted_by` takes its first item by `next`, then is
+`self.all(check(&mut last, compare))`, so Rust runs the impl's own.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **The call is read from std's body**, as `is_sorted`'s is:
+  `default_calls_own` reads the call std's default makes of another
+  *provided* method of `Self`'s trait, so `next`, a required one, which
+  every form steps as the iterator's own already, is passed over.
+  `runs_an_own` (recognition/overrides.rs) says whether that call runs
+  an impl's own not std's: resolved to one, or generic code's dispatched
+  (`dispatched_call`); not of a `&mut I` or a `Box<dyn Iterator>`, whose
+  impls write no `all`.
+- **`$isSortedBy` is given that call.** Where it runs an own
+  (`sorted_by_own_all`, mir/dispatch/provided.rs), MIR's call lowers it
+  of `self`'s place as a function of `check` (`sorted_rest`), and
+  `$isSortedBy` gives it `check`, std's closure, past its first item, in
+  place of its own loop, std's default `all`:
+  `(check) => countedIterator_all(iter, check)`, or in generic code
+  `(check) => $provided($referent(it), "ownAll", [check], () =>
+  $lent(it).every(check))`. The place is made once, a cell of an enum
+  JS holds as no object (`own_steps_place`), and the steps step it too,
+  so the own `all` sees what `next` took. What the own asks of what it's
+  given is `check`'s, of its size, `&mut last` and the comparison's,
+  given as any call's facts are. The call goes through the forwarded
+  check no more, as it's made as Rust's. Where no impl writes `all`, the
+  JS is as before.
+- **`check` carries the comparison's drop.** Std's `all` drops `check`,
+  holding `compare`, before `is_sorted_by` drops `last`: `$isSortedBy`
+  gives the own `check` carrying what drops with `f` (`$dropping`), run
+  where the own drops it, as it returns, passes it on or unwinds, never
+  again at its end. And where the items drop and the iterator's type
+  doesn't, what `f` holds is now the fold's to drop
+  (`keeps_a_dropping_key`), as `last` outlives it: it was dropped after
+  `last`, a wrong order of std's default too, found beside it.
+- **Still refused:** std's default that reaches an own another way,
+  `max_by()` of one that writes `reduce`, whose diagnostics row replaces
+  `is_sorted_by()`'s; its generic code's gives std's default, filed apart.
+
+Proof: corpus `is_sorted_by_runs_the_all_an_iterator_writes`, run natively
+on wasm32 (called of it, by generic code, by `&mut`, `by_ref()` and a
+box, a `map()` of it and a range, numbers, strings, items with a
+destructor, an own `all` asking the size of what it's given, one that
+passes `check` on, an enum held in a cell, one that writes
+`is_sorted_by` too, and one that writes no `all` whose comparison drops)
+and `is_sorted_by_of_an_iterator_whose_own_all_unwinds` (the own `all`
+and the comparison panicking), each against native in both builds,
+refused before; the pairs `library_generic_is_sorted_by_runs_a_consumers_own_all`
+(a library's generic code compiled where no `all` was written, given the
+consumer's) and `library_iterator_is_sorted_by_runs_its_own_all` (a
+library's iterator called of it and by generic code, the library's
+generic code given either), each against native in both builds, `true`
+where native runs the own before. Mutations
+`default-calls-own-of-a-required-method`, `runs-an-own-never-of-its-type`,
+`runs-an-own-never-dispatched`, `sorted-by-own-all-of-another-method`,
+`sorted-by-own-all-forwarded`, `sorted-rest-lent-its-value-not-its-place`,
+`sorted-rest-steps-another-place`, `is-sorted-by-all-ungiven`,
+`is-sorted-by-keeps-no-dropping-item`, `is-sorted-by-check-drops-nothing`,
+`is-sorted-by-ends-after-check` and `is-sorted-by-own-all-unrun`, each
+caught; `forwarded-called-never` retargeted to `max_by`'s row, and ten of
+`$isSortedBy`'s and its lowering's moved with its code, each caught.

@@ -2392,7 +2392,15 @@ What JS sees of a crate:
   makes, `is_sorted_by` of its items' `<=`, so an iterator's own runs,
   `countedIterator_isSortedBy(c, (a, b) => a <= b)`, or in generic code
   `$provided(it, "ownIsSortedBy", [le], () => $isSortedBy(it, le))`
-  (#2653).
+  (#2653). And std's `is_sorted_by`, past its first item, is
+  `self.all(check(&mut last, compare))`, so where that `all` is an
+  iterator's own, `$isSortedBy` is given its call, which it gives `check`,
+  std's closure, holding the comparison, whose drop is that closure's:
+  `$isSortedBy($iterator(iter, countedIterator_next, ..), f, undefined,
+  undefined, (check) => countedIterator_all(iter, check))`, or in generic code `(check) => $provided($referent(it),
+  "ownAll", [check], () => $lent(it).every(check))`; of a `&mut` or a
+  `Box<dyn Iterator>`, whose impls write no `all`, std's default, the loop
+  `$isSortedBy` steps itself (#2738).
   Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,

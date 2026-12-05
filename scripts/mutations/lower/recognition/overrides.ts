@@ -85,11 +85,11 @@ export const mutations: Mutation[] = [
   },
   {
     name: "forwarded-called-never",
-    breaks: "a call of std's `is_sorted_by()`, whose default calls the iterator's own `all`, runs std's default, `true` where native gives the own `false` (#2653)",
+    breaks: "a call of std's `max_by()`, whose default calls the iterator's own `reduce`, runs std's default, `Some(3)` where native gives the own `None` (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
     find: "        return Some(Forwarded::Called(def, self_ty.unwrap_or(made)));\n",
     replace: "        return None;\n",
-    tests: ["test/diagnostics.test.ts", "-t", "std's is_sorted_by of an iterator that writes its own all"],
+    tests: ["test/diagnostics.test.ts", "-t", "std's max_by of an iterator that writes its own reduce"],
   },
   {
     name: "forwarded-walk-front-only",
@@ -162,5 +162,29 @@ export const mutations: Mutation[] = [
     find: "    let called_args = tcx\n        .try_instantiate_and_normalize_erasing_regions(args, typing_env, ty::EarlyBinder::bind(tcx, called_args))\n        .ok()?;\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "default-calls-own-of-a-required-method",
+    breaks: "the call std's default of `is_sorted_by` makes is read to be its first, `next`, a required method, not `all`, so `C(0).is_sorted_by(f)` of an iterator that writes `all` steps by `next` as `all`, where native runs the own (#2738)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "            && tcx.defaultness(called).has_value()\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "runs-an-own-never-of-its-type",
+    breaks: "the call of `all` std's `is_sorted_by` makes is never said to run an own of a known type, so `C(0).is_sorted_by(f)` of an iterator that writes `all` is refused (#2738)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "        || resolved.is_some_and(|instance| {\n",
+    replace: "        || resolved.is_some_and(|instance| false && {\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "runs-an-own-never-dispatched",
+    breaks: "the call of `all` std's `is_sorted_by` makes is never said to run an own in generic code, so generic `is_sorted_by(f)` runs std's default, `true` where native runs the iterator's own `all` (#2738)",
+    file: "crates/rust-js-lower/src/recognition/overrides.rs",
+    find: "    args.types().next().is_some_and(|self_ty| dispatched_call(tcx, id, self_ty))\n",
+    replace: "    args.types().next().is_some_and(|self_ty| false && dispatched_call(tcx, id, self_ty))\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
   },
 ];

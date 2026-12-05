@@ -33,12 +33,12 @@ mod open_calls;
 pub use methods::keeps_each;
 pub(crate) use wrappers::{IntNewtype, PinTarget, pin_pointer};
 mod overrides;
-pub use overrides::default_calls_own;
 pub(crate) use overrides::{
     Forwarded, OVERRIDE_WALK_BOUND, Override, OverrideReach, Writers, dispatched_call, dispatched_override,
     forwarded_override, forwards_an_override, given_by_dispatch, may_forward_an_override, may_hold_an_override,
     overridden_in_reach, overrides_in_reach, reaches_an_override, reversed_provided,
 };
+pub use overrides::{default_calls_own, runs_an_own};
 mod own_steps;
 mod std_steps;
 pub(crate) use chars::{TextIter, reaches_text_iter};

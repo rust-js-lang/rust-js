@@ -879,6 +879,27 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         }))
     }
 
+    /// What a std iterator method's call steps of `receiver`,
+    /// `method_source`'s; of std's `is_sorted_by` lowered as its body is,
+    /// the place it made of `self`, which the call of `all` it makes is
+    /// lent too (`sorted_rest`, #2738).
+    fn stepped_source(
+        &mut self,
+        receiver: Expr,
+        (receiver_ty, iter_ty): (Ty<'tcx>, Ty<'tcx>),
+        (std_method, output): (Option<IterMethod>, Ty<'tcx>),
+        span: Span,
+    ) -> R<Expr> {
+        let placed = match std_method {
+            Some(IterMethod::IsSortedBy) => self.sorted_rest.as_ref().map(|(place, _)| place.clone()),
+            _ => None,
+        };
+        match placed {
+            Some(place) => self.as_js_iterator(place, iter_ty, span),
+            None => self.method_source(receiver, receiver_ty, (std_method, output), span),
+        }
+    }
+
     /// `mir_iter_call`'s, once what it drops is seen to.
     fn mir_iter_method(
         &mut self,
@@ -965,7 +986,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         if let Some(kept) = self.back_kept(std_method, &receiver, (iter_ty, output), (&mut values, arg_tys), span)? {
             return Ok(Some(kept));
         }
-        let it = self.method_source(receiver, receiver_ty, (std_method, output), span)?;
+        let it = self.stepped_source(receiver, (receiver_ty, iter_ty), (std_method, output), span)?;
         let item = self.iterator_item(iter_ty);
         let dropping = item.filter(|&item| self.drops(item) != rust_js_lower::drops::Drops::Nothing);
         let call = ((def_id, std_method, lent), (iter_ty, arg_tys, output));

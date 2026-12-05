@@ -85,10 +85,12 @@ pub(crate) fn reversed_provided(tcx: TyCtxt<'_>, provided: DefId) -> Option<DefI
 }
 
 /// The call std's default of `provided`, a provided method of `Iterator`
-/// or `DoubleEndedIterator` called with `args`, makes of another of
-/// `Self`'s, in the caller's terms, read from std's body: `is_sorted`'s
-/// `self.is_sorted_by(|a, b| a <= b)`, of the closure std makes. So the
-/// call of `provided` is that call, which runs an impl's own as Rust's
+/// or `DoubleEndedIterator` called with `args`, makes of another provided
+/// method of `Self`'s, in the caller's terms, read from std's body:
+/// `is_sorted`'s `self.is_sorted_by(|a, b| a <= b)`, of the closure std
+/// makes; `is_sorted_by`'s `self.all(check(&mut last, compare))`, past
+/// its first item, which `next`, a required method, steps (#2738). So the
+/// call of `provided` runs that call, which runs an impl's own as Rust's
 /// does, called of it or dispatched (#2653). `None` where std's default
 /// makes none.
 pub fn default_calls_own<'tcx>(
@@ -107,14 +109,36 @@ pub fn default_calls_own<'tcx>(
             return None;
         };
         let (called, called_args) = func.const_fn_def()?;
-        (tcx.trait_of_assoc(called) == of && called_args.types().next() == Some(self_param))
-            .then_some((called, called_args))
+        (tcx.trait_of_assoc(called) == of
+            && tcx.defaultness(called).has_value()
+            && called_args.types().next() == Some(self_param))
+        .then_some((called, called_args))
     });
     let (called, called_args) = call?;
     let called_args = tcx
         .try_instantiate_and_normalize_erasing_regions(args, typing_env, ty::EarlyBinder::bind(tcx, called_args))
         .ok()?;
     Some((called, called_args))
+}
+
+/// Whether `call`, of a provided method of `Iterator` or
+/// `DoubleEndedIterator`, runs an impl's own not std's: of a type it
+/// resolves to one of, `C`'s `all`, or generic code's dispatched
+/// (`dispatched_call`), which runs what its value carries. Not of std's
+/// `&mut I` or `Box<I>`, whose impls write none of it, as they pass none
+/// on. Of the call std's default makes (`default_calls_own`): whether
+/// that default is lowered as its body is (#2738).
+pub fn runs_an_own<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    typing_env: rustc_middle::ty::TypingEnv<'tcx>,
+    (id, args): (DefId, rustc_middle::ty::GenericArgsRef<'tcx>),
+) -> bool {
+    use rustc_middle::ty;
+    let resolved = crate::traits::resolve(tcx, typing_env, id, args).ok().flatten();
+    args.types().next().is_some_and(|self_ty| dispatched_call(tcx, id, self_ty))
+        || resolved.is_some_and(|instance| {
+            matches!(instance.def, ty::InstanceKind::Item(def) if def != id && !super::is_std_crate(tcx, def))
+        })
 }
 
 /// Whose impls' own provided methods an override walk counts

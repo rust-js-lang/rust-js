@@ -35,6 +35,7 @@ pub enum Role {
     Capacity,
     Captured,
     Cell,
+    Check,
     /// What an element is given as its child.
     Children,
     Closing,
@@ -196,6 +197,7 @@ impl Role {
             Role::Capacity => "capacity",
             Role::Captured => "captured",
             Role::Cell => "cell",
+            Role::Check => "check",
             Role::Children => "children",
             Role::Closing => "closing",
             Role::Collection => "collection",

@@ -38,8 +38,8 @@ export const mutations: Mutation[] = [
     name: "forwarded-override-unasked",
     breaks: "a call MIR lowers never asks whether it runs std's body where it reaches an impl's own, so `C(0).rev().find(p)` runs std's default, `Some(2)` where native runs `C`'s own `rfind`, `Some(44)` (#2653)",
     file: "crates/rust-js-mir/src/dispatch/provided.rs",
-    find: "        let forwarded = self.dispatches_forwarded((def_id, generic_args), output, span)?;\n",
-    replace: "        let forwarded = false;\n",
+    find: "            && self.dispatches_forwarded((def_id, generic_args), output, span)?;\n",
+    replace: "            && false;\n",
     tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_forwarded_by_rev_and_fuse\\.rs$"],
   },
   {
@@ -49,5 +49,21 @@ export const mutations: Mutation[] = [
     find: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted\") {\n",
     replace: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted_by_key\") {\n",
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_runs_the_is_sorted_by_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "sorted-by-own-all-of-another-method",
+    breaks: "std's `all` past the first item is read of `is_sorted_by_key`, not `is_sorted_by`, so `is_sorted_by(f)` of an iterator that writes `all` is refused, and generic code's runs std's default (#2738)",
+    file: "crates/rust-js-mir/src/dispatch/provided.rs",
+    find: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted_by\") {\n",
+    replace: "        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, \"is_sorted_by_key\") {\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "sorted-by-own-all-forwarded",
+    breaks: "std's `is_sorted_by` of an iterator whose own `all` it calls is asked whether it reaches an own it doesn't run, so `C(0).is_sorted_by(f)` is refused though it's lowered as std's body is (#2738)",
+    file: "crates/rust-js-mir/src/dispatch/provided.rs",
+    find: "        let forwarded = self.sorted_by_own_all((def_id, generic_args)).is_none()\n",
+    replace: "        let forwarded = true\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
   },
 ];

@@ -1,0 +1,2 @@
+#2741 P0: a by-value consumer of a fieldless-enum iterator with Drop drops its value from before it was stepped (Light::Red.is_sorted() drops Red twice, not Done)
+plain std loud is_sorted_by_runs_the_all_an_iterator_writes.rs

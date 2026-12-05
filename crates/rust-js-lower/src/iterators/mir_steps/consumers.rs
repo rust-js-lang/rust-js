@@ -149,15 +149,20 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// Whether `max_by_key(f)` or `min_by_key(f)` of `arg_tys` keeps a key
     /// with a destructor, which std drops as `let (_, x) = ..?` takes the
     /// kept pair apart, after the `Map` holding `f` is dropped as `max_by`
-    /// returns: so `f`'s drop is the fold's, before the key's (#1231).
+    /// returns: so `f`'s drop is the fold's, before the key's (#1231). Or
+    /// `is_sorted_by(f)` keeps an item with a destructor, `last`, which
+    /// std's body drops after the `all` its `check` holding `f` is given
+    /// returns: so `f`'s drop is `check`'s, before `last`'s (#2738).
     fn keeps_a_dropping_key(&self, method: Option<IterMethod>, arg_tys: &[Ty<'tcx>]) -> bool {
-        let (Some(IterMethod::MaxByKey(_)), [iter_ty, f, ..]) = (method, arg_tys) else {
-            return false;
-        };
-        self.iterator_item(*iter_ty).is_some_and(|item| {
-            let given = Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, item);
-            self.drops(self.key_of(*f, given)) != crate::drops::Drops::Nothing
-        })
+        let item_drops = |item| self.drops(item) != crate::drops::Drops::Nothing;
+        match (method, arg_tys) {
+            (Some(IterMethod::MaxByKey(_)), [iter_ty, f, ..]) => self.iterator_item(*iter_ty).is_some_and(|item| {
+                let given = Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, item);
+                item_drops(self.key_of(*f, given))
+            }),
+            (Some(IterMethod::IsSortedBy), [iter_ty, ..]) => self.iterator_item(*iter_ty).is_some_and(item_drops),
+            _ => false,
+        }
     }
 
     /// `it`, an iterator of type `iter_ty`, as a consumer std routes through
@@ -319,7 +324,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 
     /// `it.is_sorted()`, `is_sorted_call`'s; `it.is_sorted_by(f)`,
     /// `$isSortedBy(it, f)`, given what drops with `f`, which std's `all`
-    /// drops before what's left (#734); `it.is_sorted_by_key(f)`, std's
+    /// drops before what's left (#734), and, where std's body's `all` past
+    /// its first item runs an impl's own, that call (`sorted_rest`, #2738);
+    /// `it.is_sorted_by_key(f)`, std's
     /// `self.map(f).is_sorted()`, `$isSortedBy(it.map(f), ..)` of each
     /// key, the type `f` gives, by its `PartialOrd` (#763), given its drop
     /// where it has a destructor (#776).
@@ -344,11 +351,13 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 let ends = self.consumed_ends(Some(method), arg_tys, &f, span)?;
                 let drop = self.std_drop_function(item, span)?;
                 let mut args = vec![given(it), self.binary_callback(f, own)];
-                match (ends, drop) {
-                    (ends, Some(drop)) => args.extend([ends.unwrap_or_else(Expr::js_undefined), drop]),
-                    (Some(ends), None) => args.push(ends),
-                    (None, None) => {}
-                }
+                let mut rest = [ends, drop, self.sorted_rest.take().map(|(_, all)| all)];
+                let given = rest.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+                args.extend(
+                    rest[..given]
+                        .iter_mut()
+                        .map(|arg| arg.take().unwrap_or_else(Expr::js_undefined)),
+                );
                 Ok(Expr::call_helper("$isSortedBy", args))
             }
             IterMethod::IsSortedByKey => {

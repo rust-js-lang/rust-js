@@ -814,6 +814,56 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         let std = self.is_std_call(def_id, generic_args)?
             || (self.tcx.trait_of_assoc(def_id).is_some()
                 && self.std_iterator_call(def_id, generic_args, &values, span)?);
+        // Std's `is_sorted_by` whose body's `all` past its first item runs
+        // an impl's own: that call, of `self` held, which `$isSortedBy`
+        // makes (`sorted_by_own_all`, #2738).
+        let sorted_rest = match self.sorted_by_own_all((def_id, generic_args)) {
+            Some(all) if std => {
+                let receiver = self.held_value(&mut values, 0, Role::Iter.into(), span, out)?;
+                let place = self.own_steps_place(receiver, all.1.type_at(0));
+                let place = match place.reads_same() {
+                    true => place,
+                    false => self.spill(Role::Iter, place, out),
+                };
+                Some((place.clone(), self.sorted_rest(state, all, place, span)?))
+            }
+            _ => None,
+        };
+        let outer = std::mem::replace(&mut self.sorted_rest, sorted_rest);
+        let made = self.mir_call_values_std_or_not(
+            state,
+            (def_id, generic_args),
+            (values, arg_tys, nulled),
+            std,
+            output,
+            span,
+            out,
+        );
+        // Taken by the `$isSortedBy` it's lowered to, or refused: never
+        // left to another's.
+        let left = std::mem::replace(&mut self.sorted_rest, outer).is_some();
+        let made = made?;
+        if left {
+            return Err(self.unsupported(
+                span,
+                "std's `is_sorted_by` of an iterator whose own `all` it calls, where rust-js lowers it as other than `$isSortedBy` (#2738)",
+            ));
+        }
+        Ok(made)
+    }
+
+    /// `mir_call_values_undispatched`'s, once whether it's std's is known.
+    #[allow(clippy::too_many_arguments)]
+    fn mir_call_values_std_or_not(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        (def_id, generic_args): (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>),
+        (mut values, arg_tys, nulled): (Vec<Value<'tcx>>, &[Ty<'tcx>], &[bool]),
+        std: bool,
+        output: Ty<'tcx>,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<Value<'tcx>> {
         let given = match std {
             true => {
                 let known = self.recognition().classify(def_id, generic_args);

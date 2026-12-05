@@ -523,6 +523,14 @@ pub struct FnCx<'a, 'tcx> {
     /// what `own_methods` gives what's made there is what the wrapper passes
     /// on as its own, std's catalog's (`seen_through`, #2217).
     pub seen_through: Cell<Option<crate::recognition::Wrapper>>,
+    /// While std's `is_sorted_by` is lowered as its body is, where the call
+    /// of `all` that body makes past its first item runs an impl's own:
+    /// `self`'s place, which its steps step and that call is lent, made
+    /// once, a cell of one JS holds as no object (`own_steps_place`); and
+    /// that call, a function of std's closure `check`. Set by MIR's call
+    /// (`sorted_by_own_all`), taken by the `$isSortedBy` it's lowered to
+    /// (`sorted_called`, #2738).
+    pub sorted_rest: Option<(js::Expr, js::Expr)>,
 }
 
 /// What a body being lowered has of its own, which a nested one, a

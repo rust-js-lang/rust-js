@@ -111,6 +111,7 @@ pub(super) fn fn_cx<'a, 'tcx>(
         made_from: Vec::new(),
         asking_made: std::cell::Cell::new(false),
         seen_through: std::cell::Cell::new(None),
+        sorted_rest: None,
     }
 }
 

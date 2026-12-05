@@ -769,4 +769,12 @@ export const mutations: Mutation[] = [
     replace: "            return Ok(Expr::call_located(Expr::helper(\"$count\"), given, false && repeats));",
     tests: ["test/binaries.test.ts", "-t", "a `Repeat`'s `count` and `last` name where they're called"],
   },
+  {
+    name: "sorted-rest-steps-another-place",
+    breaks: "`$isSortedBy` of an iterator whose own `all` it runs steps a place of its own made of `self`, not the one that `all` is lent, so an enum JS holds as no object is stepped in a copy, `own all at Red` where native prints `own all at Green` (#2738)",
+    file: "crates/rust-js-mir/src/iter.rs",
+    find: "            Some(IterMethod::IsSortedBy) => self.sorted_rest.as_ref().map(|(place, _)| place.clone()),\n",
+    replace: "            Some(IterMethod::IsSortedBy) => None,\n",
+    tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
 ];

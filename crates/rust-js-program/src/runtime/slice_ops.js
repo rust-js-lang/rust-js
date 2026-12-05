@@ -166,38 +166,55 @@ function $copyWithin(v, start, end, dest, raisedAt, inclusive) {
 // at its limit or a `$closing` done (`$steppedHeld`, ADR 0570, #2027,
 // #2029). As it unwinds, Rust's cleanup, where a drop's panic aborts
 // before any drop after it (`$cleanup`, `$dropsUnwinding`, #948).
-function $isSortedBy(items, f, ends, drop) {
+//
+// Std's body is `self.all(check(&mut last, compare))` past the first item,
+// the loop below being std's default `all`. Where that `all` runs an
+// impl's own, given `all`, that call, given `check`, std's closure, which
+// holds `f`: so `ends` is `check`'s drop, run where that `all` drops it,
+// as it returns or unwinds, or never, as Rust's (#2738).
+function $isSortedBy(items, f, ends, drop, all) {
   const it = $steppedHeld(items);
   let last;
   let holding = false;
+  let handed = false;
   const held = [
-    ends,
+    () => handed || ends?.(),
     () => holding && ((holding = false), drop?.(last)),
     () => $closeBare(it),
   ];
+  const check = (item) => {
+    let ordered;
+    try {
+      ordered = f(last, item);
+    } catch (error) {
+      if (drop !== undefined) $cleanup(() => drop(item), error);
+      throw error;
+    }
+    if (!ordered) {
+      drop?.(item);
+      return false;
+    }
+    const replaced = last;
+    last = item;
+    drop?.(replaced);
+    return true;
+  };
   let sorted = true;
   try {
     let step = it.next();
     if (!step.done) {
       last = step.value;
       holding = true;
-      while (!(step = it.next()).done) {
-        const item = step.value;
-        let ordered;
-        try {
-          ordered = f(last, item);
-        } catch (error) {
-          if (drop !== undefined) $cleanup(() => drop(item), error);
-          throw error;
+      if (all === undefined) {
+        while (!(step = it.next()).done) {
+          if (!check(step.value)) {
+            sorted = false;
+            break;
+          }
         }
-        if (!ordered) {
-          drop?.(item);
-          sorted = false;
-          break;
-        }
-        const replaced = last;
-        last = item;
-        drop?.(replaced);
+      } else {
+        handed = true;
+        sorted = all(ends === undefined ? check : $dropping(check, ends));
       }
     }
   } catch (error) {

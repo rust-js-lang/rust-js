@@ -2,7 +2,8 @@
 //! method an impl not std's writes, on the steps it holds (#2414, #2421):
 //! where the call is the impl's own, else what `mir_call_values_undispatched`
 //! makes, what it drops after included (#2669). And the call std's default
-//! makes of one, `is_sorted()`'s `is_sorted_by` (#2653).
+//! makes of one, `is_sorted()`'s `is_sorted_by` (#2653), and
+//! `is_sorted_by`'s `all` past its first item (#2738).
 
 use super::*;
 use rust_js_lower::temporary_names::Role;
@@ -25,7 +26,10 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         output: Ty<'tcx>,
         span: Span,
     ) -> R<bool> {
-        let forwarded = self.dispatches_forwarded((def_id, generic_args), output, span)?;
+        // Std's `is_sorted_by` whose `all` runs an impl's own is lowered as
+        // its body is, that call made as Rust's (`sorted_by_own_all`).
+        let forwarded = self.sorted_by_own_all((def_id, generic_args)).is_none()
+            && self.dispatches_forwarded((def_id, generic_args), output, span)?;
         Ok(self.tcx.trait_of_assoc(def_id).is_some()
             && (generic_args.types().next())
                 .is_some_and(|self_ty| forwarded || self.provided_dispatches(def_id, self_ty)))
@@ -110,5 +114,56 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         };
         let in_order = self.in_order(item, span)?;
         Ok(Some((called, vec![(in_order, called.1.type_at(1))])))
+    }
+
+    /// The call std's default of `callee`, `is_sorted_by`, makes of `all`
+    /// past its first item (`recognition::default_calls_own`), given
+    /// `check`, std's closure, where it runs an impl's own
+    /// (`recognition::runs_an_own`): of the impl's type, its function; in
+    /// generic code, dispatched. So `$isSortedBy` runs that call where Rust
+    /// does (`sorted_rest`, #2738). `None` of another call, or where that
+    /// `all` is std's default, a `&mut I`'s or a `Box<dyn Iterator>`'s,
+    /// which `$isSortedBy` steps itself.
+    pub(super) fn sorted_by_own_all(&self, (id, args): Callee<'tcx>) -> Option<Callee<'tcx>> {
+        use rust_js_lower::recognition::{StdItem, default_calls_own, runs_an_own, std_item, trait_method};
+        let iterator = std_item(self.tcx, StdItem::Iterator);
+        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, "is_sorted_by") {
+            return None;
+        }
+        default_calls_own(self.tcx, self.typing_env, (id, args))
+            .filter(|&all| runs_an_own(self.tcx, self.typing_env, all))
+    }
+
+    /// `all`, `sorted_by_own_all`'s call, of `place`, `self`'s, which its
+    /// steps step, lent as std's `&mut self`, as a function of `check`, what `$isSortedBy`
+    /// gives it: `(check) => countedIterator_all(c, check)`; in generic
+    /// code, `(check) => $provided($referent(it), "ownAll", [check], () =>
+    /// ..)`, each lowered as the call is (`mir_call_values_given`), so what
+    /// it gives its own is what Rust's gives it (#2738).
+    pub(super) fn sorted_rest(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        all: Callee<'tcx>,
+        place: Expr,
+        span: Span,
+    ) -> R<Expr> {
+        let check = self.fresh(Role::Check);
+        let lent = Ty::new_mut_ref(self.tcx, self.tcx.lifetimes.re_erased, all.1.type_at(0));
+        let arg_tys = [lent, all.1.type_at(1)];
+        let values = vec![Value::Expr(place), Value::Expr(Expr::var(&check))];
+        let mut body = Vec::new();
+        let bool_ty = self.tcx.types.bool;
+        let called = self.mir_call_values_given(
+            state,
+            all,
+            (values, &arg_tys, &[false, false]),
+            bool_ty,
+            span,
+            &mut body,
+        )?;
+        let called = self.value_expr(called, span)?;
+        self.flush(state, &mut body)?;
+        body.push(StmtKind::Return(Some(called)).at(js::Span::NONE));
+        Ok(Expr::arrow(vec![check.into()], body))
     }
 }
