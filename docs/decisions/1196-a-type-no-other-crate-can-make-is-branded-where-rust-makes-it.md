@@ -182,13 +182,16 @@ crates of a build one, nor rustc two of one `-C metadata`; two vendored
 copies of one package could.
 
 Not changed, and listed: rustc's `StableCrateId` still keys a library's
-contract within a build (`Library::key`), which no output carries; a
-Cargo build's import of a library's JS names Cargo's directory of it,
-`sealed-<-C metadata>/lib.js`, machine-specific where a path dependency
-is outside the workspace (#2616); React's port's `rust-js build` names
-its packages, so its JS is the same in every directory. A `TypeId`'s
-text, of the `StableCrateId` and rustc's type hash until #2616, is of a
-crate's identity, as a brand's key is ([0331](0331-dyn-any.md), amended).
+contract within a build (`Library::key`), which no output carries.
+React's port's `rust-js build` names its packages, so its JS is the same
+in every directory. Of #2616: a `TypeId`'s text, of the `StableCrateId`
+and rustc's type hash until then, is of a crate's identity, as a brand's
+key is ([0331](0331-dyn-any.md), amended); and a Cargo build's import of
+a library's JS, which named Cargo's directory of it, `sealed-<-C
+metadata>/lib.js`, names one of its build, of its identity and Cargo's
+flags but their paths ([0101](0101-cargo-workspace-wrapper.md), amended),
+a path outside the workspace and the target directory, a `RUSTFLAGS`'
+say, still kept in it.
 
 Held by `test/cargo-workspace.test.ts`' "a brand's key is the same of
 every build of rust-js and every directory, and two versions' are two"

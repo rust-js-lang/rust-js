@@ -277,12 +277,15 @@ test("a brand's key is the same of every build of rust-js and every directory, a
   // Another build of rust-js, as Cargo sees it: another printer.
   writeFileSync(here.module, `${readFileSync(here.module, "utf8")}// another build's\n`);
   expect(await built(here)).toEqual(before);
-  // The same files in another directory: each library's JS the same, byte
-  // for byte, its brands' keys and its `TypeId`s too (#2616). Not yet the
-  // app's, whose imports name Cargo's directory of each library,
-  // `sealed-<its -C metadata>`, and are named in that order (#2616).
+  // The same files in another directory: each crate's JS the same, byte
+  // for byte, its brands' keys and its `TypeId`s too, and the app's imports
+  // of each library and their names, `Sealed` and `Sealed$1`, as each
+  // library's directory is named of its build, never of Cargo's `-C
+  // metadata`, which hashes a path dependency outside the workspace by
+  // where it is (#2616).
   const elsewhere = await built(laid(fixture("cargo-brand-keys-elsewhere")));
   for (const version of ["sealed@0.1.0", "sealed@0.2.0"]) expect(elsewhere[version]).toBe(before[version]);
+  expect(elsewhere["app@0.1.0"]).toBe(before["app@0.1.0"]);
 }, 600_000);
 
 // What Cargo has as done is what rust-js made (ADR 0101): Cargo rebuilds a
@@ -426,8 +429,18 @@ const value = (js: string) => run([node ?? "node", "--input-type=module", "--eva
 test("a Cargo build of another feature set, and back, is each one's JS", async () => {
   const manifest = featured(fixture("cargo-features"));
   const values = [];
-  for (const features of [[], ["alternate"], []]) values.push(value((await check(manifest, { packageNames: ["app"], features })).js!));
+  const dirs: string[] = [];
+  for (const features of [[], ["alternate"], []]) {
+    const { js } = await check(manifest, { packageNames: ["app"], features });
+    values.push(value(js!));
+    dirs.push(dirname(js!));
+  }
   expect(values).toEqual(["1", "2", "1"]);
+  // Two directories, one a feature set, kept in one target directory: a
+  // directory is named of its crate's build, its flags, never of its
+  // crate's identity alone (#2616).
+  expect(dirs[1]).not.toBe(dirs[0]);
+  expect(dirs[2]).toBe(dirs[0]);
 }, 600_000);
 
 // Found in review: a crate rustc checked, fresh when rust-js was asked for.

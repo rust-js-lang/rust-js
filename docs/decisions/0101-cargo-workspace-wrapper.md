@@ -48,7 +48,8 @@ cargo ──► rust-js rustc --crate-name validation --crate-type lib ...
                  libvalidation-<hash>.rmeta                (Cargo's --extern)
                  libvalidation-<hash>.rust-js              (where the manifests are)
                  validation-<hash>.d                       (Cargo's dep-info)
-                 rust-js/validation-<hash>/lib.js, lib.manifest.json
+                 rust-js/validation-<build>/lib.js, lib.manifest.json
+                   (<build> of no path, as amended below, #2616)
 ```
 
 - **A crate's JS is beside its metadata, one for each build of it Cargo
@@ -234,3 +235,65 @@ copies, and without rust-js, builds from them, as it does a committed
 
 - [0414](0414-a-library-on-npm-as-rescripts-are.md): rust-js compiles each of Cargo's packages of a path, not only the workspace's members: a crate from npm is one.
 - [0374](0374-cargo-the-one-build.md): An app's Rust is built with Cargo, its one way
+
+## Amendment: a crate's JS's directory is named of its build, of no path (2026-12-06, #2616)
+
+A crate's JS was in `rust-js/<name><-C extra-filename>`, Cargo's name of
+its build, and a crate that imports it names that directory,
+`../sealed-6f5bf3fc023f41fa/lib.js`. Cargo hashes a path dependency
+outside the workspace by its directory, so the same files built in two
+directories imported their libraries from two names, and the import
+aliases, allotted in the specifiers' sorted order, swapped:
+`Sealed.domain$(..) + Sealed$1.domain$(..)` in one,
+`Sealed$1.domain$(..) + Sealed.domain$(..)` in the other. Not a wrong
+answer, but machine-specific output, the last a Cargo build carried after
+ADR 1196's brand keys and ADR 0331's `TypeId`s (#2616; the lead's choice,
+option B of three).
+
+**A crate's JS is in `rust-js/<name>-<hash>`, the hash of its build of no
+path** (`cargo::build_dir`, `build_hash`, FNV-1a of length-prefixed
+parts, `stable_hash::parts_hash`): of the crate's identity, a brand's
+(ADR 1196, amended); of a path package's directory from Cargo's target
+directory; and of the flags Cargo gave rustc, but where its files are,
+the source, `--out-dir`, `-L`, and Cargo's own names of the build, `-C
+metadata`, `-C extra-filename` and `-C incremental`, and how rustc says
+what it says, `--error-format`, `--json`, `--diagnostic-width` and
+`--color`, which a terminal's width changes. Each `--extern` is its
+library's directory's name, itself of no path, or a crate rustc built
+alone, a registry's, its file's name, of Cargo's hash of no path. So
+each build of one package Cargo keeps has a directory of its own, as
+before (a feature set's `--cfg`, a profile's `-C`, a target's
+`--target`, its libraries' builds), and the same files built anywhere
+give the same.
+
+- **A path in a flag, `RUSTFLAGS`' among them,** under Cargo's target
+  directory or the directory Cargo runs rustc in is named from it,
+  `$TARGET/..`, `$WORKSPACE/..`. That directory is the workspace's root
+  for its members; for a path package outside the workspace Cargo runs
+  rustc in the package's own, so a `RUSTFLAGS` path into the workspace
+  stays whole in that package's hash. **Any other absolute path stays in
+  the hash,** `--remap-path-prefix=$HOME=~` among them: two such
+  directories are two names, sound, as each is its own build's, only
+  less alike across machines.
+- **A path package's place, from the target directory,** `../app`, tells
+  apart two packages of one name and version at two places that Cargo
+  keeps two builds of in one target directory, two checkouts sharing a
+  `CARGO_TARGET_DIR`, whose identities and flags are one; the same
+  checkout with its target directory inside it, anywhere, names it alike.
+  A target directory outside the checkout names its path packages by
+  where they are from it: sound, less alike.
+- **The import aliases follow,** allotted in the specifiers' order as
+  before, which is now the same of every directory.
+
+Held by `test/cargo-workspace.test.ts`' "a brand's key is the same of
+every build of rust-js and every directory, and two versions' are two",
+whose app's JS is now the same byte for byte in two directories (red
+before: its imports and aliases), and "a Cargo build of another feature
+set, and back, is each one's JS", whose two feature sets' JS is in two
+directories and the first's again in its own; and the unit test
+`cargo::tests::a_builds_hash_is_of_no_path`. Mutations
+`build-dir-of-cargo-metadata`, `build-dir-of-identity-alone`,
+`build-hash-rooted-paths-kept`, `build-hash-extern-by-its-path`,
+`build-hash-place-unread` and `build-hash-root-of-a-longer-name`
+(`cargo.ts`).
+

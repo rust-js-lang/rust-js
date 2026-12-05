@@ -585,11 +585,166 @@ fn metadata_path(flags: &[String]) -> Option<PathBuf> {
 /// (ADR 0109, amended). The one place rust-js reads Cargo's layout; what
 /// reads the JS reads where it is of the manifest beside the crate's metadata.
 fn js_root(out_dir: &Path) -> PathBuf {
+    profile_dir(out_dir).join("rust-js")
+}
+
+/// The profile directory of a crate's `--out-dir`, `js_root`'s parent.
+fn profile_dir(out_dir: &Path) -> &Path {
     let profile = match out_dir.file_name().and_then(|name| name.to_str()) {
         Some("out") => out_dir.ancestors().nth(4),
         _ => out_dir.parent(),
     };
-    profile.unwrap_or(out_dir).join("rust-js")
+    profile.unwrap_or(out_dir)
+}
+
+/// The directory of a crate's JS of a Cargo build, beside the others in
+/// `js_root`: its crate's name and a hash of its build, of no path, so the
+/// same files built in two directories are named alike, and a crate that
+/// imports them imports them alike (#2616, ADR 1196 amended). Cargo names
+/// its own of `-C metadata`, which hashes a path dependency outside the
+/// workspace by where it is. The hash (`build_hash`) is of the crate's
+/// identity, a brand's, and of the flags Cargo gave, so each build of one
+/// package Cargo keeps, of a feature set say, has a directory of its own.
+fn build_dir(name: &str, flags: &[String], source: &str, out_dir: &Path) -> Result<String, String> {
+    let bin = flag_values(flags, "--crate-type").any(|kind| kind == "bin");
+    let identity = rust_js_program::library::crate_identity(name, bin, &package(true, &[]));
+    // Cargo's target directory: the profile's parent, a target's
+    // directory's under `--target`.
+    let profile = profile_dir(out_dir);
+    let target = match flag_values(flags, "--target").next() {
+        Some(_) => profile.parent().and_then(Path::parent),
+        None => profile.parent(),
+    }
+    .unwrap_or(profile);
+    // A path package's directory, from the target directory: one package
+    // at two places Cargo keeps two builds of, two workspaces' checkouts
+    // sharing a target directory, has two, where the same checkout's
+    // target directory in two places names it alike.
+    let dir = manifest_dir()?;
+    let place = match package_source(&dir).as_str() {
+        "path" => rust_js_program::paths::relative(target, &dir),
+        _ => String::new(),
+    };
+    let workspace = std::env::current_dir().map_err(|e| format!("rust-js's directory: {e}"))?;
+    let roots = [(target, "$TARGET"), (workspace.as_path(), "$WORKSPACE")];
+    let hash = build_hash(&identity, &place, flags, source, &roots, &|metadata: &str| {
+        // A library rust-js compiled, by its JS's directory, itself of no
+        // path; one rustc built alone, a registry's, by its file's name.
+        let metadata = Path::new(metadata);
+        let library = std::fs::read_to_string(marker(metadata)).ok().and_then(|recorded| {
+            let manifest = PathBuf::from(recorded.lines().next()?);
+            Some(manifest.parent()?.file_name()?.to_str()?.to_string())
+        });
+        library.unwrap_or_else(|| {
+            metadata
+                .file_name()
+                .map(|file| file.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+    });
+    Ok(format!("{name}-{hash:016x}"))
+}
+
+/// The hash of a crate's build that names its JS's directory (`build_dir`):
+/// of its `identity`, its package's `place`, and the flags Cargo gave it, but
+/// where its files are, its `source`, `--out-dir`, `-L`, and Cargo's own
+/// names of it, `-C metadata`, `-C extra-filename` and `-C incremental`;
+/// and how rustc is to say what it says, `--error-format`, `--json`,
+/// `--diagnostic-width` and `--color`, which a terminal's width changes.
+/// Each `--extern` names its library as `library` does, never its path.
+/// A path under one of `roots`, Cargo's target directory and the directory
+/// it runs rustc in, the workspace's root, is named from it, `$TARGET/..`;
+/// any other is kept, as a `RUSTFLAGS` of `--remap-path-prefix=$HOME=~`:
+/// another directory is then another name, as sound, less alike.
+fn build_hash(
+    identity: &str,
+    place: &str,
+    flags: &[String],
+    source: &str,
+    roots: &[(&Path, &str)],
+    library: &dyn Fn(&str) -> String,
+) -> u64 {
+    const DROPPED: [&str; 6] = [
+        "--out-dir",
+        "-L",
+        "--error-format",
+        "--json",
+        "--diagnostic-width",
+        "--color",
+    ];
+    const CODEGEN_DROPPED: [&str; 3] = ["metadata=", "extra-filename=", "incremental="];
+    let mut roots: Vec<(String, &str)> = (roots.iter())
+        .map(|(root, name)| (root.display().to_string(), *name))
+        .filter(|(root, _)| root.len() > 1)
+        .collect();
+    roots.sort_by_key(|(root, _)| std::cmp::Reverse(root.len()));
+    let mut parts = vec![identity.to_string(), place.to_string()];
+    let mut rest = flags.iter();
+    while let Some(flag) = rest.next() {
+        if flag == source {
+            continue;
+        }
+        if DROPPED.contains(&flag.as_str()) {
+            rest.next();
+            continue;
+        }
+        if DROPPED.iter().any(|dropped| flag.starts_with(&format!("{dropped}=")))
+            || (flag.starts_with("-L") && flag.len() > 2)
+        {
+            continue;
+        }
+        let codegen = |value: &str| CODEGEN_DROPPED.iter().any(|dropped| value.starts_with(dropped));
+        if flag == "-C" || flag == "--codegen" {
+            match rest.next() {
+                Some(value) if codegen(value) => continue,
+                Some(value) => {
+                    parts.push(flag.clone());
+                    parts.push(rooted(value, &roots));
+                    continue;
+                }
+                None => break,
+            }
+        }
+        if flag.strip_prefix("-C").is_some_and(codegen) {
+            continue;
+        }
+        if flag == "--extern" {
+            parts.push(flag.clone());
+            if let Some(given) = rest.next() {
+                parts.push(match given.split_once('=') {
+                    Some((crate_name, metadata)) => format!("{crate_name}={}", library(metadata)),
+                    None => given.clone(),
+                });
+            }
+            continue;
+        }
+        parts.push(rooted(flag, &roots));
+    }
+    rust_js_program::stable_hash::parts_hash(parts.iter().map(String::as_str))
+}
+
+/// `flag` with each path under one of `roots` named from it, `$TARGET/..`:
+/// a root's name, where what follows it is the end or a separator, not
+/// more of a name, `/ws` of `/ws2`.
+fn rooted(flag: &str, roots: &[(String, &str)]) -> String {
+    let mut text = flag.to_string();
+    for (root, name) in roots {
+        let mut named = String::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(root.as_str()) {
+            let after = &rest[at + root.len()..];
+            let whole = after
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_alphanumeric() || "-_.".contains(c)));
+            named.push_str(&rest[..at]);
+            named.push_str(if whole { name } else { root });
+            rest = after;
+        }
+        named.push_str(rest);
+        text = named;
+    }
+    text
 }
 
 /// rust-js's arguments for a library Cargo checks for its target.
@@ -620,8 +775,10 @@ fn compile(flags: &[String]) -> Result<Vec<String>, String> {
         return Err("rust-js writes JS for `cargo check`; `cargo build` asks for what rustc links".into());
     }
     // Each build of the crate Cargo keeps, of a feature set say, has JS of its
-    // own, as it has metadata, so a build Cargo has as done is still its JS.
-    let dir = js_root(&out_dir).join(format!("{name}{extra}"));
+    // own, as it has metadata, so a build Cargo has as done is still its JS:
+    // named of the build, not of where its files are (#2616).
+    let built = build_dir(&name, flags, &source, &out_dir)?;
+    let dir = js_root(&out_dir).join(&built);
     // Its `#[test]`s, rust-js's `--test`, which gives rustc its own (ADR 0026):
     // a `.test.js` beside each module's JS that has tests, which `rust-js
     // test` runs (ADRs 0916, 1076). A test build's root is named as its file
@@ -672,7 +829,7 @@ fn compile(flags: &[String]) -> Result<Vec<String>, String> {
         let shadow = shadow.to_string_lossy().into_owned();
         ours.push("--shadow".into());
         ours.push(match shadow.split_once('=') {
-            Some((kinds, at)) => format!("{kinds}={}", Path::new(at).join(format!("{name}{extra}.txt")).display()),
+            Some((kinds, at)) => format!("{kinds}={}", Path::new(at).join(format!("{built}.txt")).display()),
             None => shadow,
         });
     }
@@ -898,7 +1055,7 @@ fn rustc_itself(rustc: &str, given: &[String]) -> Invocation {
 
 #[cfg(test)]
 mod tests {
-    use super::{READ_AS_RUSTC_BUILDS_THEM, package_source, refused_for, semver_compatible};
+    use super::{READ_AS_RUSTC_BUILDS_THEM, build_hash, package_source, refused_for, rooted, semver_compatible};
 
     /// Where Cargo has a package, of no path: a registry's index, a git
     /// checkout's repository, commit and directory in it, or a path; the
@@ -924,6 +1081,120 @@ mod tests {
         );
         assert_eq!(source("/work/one/app"), "path");
         assert_eq!(source("/elsewhere/app"), "path");
+    }
+
+    /// A build's JS's directory is named of no path (#2616, ADR 1196
+    /// amended): the same flags in another workspace and target directory,
+    /// Cargo's hashes of where they are among them, hash alike; a feature, a
+    /// library's build, a package's place from the target directory, or a
+    /// path outside both, as `RUSTFLAGS` may give, hash apart.
+    #[test]
+    fn a_builds_hash_is_of_no_path() {
+        let flags = |ws: &str, target: &str, cargo: &str, extra: &[&str]| -> Vec<String> {
+            let profile = format!("{target}/wasm32-unknown-unknown/debug");
+            let given = [
+                "--crate-name",
+                "app",
+                "--edition=2024",
+                "src/lib.rs",
+                "--error-format=json",
+                "--json=artifacts",
+                "--diagnostic-width=120",
+                "--crate-type",
+                "lib",
+                "--emit=dep-info,metadata",
+                "-C",
+                "debuginfo=2",
+                "--cfg",
+                "feature=\"x\"",
+            ];
+            let placed = [
+                "-C".to_string(),
+                format!("metadata={cargo}"),
+                "-C".to_string(),
+                format!("extra-filename=-{cargo}"),
+                "--out-dir".to_string(),
+                format!("{profile}/build/app/{cargo}/out"),
+                "--target".to_string(),
+                "wasm32-unknown-unknown".to_string(),
+                format!("-Cincremental={profile}/incremental"),
+                "-L".to_string(),
+                format!("dependency={profile}/deps"),
+                "--extern".to_string(),
+                format!("dep={profile}/build/dep/{cargo}/out/libdep-{cargo}.rmeta"),
+                format!("--remap-path-prefix={ws}/src=/app"),
+            ];
+            (given.iter().map(|flag| flag.to_string()))
+                .chain(placed)
+                .chain(extra.iter().map(|flag| flag.to_string()))
+                .collect()
+        };
+        let hash = |ws: &str, place: &str, flags: &[String], library: &str| {
+            let target = format!("{ws}/target");
+            let roots = [
+                (std::path::Path::new(&target), "$TARGET"),
+                (std::path::Path::new(ws), "$WORKSPACE"),
+            ];
+            build_hash("app#1", place, flags, "src/lib.rs", &roots, &|_: &str| {
+                library.to_string()
+            })
+        };
+        let here = hash(
+            "/a/ws",
+            "../app",
+            &flags("/a/ws", "/a/ws/target", "1a2b", &[]),
+            "dep-77",
+        );
+        assert_eq!(
+            here,
+            hash(
+                "/b/elsewhere",
+                "../app",
+                &flags("/b/elsewhere", "/b/elsewhere/target", "3c4d", &[]),
+                "dep-77"
+            )
+        );
+        let featured = flags("/a/ws", "/a/ws/target", "1a2b", &["--cfg", "feature=\"y\""]);
+        assert_ne!(here, hash("/a/ws", "../app", &featured, "dep-77"));
+        assert_ne!(
+            here,
+            hash(
+                "/a/ws",
+                "../app",
+                &flags("/a/ws", "/a/ws/target", "1a2b", &[]),
+                "dep-88"
+            )
+        );
+        assert_ne!(
+            here,
+            hash(
+                "/a/ws",
+                "../../b/app",
+                &flags("/a/ws", "/a/ws/target", "1a2b", &[]),
+                "dep-77"
+            )
+        );
+        let home = |at: &str| {
+            flags(
+                "/a/ws",
+                "/a/ws/target",
+                "1a2b",
+                &[&format!("--remap-path-prefix={at}=~")],
+            )
+        };
+        assert_ne!(
+            hash("/a/ws", "../app", &home("/home/a"), "dep-77"),
+            hash("/a/ws", "../app", &home("/home/b"), "dep-77")
+        );
+        let roots = [("/ws".to_string(), "$WORKSPACE")];
+        assert_eq!(
+            rooted("--remap-path-prefix=/ws/src=/x", &roots),
+            "--remap-path-prefix=$WORKSPACE/src=/x"
+        );
+        assert_eq!(
+            rooted("--remap-path-prefix=/ws2/src=/x", &roots),
+            "--remap-path-prefix=/ws2/src=/x"
+        );
     }
 
     /// getrandom's custom backend is given where its check chooses none,
