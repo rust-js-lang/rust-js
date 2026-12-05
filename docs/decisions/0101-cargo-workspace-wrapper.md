@@ -268,7 +268,7 @@ give the same.
 
 - **A path in a flag, `RUSTFLAGS`' among them,** under Cargo's target
   directory or the directory Cargo runs rustc in is named from it,
-  `$TARGET/..`, `$WORKSPACE/..`. That directory is the workspace's root
+  `<target>/..`, `<workspace>/..`. That directory is the workspace's root
   for its members; for a path package outside the workspace Cargo runs
   rustc in the package's own, so a `RUSTFLAGS` path into the workspace
   stays whole in that package's hash. **Any other absolute path stays in

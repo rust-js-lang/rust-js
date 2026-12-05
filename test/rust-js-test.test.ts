@@ -63,7 +63,10 @@ test("what follows -- is the runner's, its name pattern picking the tests to run
 
 // Cargo gives a crate the same unit's directory wherever its package is, a
 // project moved or another of the same name sharing its target: the second
-// build's JS replaces the first's there, each crate's tests its own. Outside
+// build's JS replaces the first's there, each crate's tests its own. Its JS
+// is in a directory of each package's place from the target directory, two
+// here, as one path package at two places Cargo may keep two builds of
+// (#2616, ADR 0101 amended). Outside
 // the checkout, where no Prettier is found, as before #892 a crate's
 // Prettier put its directory in rust-js's `rustc -vV`, and so in the
 // unit's; now each crate names it in its dep-info alone (ADR 1003,
@@ -75,8 +78,8 @@ test("two crates of one name at two paths, one target, each run their own tests"
   const second = rustJsTest(testCrate("second", { "src/lib.rs": failing }, { within: top }), [], shared);
   expect([first.code, second.code]).toEqual([0, 1]);
   expect(counts("node", second.said).fail).toBe(1);
-  // Both in one unit's directory, which the second replaced.
-  expect(rustJsUnits(join(shared, "wasm32-unknown-unknown/debug")).filter((unit) => basename(unit).startsWith("app-"))).toHaveLength(1);
+  // Each's JS in a directory of its own place.
+  expect(rustJsUnits(join(shared, "wasm32-unknown-unknown/debug")).filter((unit) => basename(unit).startsWith("app-"))).toHaveLength(2);
 });
 
 // ADR 1076: each module's tests in its own `.test.js` beside its JS, the

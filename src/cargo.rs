@@ -626,7 +626,7 @@ fn build_dir(name: &str, flags: &[String], source: &str, out_dir: &Path) -> Resu
         _ => String::new(),
     };
     let workspace = std::env::current_dir().map_err(|e| format!("rust-js's directory: {e}"))?;
-    let roots = [(target, "$TARGET"), (workspace.as_path(), "$WORKSPACE")];
+    let roots = [(target, "<target>"), (workspace.as_path(), "<workspace>")];
     let hash = build_hash(&identity, &place, flags, source, &roots, &|metadata: &str| {
         // A library rust-js compiled, by its JS's directory, itself of no
         // path; one rustc built alone, a registry's, by its file's name.
@@ -653,7 +653,7 @@ fn build_dir(name: &str, flags: &[String], source: &str, out_dir: &Path) -> Resu
 /// `--diagnostic-width` and `--color`, which a terminal's width changes.
 /// Each `--extern` names its library as `library` does, never its path.
 /// A path under one of `roots`, Cargo's target directory and the directory
-/// it runs rustc in, the workspace's root, is named from it, `$TARGET/..`;
+/// it runs rustc in, the workspace's root, is named from it, `<target>/..`;
 /// any other is kept, as a `RUSTFLAGS` of `--remap-path-prefix=$HOME=~`:
 /// another directory is then another name, as sound, less alike.
 fn build_hash(
@@ -723,7 +723,7 @@ fn build_hash(
     rust_js_program::stable_hash::parts_hash(parts.iter().map(String::as_str))
 }
 
-/// `flag` with each path under one of `roots` named from it, `$TARGET/..`:
+/// `flag` with each path under one of `roots` named from it, `<target>/..`:
 /// a root's name, where what follows it is the end or a separator, not
 /// more of a name, `/ws` of `/ws2`.
 fn rooted(flag: &str, roots: &[(String, &str)]) -> String {
@@ -1132,8 +1132,8 @@ mod tests {
         let hash = |ws: &str, place: &str, flags: &[String], library: &str| {
             let target = format!("{ws}/target");
             let roots = [
-                (std::path::Path::new(&target), "$TARGET"),
-                (std::path::Path::new(ws), "$WORKSPACE"),
+                (std::path::Path::new(&target), "<target>"),
+                (std::path::Path::new(ws), "<workspace>"),
             ];
             build_hash("app#1", place, flags, "src/lib.rs", &roots, &|_: &str| {
                 library.to_string()
@@ -1186,10 +1186,10 @@ mod tests {
             hash("/a/ws", "../app", &home("/home/a"), "dep-77"),
             hash("/a/ws", "../app", &home("/home/b"), "dep-77")
         );
-        let roots = [("/ws".to_string(), "$WORKSPACE")];
+        let roots = [("/ws".to_string(), "<workspace>")];
         assert_eq!(
             rooted("--remap-path-prefix=/ws/src=/x", &roots),
-            "--remap-path-prefix=$WORKSPACE/src=/x"
+            "--remap-path-prefix=<workspace>/src=/x"
         );
         assert_eq!(
             rooted("--remap-path-prefix=/ws2/src=/x", &roots),
