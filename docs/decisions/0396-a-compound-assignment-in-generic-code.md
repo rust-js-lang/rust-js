@@ -60,3 +60,28 @@ for i32` was skipped: `t += Cents(5)` was `t + [5]` (#153). Whether it's
 std's is `resolves_to_crate`'s answer, as of every other call: the
 crate's impl is called, of the place's box. Held by
 `test/corpus/assign_impl_on_number.rs`.
+
+## Amendment (2026-12-06, #2710): a `Wrapping`'s and a `Saturating`'s
+
+`*a += b` of a `T: AddAssign` given a `Wrapping` or a `Saturating` was
+refused, "implementation evidence for `<Wrapping<u8> as AddAssign>`":
+their `a + b` had std's dictionary (ADR 0175, #1434), their `op=` none.
+Now each `op=` of either, by its own type, by its number and by `&`, the
+shifts by a `usize`, is std's dictionary as a number's is: the box's
+`value` assigned the result, `cell.value = [(cell.value[0] + b[0]) &
+255]`, which std's impl writes as its `a + b`'s (`newtype_result`). The
+caller's `&mut` of a `Wrapping` is an in-place cell, `$cellOf(w)`, whose
+`value` written is `$assign`ed to the object, so each name for it sees
+it, as a crate's own object's `op=` is; a box of its own,
+`{ value: t }` of generic code's variable, is copied back. A copy taken
+before keeps what it was: the analysis counts a type given to a callee's
+`&mut T` as changed in place (`generic_writes`, #1665), so the caller's
+`let kept = w;` is `[w[0]]`.
+
+Case C ([0262](0262-when-rust-and-js-disagree.md)): results change,
+Rust's kept. Held by `test/corpus/generic_op_assign_given_a_wrapping.rs`
+and the pair `library_op_assign_given_a_consumers_wrapping`, both refused
+before, and the mutations `newtype-op-assign-dictionary-missing`,
+`newtype-op-assign-dictionary-result-unassigned` and
+`newtype-op-assign-dictionary-rhs-its-own`
+(`lower/traits/dictionaries/operators.ts`).

@@ -37,6 +37,24 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 Expr::arrow(params, body),
             )])));
         }
+        // And its `op=`, through the box a generic `&mut` is given in (ADR
+        // 0180): its `value` assigned the result, as a number's is (ADR
+        // 0396), which an in-place cell, `$cellOf(w)`, writes in place (#2710).
+        if let Some(op) = crate::recognition::assign_operator(self.tcx, tr.def_id)
+            && let Some(newtype) = self.recognition().int_newtype(ty)
+        {
+            let cell = declared(Role::Cell);
+            let place = Expr::member(Expr::var(cell.clone()), js::HELD);
+            let a = Expr::index(place.clone(), Expr::int(0));
+            let rhs = (Expr::var(&made_b), tr.args.type_at(1));
+            let mut body = Vec::new();
+            let value = self.newtype_result(Ok(op), a, Some(rhs), newtype, span, &mut body)?;
+            body.push(StmtKind::Assign(place, Expr::array(vec![value])).at(js::Span::NONE));
+            return Ok(Some(Expr::object(vec![Prop::Field(
+                self.operator_entry(tr.def_id),
+                Expr::arrow(vec![cell.into(), made_b.clone().into()], body),
+            )])));
+        }
         // A number's `+` or `-`, as `a + b` of one is (ADR 0108), of a
         // number on each side: `impl Add<Meters> for f64` is the crate's.
         if let Some(op) = crate::recognition::value_operator(self.tcx, tr.def_id)
