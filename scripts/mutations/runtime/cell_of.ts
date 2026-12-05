@@ -75,4 +75,13 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^crates_iterator_in_a_tuple_given_to_generic_code.rs$"],
   },
+  {
+    name: "giving-back-entries-unmade",
+    breaks:
+      "a dictionary `$givingBack` adapts gives back what its entry gives, the cell of a `&mut Box<dyn FnMut>`, which generic code calls as `F`: `f is not a function` (#2706)",
+    file: "crates/rust-js-program/src/runtime/cell_of.js",
+    find: "    giving[name] = (...args) => made(entry(...args));\n",
+    replace: "    giving[name] = entry;\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry\\.rs$"],
+  },
 ];

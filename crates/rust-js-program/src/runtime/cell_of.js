@@ -58,6 +58,20 @@ function $throughBox(dictionary, entries) {
   return through;
 }
 
+// The dictionary of a trait whose entries give back a `&mut F` generic code
+// calls, where its caller's `F` is a `&mut` to a function JS holds in a cell,
+// `&mut Box<dyn FnMut()>`: each entry `back` names giving back what its
+// function makes of what the entry gives, the box of the function itself,
+// `(given) => ({ value: given.value.value })` (#2706).
+function $givingBack(dictionary, back) {
+  const giving = { ...dictionary };
+  for (const [name, made] of Object.entries(back)) {
+    const entry = dictionary[name];
+    giving[name] = (...args) => made(entry(...args));
+  }
+  return giving;
+}
+
 // A value given generic code that holds an iterator JS holds as no object
 // in a place of its own, `{ value }`, in its form there: as `shape` says,
 // `1` in a place, a list a tuple's parts each in its own, `0` as it is

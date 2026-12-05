@@ -1,5 +1,6 @@
 // Mutations of crates/rust-js-lower/src/mut_refs/given.rs, what a type parameter is given
-// for a `&mut` to a function or an iterator (#992, #1909, #2698).
+// for a `&mut` to a function or an iterator (#992, #1909, #2698), and what a
+// trait's entry gives back of one (#2706).
 import type { Mutation } from "../../../mutations";
 
 const file = "crates/rust-js-lower/src/mut_refs/given.rs";
@@ -8,6 +9,8 @@ const refused = ["test/corpus.test.ts", "-t", "^fn_box_called_and_given_back_ref
 const lentToStd = ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"];
 const lentToMutRef = ["test/corpus.test.ts", "-t", "^fn_box_lent_to_a_generic_mut_ref.rs$"];
 const mutRefGivenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_to_a_generic_mut_ref_given_back_refused.rs$"];
+const givenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry.rs$"];
+const refusedCase = (name: string) => ["test/corpus.test.ts", "-t", `^${name}_refused.rs$`];
 
 export const mutations: Mutation[] = [
   {
@@ -22,8 +25,8 @@ export const mutations: Mutation[] = [
     name: "fn-given-back-taken-as-only-called",
     breaks: "an `F` its function gives back is taken as only called, so a `&mut` to a boxed function is given as the function, and the caller's write through what comes back is lost",
     file,
-    find: "        !mentions(sig.output()) && sig.inputs()",
-    replace: "        sig.inputs()",
+    find: "            && !mentions(sig.output())\n",
+    replace: "",
     tests: refused,
   },
   {
@@ -89,5 +92,69 @@ export const mutations: Mutation[] = [
     find: "            && (self.declared_bounds(param, param_env).into_iter())\n                .any(|id| self.tcx.fn_trait_kind_from_def_id(id).is_some()))\n",
     replace: "            && (self.declared_bounds(param, param_env).into_iter())\n                .any(|id| self.tcx.fn_trait_kind_from_def_id(id).is_some() || true))\n",
     tests: lentToMutRef,
+  },
+  {
+    name: "fn-only-called-another-bound-allowed",
+    breaks: "a `&mut` to a `&mut Box<dyn FnMut>` given for `f: &mut F` of an `F: FnMut(..) + Rearm` is given the function, so `Rearm`'s impl for the `&mut Box`, given `$cellOf(f)`, loses its write of a new box (#2720)",
+    file,
+    find: "        tcx.param_env(def_id).caller_bounds().all(bound_as_called)\n",
+    replace: "        true\n",
+    tests: refusedCase("fn_box_lent_for_an_f_with_another_bound"),
+  },
+  {
+    name: "fn-given-back-through-a-bound-as-its-place",
+    breaks: "a `G: Lend<F>` bound's dictionary, given a `&mut` to a `&mut Box<dyn FnMut>`, gives back the cell its entry makes, which generic code calls as `F`: `f is not a function` (#2706)",
+    file,
+    find: "            false => self.given_back_called(dictionary, &entries),\n",
+    replace: "            false => dictionary,\n",
+    tests: givenBack,
+  },
+  {
+    name: "fn-given-back-unread",
+    breaks: "an entry that gives back a `&mut F` of a `&mut Box<dyn FnMut>` gives back the box of the cell, not of the function, which generic code calls: `f is not a function` (#2706)",
+    file,
+    find: "            let called = self.called_value(Expr::member(Expr::var(given.clone()), js::HELD), instantiated);\n",
+    replace: "            let called = Expr::member(Expr::var(given.clone()), js::HELD);\n",
+    tests: givenBack,
+  },
+  {
+    name: "fn-given-back-for-an-f-with-another-bound",
+    breaks: "a `&mut dyn Lend<F>` of an `F: FnMut(..) + Rearm` given a `&mut` to a `&mut Box<dyn FnMut>` gives back the function, so `Rearm`'s impl loses its write (#2706, #2720)",
+    file,
+    find: "            if !self.only_called_param(def_id, param) {\n",
+    replace: "            if false {\n",
+    tests: refusedCase("fn_box_lent_back_for_an_f_with_another_bound"),
+  },
+  {
+    name: "fn-given-back-inside-an-argument",
+    breaks: "a `&mut dyn Lend<Option<F>>` given a `&mut` to a boxed function inside its `Option` is read through as if it were `F`, `.value` of the `Option` (#2706)",
+    file,
+    find: "            let Some(at) = at.filter(|_| given == param) else {\n",
+    replace: "            let Some(at) = at else {\n",
+    tests: refusedCase("fn_box_lent_back_inside_a_trait_argument"),
+  },
+  {
+    name: "fn-given-back-of-a-boxed-dyn",
+    breaks: "a `Box<dyn Lend<F>>` given a `&mut` to a boxed function isn't refused, and gives back the cell generic code calls: `f is not a function` (#2706)",
+    file,
+    find: "                .filter(|part| matches!(part.kind(), ty::Dynamic(..)))\n",
+    replace: "                .filter(|_| false)\n",
+    tests: refusedCase("fn_box_lent_back_through_a_boxed_dyn"),
+  },
+  {
+    name: "fn-given-back-entry-taking-it",
+    breaks: "a trait whose entry takes an `F`, `put(&mut self, t: T)`, has its other entry's `&mut F` read through, where a write of a whole `F` through it would be lost (#2706)",
+    file,
+    find: "            if sig.inputs().iter().any(|&input| names(input)) || !gives_it_back && names(output) {\n",
+    replace: "            if !gives_it_back && names(output) {\n",
+    tests: refusedCase("fn_box_lent_back_through_an_entry_that_takes_it"),
+  },
+  {
+    name: "fn-given-back-trait-bound-unasked",
+    breaks: "a trait whose supertrait names `F`, `Lend<T>: Peek<T>`, has its own entries read through and its supertrait's not, whose `&mut F` generic code calls: `f is not a function` (#2706)",
+    file,
+    find: "        if bounds.clone().any(bound_names) || associated {\n",
+    replace: "        if associated {\n",
+    tests: refusedCase("fn_box_lent_back_through_a_supertrait"),
   },
 ];

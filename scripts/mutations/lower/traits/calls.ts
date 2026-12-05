@@ -7,8 +7,8 @@ export const mutations: Mutation[] = [
     breaks:
       "the dictionaries of a fieldless enum's iterator generic code holds in a place are its own, so its `size_hint(&self)` is given the place, printing `[object Object]`, and its `clone()` gives the place itself (#2255)",
     file: "crates/rust-js-lower/src/traits/calls.rs",
-    find: "                        None => match self.placed_dictionary(id, (declared, bound), span)? {\n",
-    replace: "                        None => match None::<Expr> {\n",
+    find: "                            let made = match self.placed_dictionary(id, (declared, bound), span)? {\n",
+    replace: "                            let made = match None::<Expr> {\n",
     tests: ["test/corpus.test.ts", "-t", "^non_object_iterator_given_to_generic_code\\.rs$"],
   },
   {
@@ -773,5 +773,21 @@ export const mutations: Mutation[] = [
     find: "            |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided) && entries_plain();\n",
     replace: "            |of, provided| crate::iterators::in_place_forms::forms_carry(self.tcx, of, provided);\n",
     tests: ["test/diagnostics.test.ts", "-t", "a chain of an iterator whose own find asks a fact of what it's given"],
+  },
+  {
+    name: "call-bound-given-back-unread",
+    breaks: "a call's `G: Lend<F>` dictionary, given a `&mut` to a `&mut Box<dyn FnMut>`, gives back the cell its entry makes, which generic code calls as `F`: `f is not a function` (#2706)",
+    file: "crates/rust-js-lower/src/traits/calls.rs",
+    find: "                            values.push(self.dictionary_given_back(id, args, declared, made, span)?);\n",
+    replace: "                            values.push(made);\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry\\.rs$"],
+  },
+  {
+    name: "method-bound-given-back-unread",
+    breaks: "a trait's generic method's own `G: Lend<F>` dictionary, called through a dictionary and given a `&mut` to a `&mut Box<dyn FnMut>`, gives back the cell its entry makes: `f is not a function` (#2706)",
+    file: "crates/rust-js-lower/src/traits/calls.rs",
+    find: "                    values.push(self.dictionary_given_back(id, generic_args, bound, made, span)?);\n",
+    replace: "                    values.push(made);\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry\\.rs$"],
   },
 ];

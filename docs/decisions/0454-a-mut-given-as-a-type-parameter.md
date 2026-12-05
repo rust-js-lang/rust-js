@@ -1240,3 +1240,87 @@ before. Mutations `fn-mut-ref-of-f-given-its-box`,
 `fn-mut-ref-given-back-unrefused` and `fn-called-param-unbound` new; #992's
 and #1909's four of the file retargeted; with its other three, 10 of 10
 caught.
+
+## Amendment: a `&mut F` an entry gives back of a function through a `&mut` calls the function (2026-12-05, #2706, #2720)
+
+`call(&mut lent)`, of a `fn call<F: FnMut(u32) -> u32>(f: &mut dyn
+Lend<F>)` whose body calls `f.lend()`, and a `lent: &mut Box<dyn FnMut(u32)
+-> u32>`, threw `f is not a function` in both builds, where native prints
+`30` (the metamorphic net's `dyn-ref` and `impl-ref` rewrites of #2698's
+case). `Lend`'s blanket impl, `impl<T: ?Sized> Lend<T> for T`, gives
+`self` back as the `&mut F` generic code calls, the function (ADR 0099);
+but its entry, made for what its caller holds, a `T` of `&mut Box<..>`,
+gives back the cell, `{ get value() .. }`. So did a `G: Lend<F>` bound's
+dictionary, `&mut impl Lend<F>`. #1909's and #2698's rule sees a parameter
+declared `F` or `&mut F`; here `F` crosses as an argument of a trait, and
+comes back out through its entry, which no rule saw.
+
+The rule, extended in its owner, `mut_refs/given.rs`: of a dictionary
+generic code is given for a bound, `G: Lend<F>` (`dictionary_given_back`,
+asked by both of `traits/calls.rs`' evidence sites), or of a `&mut dyn` or
+`&dyn` it takes (`dyn_given_back_through`, asked by `assign/boxed_args.rs`
+where #1909's crossing is), where an argument of the trait is a
+function-bound `F` its caller gives a `&mut` to a function JS holds in a
+cell (`called_held_apart`, the condition `called_box_escapes` asks too),
+each entry that gives back a `&mut F` gives back the function read through
+as `called_value` reads it: `$givingBack(tLendT, { lend: (given) => ({
+value: given.value.value }) })`, a runtime helper of `cell_of.js`, which
+evaluates the dictionary once; a `dyn`'s pair made here is given that
+dictionary in place of its own, another a pair on its `value`
+(`pair_given_back`). The impl's own generic code, and concrete code that
+holds the same `dyn`, still see what the caller holds: only what crosses
+back into the generic code that calls `F` is read through.
+
+Read through, a write of a whole `F` through what's given back would be
+lost, so the rule holds only where generic code can't make one: `F` only
+called there (`only_called_param`, #1909's `only_called`, now shared), in
+at most one parameter and not in what's returned; and the trait's entries
+(`entries_giving_back`) take no `F` and give one only as a whole `&mut F`,
+with nothing else of the trait, a bound, a supertrait, a method's own bound
+or an associated item, naming it. Generic code's own `*f = g` and `mem::swap`
+of a `&mut F` are refused already (ADR 0099). Where the rule can't hold,
+it's refused, naming why: an entry that takes or gives `F` otherwise, a
+supertrait of `F`, `F` inside another argument, `Lend<Option<F>>`, or a
+`dyn` held otherwise than behind a reference, `Box<dyn Lend<F>>`.
+
+`only_called_param` also asks that `F` be bound by nothing but function
+traits, auto traits and sizedness. A `call<F: FnMut(u32) -> u32 +
+Rearm>(f: &mut F)` given `&mut lent` was given the function, and `Rearm`'s
+impl for `&mut Box<..>`, made for the cell, was given `$cellOf(f)`, so its
+`**self = Box::new(..)` was lost: `20`, `20` where native prints `111`,
+`102` (#2720, a P0 found beside this). It's refused now, as one given back
+is, `called_box_escapes`'s message naming another bound.
+
+ADR 0262's case: results change (a panic, or a lost write, where native
+returns), so Rust's behavior, or a compile error where it can't be kept.
+Held by the corpus case `fn_box_lent_back_through_a_trait_entry.rs`, red
+before in both builds (`f is not a function`), native's after in both: the
+issue's rows; an `impl Trait`'s and a type parameter's bound, and a trait's
+generic method's own, called concretely and through a dictionary; a plain
+closure, a box and a function; a `&F` of an `Fn`; a `FnMut` with state,
+seen after; the box replaced between loans and through the `&mut`; an impl
+whose entry gives back its field and whose other entry replaces the box
+through it, seen by the next loan and after; a provided method's entry; and
+generic code that gives the `dyn` on. And by six compile-fail cases, each
+compiled before: `fn_box_lent_back_through_an_entry_that_takes_it_refused`,
+`fn_box_lent_back_through_a_supertrait_refused`,
+`fn_box_lent_back_inside_a_trait_argument_refused`,
+`fn_box_lent_back_through_a_boxed_dyn_refused`,
+`fn_box_lent_back_for_an_f_with_another_bound_refused` and
+`fn_box_lent_for_an_f_with_another_bound_refused` (#2720). The new
+refusals are Campaign 6's `Crossing::BoxOnMir`, #1909's cell. The net's
+rows of test/known/metamorphic/2706.txt, `dyn-ref` and `impl-ref` of
+`fn_box_lent_to_a_generic_mut_ref.rs`, run as native in both builds, and
+the list is gone. Mutations: `fn-only-called-another-bound-allowed`,
+`fn-given-back-through-a-bound-as-its-place`, `fn-given-back-unread`,
+`fn-given-back-for-an-f-with-another-bound`,
+`fn-given-back-inside-an-argument`, `fn-given-back-of-a-boxed-dyn`,
+`fn-given-back-entry-taking-it`, `fn-given-back-trait-bound-unasked`
+(mut_refs/given.rs), `fn-given-back-through-a-dyn-as-its-place`
+(assign/boxed_args.rs), `call-bound-given-back-unread`,
+`method-bound-given-back-unread` (traits/calls.rs) and
+`giving-back-entries-unmade` (runtime/cell_of.js) new;
+`fn-given-back-taken-as-only-called` and `placed-dictionary-unadapted`
+retargeted; with #1909's `fn-mut-ref-given-back-unrefused` and
+`fn-called-param-unbound`, 16 of 16 caught. An `F` given inside another
+type of a parameter, `Option<F>` or `Vec<F>`, is #2721, apart.

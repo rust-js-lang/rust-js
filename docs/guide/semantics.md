@@ -568,8 +568,17 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   `invoke(lent.value)`; and so for generic code that declares `f: &mut
   F`, which it holds as the function, `call_twice(&mut boxed)` is
   `callTwice(boxed)` (#2698). Where `F` is also given back or in another
-  parameter, the `&mut` would have to be both the function and its place,
-  and it's refused ([0454](../decisions/0454-a-mut-given-as-a-type-parameter.md), amended).
+  parameter, or bound by a trait besides its function trait, whose impl
+  would be given the function (#2720), the `&mut` would have to be both
+  the function and its place, and it's refused ([0454](../decisions/0454-a-mut-given-as-a-type-parameter.md), amended).
+  Generic code given `F` through a trait whose entry gives back the `&mut
+  F` it calls, a `&mut dyn Lend<F>` or a `G: Lend<F>`, is given the
+  function so too: of a `&mut` to a `&mut Box<dyn FnMut>`, the
+  dictionary's entry gives back the function read through, `$givingBack(tLendT, { lend: (given) => ({
+  value: given.value.value }) })`, where no entry of the trait takes an `F`
+  or gives one otherwise and nothing else of it names `F`; else, and for
+  an `F` inside another argument of the trait, `Lend<Option<F>>`, or a
+  `dyn` held otherwise, `Box<dyn Lend<F>>`, it's refused (#2706).
   Given for a `T` no function trait bounds, `fn rearmed<T: Rearm>(slot:
   &mut T)`, it stays the place, which a write through replaces the box in.
   std's code rust-js writes itself, an iterator's `find` or `any`, a

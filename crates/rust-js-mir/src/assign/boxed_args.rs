@@ -217,10 +217,22 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 && self.called_box_escapes(id, declared, instantiated)
             {
                 return Err(self.unconverted(span, rust_js_lower::refusal::Crossing::BoxOnMir, &format!(
-                        "a `{instantiated}` given for `{declared}`, which `{}` calls and gives back or takes in another parameter: what's given would have to be both the function it calls and the place a write through it changes (#1909)",
+                        "a `{instantiated}` given for `{declared}`, which `{}` calls and gives back or takes in another parameter, or bounds by another trait (#2720): what's given would have to be both the function it calls and the place a write through it changes (#1909)",
                         self.tcx.item_name(id)
                     ),
                 ));
+            }
+            // A `dyn` of a trait whose entry gives back a `&mut F` generic code
+            // calls, `&mut dyn Lend<F>`, given a `&mut` to a function in a
+            // box for `F`: its pair, each such entry giving back the function
+            // read through, or refused where it can't be (#2706).
+            if let Some((id, args)) = callee
+                && let Some((_, declared, _)) = crossing
+                && let Some(entries) = self.dyn_given_back_through(id, args, declared, span)?
+            {
+                let pair = self.value_expr(value, span)?;
+                exprs.push(self.pair_given_back(pair, &entries, out));
+                continue;
             }
             // A `&mut` to a function or an iterator given for a type
             // parameter read as one that's called or stepped, `P: Is<F>`, or

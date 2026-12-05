@@ -368,6 +368,7 @@ pub const MODELS: &[Entry] = &[
     entry("getOrInit", Model(Unproven(Why::Outside), &[Row(StdRow::OnceCellReentrant)]), "its rows of `$stdSites`, std's sites of its function's panics").held(Net::StdSites),
     entry("given", Glue, ""),
     entry("givenDrop", Glue, ""),
+    entry("givingBack", Glue, ""),
     entry("grew", Model(Pitted, &[]), ""),
     entry("grownBy", Model(Unproven(Why::Collections), &[Row(StdRow::CapacityOverflow), Row(StdRow::VecDequeExtendTrusted), Row(StdRow::VecDequeReserve), Row(StdRow::VecExtendTrusted)]), ""),
     entry("grownVec", Model(Pitted, &[]), ""),

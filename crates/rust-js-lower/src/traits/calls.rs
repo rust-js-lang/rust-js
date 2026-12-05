@@ -261,11 +261,16 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                             values.push(self.mut_ref_through_box(bound, own))
                         }
                         // Of a type generic code holds in a place of its
-                        // own, its entries read the place (#2255).
-                        None => match self.placed_dictionary(id, (declared, bound), span)? {
-                            Some(placed) => values.push(placed),
-                            None => values.push(self.dictionary(bound, span)?),
-                        },
+                        // own, its entries read the place (#2255); of one
+                        // whose entries give back a function generic code
+                        // calls, read through (#2706).
+                        None => {
+                            let made = match self.placed_dictionary(id, (declared, bound), span)? {
+                                Some(placed) => placed,
+                                None => self.dictionary(bound, span)?,
+                            };
+                            values.push(self.dictionary_given_back(id, args, declared, made, span)?);
+                        }
                     }
                     defaults.resize(values.len() - 1, None);
                     defaults.push(self.default_dictionary(id, declared.def_id));
@@ -1175,7 +1180,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                         Some(placed) => placed,
                         None => self.dictionary(instantiated, span)?,
                     };
-                    values.push(made);
+                    values.push(self.dictionary_given_back(id, generic_args, bound, made, span)?);
                 }
                 Slot::Fact(index, fact) if !keep(index, fact) => {}
                 Slot::Fact(index, _) if !self.gives_slot(id, index, generic_args) => values.push(Expr::js_undefined()),

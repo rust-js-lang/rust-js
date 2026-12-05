@@ -222,4 +222,12 @@ export const mutations: Mutation[] = [
     replace: "                self.called_value(place, instantiated)\n",
     tests: ["test/corpus.test.ts", "-t", "^(fn_box_lent_by_a_mut_to_std|fn_given_through_a_mut_box).rs$"],
   },
+  {
+    name: "fn-given-back-through-a-dyn-as-its-place",
+    breaks: "a `&mut dyn Lend<F>` given a `&mut` to a `&mut Box<dyn FnMut>` keeps its dictionary, whose entry gives back the cell generic code calls as `F`: `f is not a function` (#2706)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                && let Some(entries) = self.dyn_given_back_through(id, args, declared, span)?\n",
+    replace: "                && let Some(entries) = self.dyn_given_back_through(id, args, declared, span)?.filter(|_| false)\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry\\.rs$"],
+  },
 ];
