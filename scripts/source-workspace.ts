@@ -1,7 +1,12 @@
-// The source-copy worker: the one owner of files, aliases and disk-floor checks.
-import {constants,copyFileSync,existsSync,lstatSync,mkdirSync,readdirSync,readFileSync,statSync,symlinkSync,writeFileSync} from "node:fs";
+// The source workspace's worker: the one owner of its files, aliases and
+// disk-floor checks, off the mutation runner's loop (#1861, #2692): its
+// copy, its clone of a template, and its end, measured and removed. One
+// task a worker, scripts/source-mutations.ts' `WorkspaceTask`.
+import {constants,copyFileSync,existsSync,lstatSync,mkdirSync,readdirSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from "node:fs";
 import {dirname,join,relative} from "node:path";
 import {parentPort,workerData} from "node:worker_threads";
+import {dlopen,FFIType,ptr} from "bun:ffi";
+import type {WorkspaceTask} from "./source-mutations";
 import {bytesOf} from "../tooling/bounded.js";
 import {floorBytes} from "../test/bounded";
 
@@ -83,7 +88,32 @@ function copySourceWorkspace(
   return bytes;
 }
 
-type Workspace = {root:string; workspace:string; files:string[]; free:number; key:string; marker:string};
-const task = workerData as Workspace;
-parentPort!.postMessage(copySourceWorkspace(task.root,task.workspace,task.files,task.free,task.key,task.marker));
+/** clonefile(2) of the tree `from` as `to`, which mustn't be there: APFS's
+ * copy of a whole tree in one call, each file shared until it's written.
+ * Whether it cloned: not where the volume can't. */
+function systemClone(from: string, to: string): boolean {
+  try {
+    const lib = dlopen("libSystem.B.dylib", { clonefile: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.i32 } });
+    const [a, b] = [Buffer.from(`${from}\0`), Buffer.from(`${to}\0`)];
+    return lib.symbols.clonefile(ptr(a), ptr(b), 0) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** What `workspace` holds, by `bytesOf`'s rule, then it removed. */
+function retired(workspace: string): number {
+  const bytes = bytesOf(workspace);
+  rmSync(workspace, { recursive: true, force: true });
+  return bytes;
+}
+
+const task = workerData as WorkspaceTask;
+parentPort!.postMessage(
+  "copy" in task
+    ? copySourceWorkspace(task.copy.root, task.copy.workspace, task.copy.files, task.copy.free, task.copy.key, task.copy.marker)
+    : "clone" in task
+      ? systemClone(task.clone.from, task.clone.to)
+      : retired(task.retire),
+);
 parentPort!.close();

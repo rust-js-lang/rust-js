@@ -11,4 +11,12 @@ export const mutations: Mutation[] = [
     replace: "      symlinkSync(join(workspace, path), to); void relative;",
     tests: ["test/source-mutations.test.ts", "-t", "a workspace made of a workspace of the same files is its own"],
   },
+  {
+    name: "workspace-retired-unmeasured",
+    breaks: "a source workspace's end removes it without measuring it, its peak the size it was made at, not what its tests wrote in it (#2692)",
+    file: "scripts/source-workspace.ts",
+    find: "  const bytes = bytesOf(workspace);\n  rmSync(workspace, { recursive: true, force: true });\n",
+    replace: "  const bytes = 0;\n  rmSync(workspace, { recursive: true, force: true });\n",
+    tests: ["test/source-mutations.test.ts", "-t", "a source workspace retired says what it held"],
+  },
 ];

@@ -155,3 +155,45 @@ mutations run at once against the run's one compiler, and that file's
 linked-again test moved the compiler's time as it ran, so the others'
 compiles settled with it changed under them and kept nothing. That test
 now links a copy of its own, and a compile not kept says why.
+
+## Amendment (2026-12-05, #2692): a workspace's clone and its end leave the runner's loop
+
+#1861 moved the copy to the worker; the clone of a template, the size walk
+and the removal stayed on the runner's loop, the one every child's deadline
+is read on. A workspace is 11,886 files: its `rmSync` held the loop about
+0.3 s, its `bytesOf` walk as long, up to four walks a mutation, and about
+twenty workspaces end together as a run's controls and mutants do.
+
+Now a workspace's steps are `WorkspaceSteps` (scripts/source-mutations.ts):
+`clone`, the template made again whole by APFS's clonefile(2), and
+`retire`, what the workspace holds by `bytesOf`'s rule and then it
+removed. Each is a task of scripts/source-workspace.ts' worker, as the
+copy is (`WorkspaceTask`, `onWorker`), and `sourceMutation` awaits each;
+a workspace a run before left is retired the same way. Every way a
+mutation ends, a failed preparation, an unloaded owner, a control that
+didn't pass, a verdict, now leaves the loop the same way, through its
+`finally`, its peak the largest of what each step said. A test may pass
+steps of its own (`sourceMutation`'s `steps`), so whether the runner's
+loop turns between them is held where it can be seen.
+
+Measured on the 15-core M5 Pro with 83 source mutations (Intl, attribute,
+judged, select, case lists and test/compiles.test.ts' own), the loop timed
+by a preload of its own, gaps of more than 100 ms counted after the
+lists' load (one gap of 1.3–2.9 s in every run, before and after):
+
+| | gaps over 100 ms | their sum | the worst | the phase |
+|---|---|---|---|---|
+| before, quiet | 18 | 100 s | 7.8 s | 1 min 40 s |
+| after, quiet, three runs | 7–9 | 2.1–2.7 s | 216–326 ms | 1 min 12–13 s |
+| before, 30 busy processes, two runs | 170–171 | 148 s | 3.0–3.3 s | 4 min 35–37 s |
+| after, 30 busy processes, two runs | 12 | 4.2–4.5 s | 188–272 ms | 4 min 22–27 s |
+
+83 of 83 caught in every run, none inconclusive, with #2694's fix
+beside it. Held by test/source-mutations.test.ts' "a source workspace is
+cloned, measured and removed by steps the runner's loop turns between"
+and "a source workspace retired says what it held, as bytesOf measures
+it, and is gone". Mutations `workspace-retired-on-the-loop`,
+`workspace-left-removed-on-the-loop` and
+`workspace-cloned-apart-from-its-steps` put the old on-loop steps back;
+`workspace-retired-unmeasured` leaves a workspace's end unmeasured;
+`source-setup-failure-kept` is retargeted.

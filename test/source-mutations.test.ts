@@ -11,7 +11,9 @@ import {
   sourceWasLoaded,
 } from "../scripts/source-mutations";
 import { existsSync } from "node:fs";
-import { linkWasmBuild, prepareLimit, sourceMutation } from "../scripts/source-mutations";
+import { linkWasmBuild, prepareLimit, sourceMutation, workspaceSteps, type WorkspaceSteps } from "../scripts/source-mutations";
+import { relative } from "node:path";
+import { bytesOf } from "../tooling/bounded.js";
 import { wasmBuild } from "../wasm/web/site.ts";
 import { judgedSource, judgeTwice, mutate, type Mutation } from "../scripts/mutations";
 import { stopped } from "./child";
@@ -88,8 +90,8 @@ test("a workspace made of a workspace of the same files is its own, its aliases 
   // copy that keeps each link as it is written, as a clone does: its alias
   // resolves inside it, and what's written in it reaches the template not.
   const three = join(dir, "sources", "three");
-  const verbatim = (from: string, to: string) => (cpSync(from, to, { recursive: true, verbatimSymlinks: true }), true);
-  expect(cloneTree(template, three, process.platform === "darwin" ? undefined : verbatim)).toBe(true);
+  const verbatim = async (from: string, to: string) => (cpSync(from, to, { recursive: true, verbatimSymlinks: true }), true);
+  expect(await cloneTree(template, three, process.platform === "darwin" ? undefined : verbatim)).toBe(true);
   expect(realpathSync(join(three, "node_modules", "@rust-js", "typescript"))).toBe(realpathSync(join(three, "typescript")));
   writeFileSync(join(three, "typescript", "index.js"), "export const value = 4;\n");
   expect(readFileSync(join(template, "typescript", "index.js"), "utf8")).toContain("value = 1");
@@ -147,6 +149,7 @@ async function executeSource(
   own = mutation,
   judging: typeof sourceMutation | typeof judgedSource = sourceMutation,
   spawnable = (_tests: string[]) => true,
+  steps?: WorkspaceSteps,
 ) {
   return judging(
     own,
@@ -167,6 +170,7 @@ async function executeSource(
     },
     (exit, output, again) => judgeTwice(exit, output, own.tests!, again),
     mutate,
+    steps,
   );
 }
 
@@ -235,6 +239,55 @@ test("a source preparation's limit is read as it starts, a second scaled by the 
   } finally {
     clearInterval(holding);
   }
+});
+
+// A source workspace's clone and its end, measured and removed, are steps
+// each awaited, their work on a worker, off the runner's loop. Each held
+// it as it ran on it: 82 source mutations held the loop up to 7.5 s, 23.4 s
+// at two busy processes a core, and every child's deadline in the run is
+// read on it (#2692). Here each step ends only once the loop has turned, a
+// timer run, which no step taken on the loop would wait for; each mutant's
+// workspace is made of a template, so it's cloned, and the control's is
+// one a run before left, removed first.
+test("a source workspace is cloned, measured and removed by steps the runner's loop turns between", async () => {
+  const example = exampleSource("source-mutation-steps", ownerTest);
+  const template = join(example.work, "template");
+  await makeSourceWorkspace(example.root, template, example.files, Number.POSITIVE_INFINITY);
+  mkdirSync(join(example.work, "sources", "owner-value-control"), { recursive: true });
+  writeFileSync(join(example.work, "sources", "owner-value-control", "left"), "a run before's");
+  const stepped: string[] = [];
+  const step = async <T>(what: string, path: string, done: () => Promise<T>) => {
+    await new Promise((turned) => setTimeout(turned, 1));
+    stepped.push(`${what} ${relative(example.work, path)}`);
+    return done();
+  };
+  const slow: WorkspaceSteps = {
+    clone: (from, to) => step("clone", to, () => workspaceSteps.clone(from, to)),
+    retire: (workspace) => step("retire", workspace, () => workspaceSteps.retire(workspace)),
+  };
+  const result = await executeSource({ ...example, root: template }, mutation, sourceMutation, undefined, slow);
+  expect(result.result).toBe("caught");
+  expect(result.bytes).toBeGreaterThan(0);
+  expect(stepped).toEqual([
+    "retire sources/owner-value-control",
+    "clone sources/owner-value-control",
+    "retire sources/owner-value-control",
+    "clone sources/owner-value-mutant",
+    "retire sources/owner-value-mutant",
+  ]);
+  expect(existsSync(join(example.work, "sources", "owner-value-mutant"))).toBe(false);
+});
+
+// A workspace's end is what it held, by `bytesOf`'s rule, then it gone.
+test("a source workspace retired says what it held, as bytesOf measures it, and is gone", async () => {
+  const dir = join(fixture("source-workspace-retired"), "workspace");
+  mkdirSync(join(dir, "a", "b"), { recursive: true });
+  writeFileSync(join(dir, "a", "small"), "x");
+  writeFileSync(join(dir, "a", "b", "large"), "y".repeat(100_000));
+  symlinkSync(join(dir, "a", "b", "large"), join(dir, "link"));
+  const bytes = bytesOf(dir);
+  expect(await workspaceSteps.retire(dir)).toBe(bytes);
+  expect(existsSync(dir)).toBe(false);
 });
 
 test("passing tests that never load their owner are inconclusive", async () => {

@@ -3,7 +3,7 @@ import type {Mutation} from "../mutations";
 export const mutations: Mutation[] = [
   {name: "source-unloaded-accepted", breaks: "unrelated passing tests falsely judge an unloaded owner", file: "scripts/source-mutations.ts", find: 'if (!compiled && !sourceWasLoaded(marker, mutation.name))', replace: 'if (false)', tests: ["test/source-mutations.test.ts", "-t", "passing tests that never load"]},
   {name: "source-bad-control-accepted", breaks: "a source mutation is caught even when its unchanged control already fails", file: "scripts/source-mutations.ts", find: 'if (!changed && (!tested.passed || tested.ran === 0))', replace: 'if (false)', tests: ["test/source-mutations.test.ts", "-t", "already failing source control"]},
-  {name: "source-setup-failure-kept", breaks: "failed mutation setup leaves its independently copied workspace behind", file: "scripts/source-mutations.ts", find: 'peak = Math.max(peak, bytesOf(workspace));\n      rmSync(workspace, { recursive: true, force: true });', replace: 'peak = Math.max(peak, bytesOf(workspace));', tests: ["test/source-mutations.test.ts", "-t", "failed mutation setup"]},
+  {name: "source-setup-failure-kept", breaks: "failed mutation setup leaves its independently copied workspace behind", file: "scripts/source-mutations.ts", find: "      peak = Math.max(peak, await steps.retire(workspace));\n", replace: "      peak = Math.max(peak, (await import(\"../tooling/bounded.js\")).bytesOf(workspace));\n", tests: ["test/source-mutations.test.ts", "-t", "failed mutation setup"]},
   {name: "source-flake-a-catch", breaks: "a source mutant's test that fails once and passes run again with it counts as a catch", file: "scripts/source-mutations.ts", find: "(tests) => test(workspace, env, tests)", replace: "async () => tested", tests: ["test/source-mutations.test.ts", "-t", "fails once and passes run again"]},
   {name: "source-bindings-unbuilt-judged", breaks: "a mutant of the bindings crates' Rust whose tests don't build them is judged, a survivor of tests that never compile it (#2105)", file: "scripts/source-mutations.ts", find: "  if (compiled && unbuilt.length > 0)", replace: "  if (false)", tests: ["test/source-mutations.test.ts", "-t", "a mutant of the bindings crates' Rust"]},
   {name: "source-bindings-marked", breaks: "a mutant of the bindings crates' Rust is given a JS mark of its load, which no Rust compiles (#2105)", file: "scripts/source-mutations.ts", find: "      writeFileSync(owner, compiled ? source : markSourceLoad(source, marker, mutation.name));", replace: "      writeFileSync(owner, markSourceLoad(source, marker, mutation.name));", tests: ["test/source-mutations.test.ts", "-t", "a mutant of the bindings crates' Rust"]},
@@ -70,5 +70,29 @@ export const mutations: Mutation[] = [
     find: "        preparations.push(performance.now() - preparing);\n",
     replace: "",
     tests: ["test/source-mutations.test.ts", "-t", "a source preparation's limit is read as it starts"],
+  },
+  {
+    name: "workspace-retired-on-the-loop",
+    breaks: "a source workspace is measured and removed on the runner's loop, `bytesOf` and `rmSync`: 0.3 s a workspace, about twenty ending together, held it 7.5 s, 23 s under load, every child's deadline read on it (#2692)",
+    file: "scripts/source-mutations.ts",
+    find: "      peak = Math.max(peak, await steps.retire(workspace));\n",
+    replace: "      peak = Math.max(peak, (await import(\"../tooling/bounded.js\")).bytesOf(workspace));\n      (await import(\"node:fs\")).rmSync(workspace, { recursive: true, force: true });\n",
+    tests: ["test/source-mutations.test.ts", "-t", "a source workspace is cloned, measured and removed by steps"],
+  },
+  {
+    name: "workspace-left-removed-on-the-loop",
+    breaks: "a workspace a run before left is removed on the runner's loop, `rmSync`, as each mutation's starts (#2692)",
+    file: "scripts/source-mutations.ts",
+    find: "    if (existsSync(workspace)) await steps.retire(workspace);\n",
+    replace: "    (await import(\"node:fs\")).rmSync(workspace, { recursive: true, force: true });\n",
+    tests: ["test/source-mutations.test.ts", "-t", "a source workspace is cloned, measured and removed by steps"],
+  },
+  {
+    name: "workspace-cloned-apart-from-its-steps",
+    breaks: "a mutant's workspace is cloned past the steps it's given, not awaited as one of them: the clone's 11,886 files held the runner's loop up to 1.5 s at once (#2692)",
+    file: "scripts/source-mutations.ts",
+    find: "      peak = Math.max(peak, await makeSourceWorkspace(root, workspace, files, undefined, steps.clone));\n",
+    replace: "      peak = Math.max(peak, await makeSourceWorkspace(root, workspace, files));\n",
+    tests: ["test/source-mutations.test.ts", "-t", "a source workspace is cloned, measured and removed by steps"],
   },
 ];
