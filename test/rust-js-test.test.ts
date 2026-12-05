@@ -5,7 +5,7 @@
 // Each runner's own: test/rust-js-test-runners.test.ts.
 
 import { beforeAll, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { buildCompiler, outsideFixture, rustJsUnits } from "./support";
 import { counts, rustJsTest, testCrate } from "./rust-js-tests";
@@ -80,6 +80,24 @@ test("two crates of one name at two paths, one target, each run their own tests"
   expect(counts("node", second.said).fail).toBe(1);
   // Each's JS in a directory of its own place.
   expect(rustJsUnits(join(shared, "wasm32-unknown-unknown/debug")).filter((unit) => basename(unit).startsWith("app-"))).toHaveLength(2);
+});
+
+// A crate moved with its target, and edited: its JS's directory is named
+// of its build, its place from its target among it (#2616, ADR 0101
+// amended), so the build after the move writes the directory the build
+// before it wrote, of another path, which a Cargo build takes as its own.
+test("a crate moved with its target builds again into its directory, and runs its own tests", () => {
+  const top = outsideFixture("test-moved");
+  const before = testCrate("before", { "src/lib.rs": lib }, { within: top });
+  const first = rustJsTest(before);
+  const moved = join(top, "moved");
+  renameSync(before, moved);
+  writeFileSync(join(moved, "src", "lib.rs"), failing);
+  const second = rustJsTest(moved);
+  expect([first.code, second.code]).toEqual([0, 1]);
+  expect(counts("node", second.said).fail).toBe(1);
+  // `rust-js test`'s target, in the crate's `node_modules/.cache`.
+  expect(rustJsUnits(join(moved, "node_modules", ".cache", "rust-js", "test", "wasm32-unknown-unknown/debug")).filter((unit) => basename(unit).startsWith("app-"))).toHaveLength(1);
 });
 
 // ADR 1076: each module's tests in its own `.test.js` beside its JS, the

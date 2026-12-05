@@ -21,11 +21,11 @@ export const mutations: Mutation[] = [
   },
   {
     name: "cargo-unit-of-another-refused",
-    breaks: "a Cargo build into the unit directory a crate of the same name at another path wrote first fails, its manifest taken for another compilation's",
+    breaks: "a Cargo build into the unit directory a build of the crate at another path wrote first, a checkout moved with its target, fails, its manifest taken for another compilation's (#2616)",
     file: "crates/rust-js-emit/src/output.rs",
     find: "                if (previous.input != input || previous.output != output) && !self.settings.cargo {\n",
     replace: "                if previous.input != input || previous.output != output {\n",
-    tests: ["test/rust-js-test.test.ts", "-t", "two crates of one name"],
+    tests: ["test/rust-js-test.test.ts", "-t", "a crate moved with its target"],
   },
   {
     name: "alias-not-exported",

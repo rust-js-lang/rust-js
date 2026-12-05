@@ -1,5 +1,7 @@
 # Tests at a glance
 
+Changed on 2026-12-06 (#2616, ADR 0101 amended): test/rust-js-test.test.ts gains "a crate moved with its target builds again into its directory, and runs its own tests", which `cargo-unit-of-another-refused` now names, as "two crates of one name at two paths, one target" writes two directories, one a place.
+
 Changed on 2026-12-06 (#2616, ADR 0101 amended, ADR 1196's list): test/cargo-workspace.test.ts' "a brand's key is the same of every build of rust-js and every directory, and two versions' are two" holds the app's JS the same byte for byte in two directories, its imports and their aliases, red before; "a Cargo build of another feature set, and back, is each one's JS" holds two feature sets' JS in two directories and the first's again in its own; `cargo test` gains `cargo::tests::a_builds_hash_is_of_no_path`; six mutations.
 
 Changed on 2026-12-06 (#2616, ADR 0331 amended, ADR 1196's list): test/cargo-workspace.test.ts' "a brand's key is the same of every build of rust-js and every directory, and two versions' are two" gives its libraries a `TypeId` of their own type, of a function pointer and of a `dyn` of it, the same in both directories, red before; test/crates-type-ids.test.ts' two `sealed`s gain a function pointer's, a `dyn`'s and a bound lifetime's rows against native; 28 corpus snapshots and the guide's example move a `TypeId`'s hash; four mutations, two retargeted.
