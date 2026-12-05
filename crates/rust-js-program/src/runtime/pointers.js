@@ -354,8 +354,13 @@ function $itemOf(object) {
 // container's allocation, whichever pointer asks first (#1113).
 // `within`: where in the slot the object is, of a slot whose value JS holds
 // as the object it holds, an `Option`'s payload past its tag, a `RefCell`'s
-// value past its borrow flag (#1114).
+// value past its borrow flag (#1114). `null`, of a slot that holds an
+// allocation of its own, an `Rc`'s value, a reference's referent, whose
+// object it isn't where it's stored: no record, as the caller that knows the
+// type makes none, and generic code given `within` by its caller makes none
+// either (#2697).
 function $stored(handle, stride, within) {
+  if (within === null) return;
   const value = $slot(handle.of, handle.at);
   if (value !== null && typeof value === "object") $storedAt(value, handle.of, handle.at, handle.offset, stride, within);
 }
@@ -437,10 +442,17 @@ function $storedIn(object, key, offset, within) {
 const $outers = new WeakMap();
 
 function $ptrOuter(object, within) {
+  // At its start, as generic code's caller may give it: the object's own
+  // pointer. `null`, its caller's of an `Rc`, a box or a reference, whose JS
+  // is what it points to: the place that holds it, which a pointer to it
+  // is, is no place JS has, as where the type is known (#2697).
+  if (within === 0) return $ptrTo(object);
+  if (within === null) {
+    throw $unsupported("rust-js does not support a raw pointer to a value of a type parameter that's an `Rc`, a `Box` or a reference, whose JS is what it points to, not the place that holds it (#2697): make the pointer where the type is known");
+  }
   if (object === null || typeof object !== "object") {
     throw $unsupported("rust-js does not support a pointer to an `Option` that holds nothing, reached by a reference or a box, which JS holds as `undefined`, no place (#1132): point at it where it's stored, `&raw const o` of the variable or field");
   }
-  if (within === 0) return $ptrTo(object);
   let handles = $outers.get(object);
   if (handles === undefined) $outers.set(object, (handles = new Map()));
   let handle = handles.get(within);
@@ -507,8 +519,10 @@ function $rooted(handle) {
 }
 
 // Each object a `Vec`'s or an array's items are, recorded as `$stored`'s
-// are, at its index then, found again where the array moves it (#1113).
+// are, at its index then, found again where the array moves it (#1113);
+// none of items that are each an allocation of their own, `null` (#2697).
 function $storedItems(items, stride, within) {
+  if (within === null) return;
   for (let i = 0; i < items.length; i++) {
     const value = items[i];
     if (value !== null && typeof value === "object") $storedAt(value, items, i, undefined, stride, within);

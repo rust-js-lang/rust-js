@@ -28,15 +28,15 @@ function optionObserve_seen(option, TObserve) {
 
 const $tuple2Observe = new WeakMap();
 
-function tuple2Observe(AObserve, BObserve) {
-  return $traitImpl($tuple2Observe, [AObserve, BObserve], () => ({
-    seen: (self) => tuple2Observe_seen(self, AObserve, BObserve),
+function tuple2Observe(AObserve, BObserve, AWithin, BWithin) {
+  return $traitImpl($tuple2Observe, [AObserve, BObserve, AWithin, BWithin], () => ({
+    seen: (self) => tuple2Observe_seen(self, AObserve, BObserve, AWithin, BWithin),
   }));
 }
-function tuple2Observe_seen(self, AObserve, BObserve) {
-  $stored($ptr(self, 0));
+function tuple2Observe_seen(self, AObserve, BObserve, AWithin, BWithin) {
+  $stored($ptr(self, 0), undefined, AWithin);
   AObserve.seen(self[0]);
-  $stored($ptr(self, 1));
+  $stored($ptr(self, 1), undefined, BWithin);
   BObserve.seen(self[1]);
 }
 
@@ -52,7 +52,7 @@ $main(main);
 
 function main() {
   const pair = [{ a: 7, b: 8 }, 9];
-  look(pair, tuple2Observe(optionObserve(pObserve), u8Observe));
+  look(pair, tuple2Observe(optionObserve(pObserve), u8Observe, 4, 0));
   const pb = $addr($ptrTo(pair), 16);
   $stored($ptr(pair, 0, 0), undefined, 4);
   console.log(

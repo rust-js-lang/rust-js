@@ -867,4 +867,28 @@ export const mutations: Mutation[] = [
     replace: "  if (false) {\n",
     tests: ["test/runtime-pointers.test.ts", "-t", "the address of what a mapped guard lends is refused"],
   },
+  {
+    name: "outer-null-the-objects",
+    breaks: "a pointer generic code makes of a reference to an impl's own type parameter's value its caller says is an `Rc`'s, a box's or a reference's, `$ptrOuter(r, null)`, is the object's own, not refused where it runs (#2697)",
+    file: "crates/rust-js-program/src/runtime/pointers.js",
+    find: "  if (within === null) {\n",
+    replace: "  if (within === null) return $ptrTo(object);\n  if (false) {\n",
+    tests: ["test/runtime-pointers.test.ts", "-t", "impl's own type parameter's"],
+  },
+  {
+    name: "stored-null-recorded",
+    breaks: "generic code's record of a slot its caller says holds an allocation of its own, `$stored(h, undefined, null)`, is written, so an `Rc`'s cell is in the tuple an impl walks: `100` where wasm32 gives `4` (#2697)",
+    file: "crates/rust-js-program/src/runtime/pointers.js",
+    find: "function $stored(handle, stride, within) {\n  if (within === null) return;\n",
+    replace: "function $stored(handle, stride, within) {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends_after_generic_code_walks_it.rs$"],
+  },
+  {
+    name: "stored-items-null-recorded",
+    breaks: "generic code's record of items its caller says are each an allocation of their own, `$storedItems(v, undefined, null)`, is written, so a `Vec`'s `Rc`s' cells are in its buffer (#2697)",
+    file: "crates/rust-js-program/src/runtime/pointers.js",
+    find: "function $storedItems(items, stride, within) {\n  if (within === null) return;\n",
+    replace: "function $storedItems(items, stride, within) {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends_after_generic_code_walks_it.rs$"],
+  },
 ];

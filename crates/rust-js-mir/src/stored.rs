@@ -4,7 +4,7 @@
 //! read more than once with its temporaries made first (#1110).
 
 use super::*;
-use rust_js_lower::lent::Within;
+use rust_js_lower::lent::{InSlot, Within};
 use rust_js_lower::pointers::Offset;
 
 impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
@@ -94,19 +94,23 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 None => Offset::At(0),
             };
             let held = part.ty(&state.body.local_decls, tcx).ty;
+            // Of a place that's a field's or an item's, which JS has a handle
+            // on, not a boxed `Option`'s payload, `$someValue(o)`: so where
+            // in it its object is is asked only of what's recorded.
+            let Some(handle) = self.stored_handle(target, offset) else {
+                continue;
+            };
             // Not what's an allocation of its own, a box's value, which no
             // slot holds.
             let Some(within) = self.stored_within(held, span)? else {
                 continue;
             };
-            if let Some(handle) = self.stored_handle(target, offset) {
-                let size = match at.map(|at| place.projection[at]) {
-                    Some(PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. }) => stride(self, held),
-                    _ => None,
-                };
-                let given = given_record(handle, size, within);
-                out.push(StmtKind::Expr(Expr::call_helper("$stored", given)).at(js_span));
-            }
+            let size = match at.map(|at| place.projection[at]) {
+                Some(PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. }) => stride(self, held),
+                _ => None,
+            };
+            let given = given_record(handle, size, within);
+            out.push(StmtKind::Expr(Expr::call_helper("$stored", given)).at(js_span));
         }
         if let Some(item) = item
             && let Some(within) = self.stored_within(item, span)?
@@ -259,14 +263,13 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
 
 /// What a record of where an object is stored is given: where, a field's or
 /// an item's handle, or an array; an item's `stride`, where it's known; and
-/// `within`, where in the slot the object is, past what holds it (#1114).
-fn given_record(at: Expr, stride: Option<Expr>, within: u64) -> Vec<Expr> {
-    let within = (within > 0).then_some(within);
+/// `within`, where in the slot the object is, past what holds it (#1114), or
+/// its caller's, `TWithin`, of a type parameter generic code can't see each
+/// instance of (#2697).
+fn given_record(at: Expr, stride: Option<Expr>, within: InSlot) -> Vec<Expr> {
     let mut given = vec![at];
-    match (stride, within) {
-        (stride, Some(within)) => {
-            given.extend([stride.unwrap_or_else(Expr::js_undefined), Expr::int(i128::from(within))])
-        }
+    match (stride, within.given()) {
+        (stride, Some(within)) => given.extend([stride.unwrap_or_else(Expr::js_undefined), within]),
         (Some(stride), None) => given.push(stride),
         (None, None) => {}
     }

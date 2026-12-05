@@ -68,7 +68,12 @@ field's address is in the allocation its object is stored in, however the
 pointer reached it, through a reference, a call, an iterator: a crate that
 asks an address records where its objects are stored where a reference to
 them is made, and an array's item stays at its index times its size when
-generic code, which doesn't know that size, borrows the array again (#2677)
+generic code, which doesn't know that size, borrows the array again (#2677);
+generic code that can't see each type its callers give, an impl's own type
+parameter, is told by its caller where its object is in a slot, and a
+pointer it makes to a value that's an `Rc`, a `Box` or a reference, whose
+JS is what it points to, not the slot holding it, is refused, as it is
+where the type is known (#2697)
 ([ADR 0562](../decisions/0562-a-pointer-is-a-place-and-an-address.md), amended). What a `RefCell`, a
 `Cell`, a `Mutex` or an `RwLock` lends, an `Option`'s payload and a
 variant's field are inside it, at the offset rustc lays them out at, past

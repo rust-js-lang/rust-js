@@ -1898,3 +1898,98 @@ chosen in either branch, which is a variable, not a place. Mutations:
 place. A box of a number held in a tuple's slot is held as the number
 itself, so a pointer to it is the slot's: that's #2717, a
 representation gap of its own.
+
+## Amendment: generic code that can't see each instance is told where its object is by its caller (2026-12-05, #2697)
+
+Case: C ([0262](0262-when-rust-and-js-disagree.md)): a wrong address;
+D, refused, where one JS can't say.
+
+Generic code records where an object of its type parameter is stored
+where it borrows a slot of it, `$stored($ptr(self, 0))` of `impl<A: Walk,
+B: Walk> Walk for (A, B)`'s `self.0.walk()`, and says where in the slot
+the object is, `within` (#1114): the offset every instance the crate
+gives it agrees on. Where the crate can't see each instance, an impl's own
+type parameter, whose dictionary is made where the type is known, it took
+0, "the offset of every type but those". Three types aren't at 0. An
+`Option`'s payload is past its tag. An `Rc`'s, a `Box`'s or a reference's
+value is an allocation of its own, which no slot holds, and where the type
+is known no record is made of it. The metamorphic net's `observe-borrows`
+and `observe-lens` probes walk each local generically after each
+statement. Of `address_of_what_a_cell_lends`, they recorded the `RefCell`
+that an `Rc` in a tuple holds as stored in the tuple, so what it lends was
+`100` past the cell where wasm32 gives `4`, in every build. A `Box`'s cell
+and a reference's were `-60`. An `Option`'s payload borrowed before the
+walk was at its tag after it.
+
+**Its caller says.** It gives a type fact, as it gives a type's size (ADR
+0145): `TypeFact::Within`, `AWithin`, after the impl's dictionaries,
+`tuple2Walk(AWalk, BWalk, AWithin, BWithin)`. That's rustc's offset of the
+instance's object, `4` of an `Option<P>`, `0` of a struct, or `null` of an
+allocation of its own. `$stored` and `$storedItems` record nothing of
+`null`, as `$storedValue` already didn't, and as a caller that knows the
+type records nothing. One owner says where in a slot the object is,
+`known_within` (lent.rs): of the instances it sees, as before; of those it
+can't, the fact its caller gives; never 0; refused where none is given.
+
+What asks it is read of each body's MIR, by the steps `record_stored`
+takes (`StoredPlaces::within_asked`): each type parameter whose value a
+body borrows in a field or an item, or makes a pointer to, of instances
+the crate can't all see. A step it misses is refused where it's lowered,
+never taken for 0. A place JS has no handle on, a boxed `Option`'s
+payload, `$someValue(o)`, of which no record is made, is asked nothing
+(`record_stored` asks the handle first). A generic caller gives its own
+type parameter's `TWithin`, relayed as every fact is. Of a type built of
+its parameters, `Option<T>`, it gives what each instance it sees says,
+through `known_within`, refused where they differ or can't be seen: a
+library's `pub` function's is #2718.
+
+`known_within` asked the instances of the item being lowered. Of an
+impl's method, that was the impl, whose instances it never sees. It now
+asks the function whose generics the types are in (`generics_fn`). That
+answer now covers a scope struct's method lowered inside its function
+(ADR 1043), `T` of `impl<T> Shelf<T>`, not `main`'s.
+
+**A pointer to one is refused.** Generic code's `r as *const T`, of a `T`
+whose every instance is an `Rc`, a `Box` or a reference, points at the
+slot that holds it. The value's JS, what it points to, doesn't say where
+that slot is. It was `$ptrTo(r)`, `64` past the tuple where wasm32 gives
+`4`. It's refused, as the same pointer is where the type is known (#1114's
+"a raw pointer to this place"). Of one its caller says, `$ptrOuter(r,
+null)` refuses where it runs.
+
+The alternatives. A record generic code writes that a caller's later one
+replaces holds only where the caller records after the walk (#2543).
+Here the caller records nothing of an `Rc`'s value, and the runtime can't
+tell an `Rc`'s cell from a struct held by value: they're one JS object.
+Refusing generic code's records where it can't see each instance would
+refuse the observe probes in every crate that asks an address.
+
+`option_payload_address_after_a_generic_walk`'s JS changes, not its
+output: its tuple's walk is given where its `Option<P>`'s payload is,
+`4`, where it recorded 0. Its caller's record after the walk wrote over
+that (#2543), as wasm32 agrees.
+
+Held by `address_of_what_a_cell_lends_after_generic_code_walks_it`
+against wasm32: an `Rc`'s cell in a tuple and in a generic struct's
+field, a `Box`'s, a reference's, an `Arc`'s lock, `Rc`s a `Vec` and an
+array hold, asked before and after a walk, a tuple a generic function
+walks, a struct held by value, an `Option`'s payload borrowed before the
+walk, and one a generic function walks. Also held by
+`address_of_a_generic_rc_refused`; test/runtime-pointers.test.ts' "a
+pointer to an impl's own type parameter's `Rc` is refused where it
+runs"; and the metamorphic net's `observe-borrows` and `observe-lens` of
+`address_of_what_a_cell_lends`, which agree. Mutations:
+`unseen-within-taken-for-the-start`, `within-instances-of-the-item`,
+`generic-rc-pointer-the-objects` (`lent.rs`);
+`scope-method-generics-its-functions` (`bodies.rs`);
+`stored-within-asked-of-no-handle` (`mir/stored.rs`);
+`within-of-an-allocation-of-its-own-zero` and
+`within-of-a-built-type-its-size` (`std_types/number/generic.rs`);
+`within-never-asked` (`analysis/type_facts.rs`);
+`within-of-a-pointer-unasked`, `within-asked-of-an-options-payload`,
+`within-of-items-unasked` and `within-asked-of-seen-instances`
+(`analysis/stored_places.rs`); `outer-null-the-objects`,
+`stored-null-recorded` and `stored-items-null-recorded`
+(`runtime/pointers.js`). Retargeted: `outer-pointer-the-objects`,
+`too-many-instances-taken-for-the-start`,
+`default-in-a-dictionary-asks-its-impl` and `stored-within-dropped`.

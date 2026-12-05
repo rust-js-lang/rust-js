@@ -371,4 +371,20 @@ export const mutations: Mutation[] = [
     replace: "                let issue = if fact == TypeFact::Id { \" (#1657)\" } else { \"\" };\n",
     tests: ["test/crates-refused.test.ts", "-t", "PhantomData of a type parameter"],
   },
+  {
+    name: "within-of-an-allocation-of-its-own-zero",
+    breaks: "a caller tells generic code that can't see its instances that an `Rc`'s object is at the start of its slot, `0`, not `null`, so the `Rc`'s cell is recorded as stored in the tuple an impl walks: `100` where wasm32 gives `4` (#2697)",
+    file: "crates/rust-js-lower/src/std_types/number/generic.rs",
+    find: "                Within::Elsewhere => return Ok(Expr::null()),\n",
+    replace: "                Within::Elsewhere => return Ok(Expr::int(0)),\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends_after_generic_code_walks_it.rs$"],
+  },
+  {
+    name: "within-of-a-built-type-its-size",
+    breaks: "where an `Option` of a generic caller's own type parameter holds its object is read as its size is, not of the caller's instances (`known_within`): refused as a size of a type parameter, where its instances say `4` (#2697)",
+    file: "crates/rust-js-lower/src/std_types/number/generic.rs",
+    find: "                Within::Unknown if !crate::generic_facts::within_given(of) => {\n",
+    replace: "                Within::Unknown if false => {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends_after_generic_code_walks_it.rs$"],
+  },
 ];

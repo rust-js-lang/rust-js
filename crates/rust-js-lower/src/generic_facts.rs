@@ -40,6 +40,7 @@
 //! | whether a clone of it is a copy apart (#1119) | Instances | `crates/rust-js-lower/src/analysis/clones.rs instances_of` |
 //! | whether its `<`, `<=`, `>`, `>=`, `==` and `!=` are JS's own, every caller of a function the crate sees whole giving a JS number, so they read no dictionary (#1874) | Instances | `crates/rust-js-lower/src/analysis/mutation.rs compared_params` |
 //! | where an object of it is stored (#1114) | Instances | `crates/rust-js-lower/src/analysis/stored_places.rs instances` |
+//! | where in a slot of it its object is, of a type parameter whose instances the crate can't all see, an impl's own, `TypeFact::Within`: a number, or `null` of an `Rc`'s value, a box's or a reference's, an allocation of its own, of which a record of where it's stored is made nowhere (#2697) | Given | `crates/rust-js-lower/src/generic_facts.rs within_given` |
 //! | whether every caller's `Some` of it is unboxed (ADR 0051, amended) | Instances | `crates/rust-js-lower/src/analysis/mutation.rs unboxed_params` |
 //! | what JS gives a function JS calls (ADR 0051, amended) | Instances | `crates/rust-js-lower/src/instances.rs given_calls_of` |
 //! | whether a closure, or a boxed `Fn`, given for it is called by value, `FnOnce`'s `call_once`, or by `&`, through every generic caller, an impl's own parameter matched in its type (#2031, #2050) | Instances | `crates/rust-js-lower/src/instances.rs on_the_way` |
@@ -1232,6 +1233,16 @@ pub(crate) fn writes_through_its_box(declared: Ty<'_>) -> bool {
 /// pointee, is a type parameter: `impl<T> NonNull<T>`'s `T`, which a std path
 /// writes `NonNull::<T>`, not `NonNull::<[T]>` or `*const [T; N]` (#1681).
 pub(crate) fn is_impl_parameter(ty: Ty<'_>) -> bool {
+    matches!(ty.kind(), ty::Param(_))
+}
+
+/// Whether where in a slot of `ty` its object is may be its caller's to
+/// give, `TypeFact::Within`: of a type parameter, whose instances generic
+/// code may not all see, an impl's own, its dictionary made where the type
+/// is known (`StoredPlaces::within_asked`, #2697). A caller asked it of
+/// another type it can't lay out, `Option<T>` of its own `T`, answers it
+/// of the instances it sees (`known_within`), refused where it can't (#2718).
+pub(crate) fn within_given(ty: Ty<'_>) -> bool {
     matches!(ty.kind(), ty::Param(_))
 }
 

@@ -369,6 +369,28 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         if let Some(known) = self.known_fact_of(of, fact) {
             return Ok(known);
         }
+        // Where in a slot of it its object is, rustc's layout of it, or
+        // `null` of a value that's an allocation of its own, which a callee
+        // that can't see each instance records nowhere (#2697); of a type
+        // parameter's, its own caller's, below. Of another type this body
+        // can't lay out, an `Option` of its own type parameter, where each of
+        // its instances here holds it (`known_within`), refused where they
+        // differ or can't all be seen, never read as its size is.
+        if fact == TypeFact::Within {
+            use crate::lent::{InSlot, Within};
+            match self.object_within(of) {
+                Within::At(at) => return Ok(Expr::int(i128::from(at))),
+                Within::Elsewhere => return Ok(Expr::null()),
+                Within::Unknown if !crate::generic_facts::within_given(of) => {
+                    return Ok(match self.known_within(of, span, what)? {
+                        Some(InSlot::At(at)) => Expr::int(i128::from(at)),
+                        Some(InSlot::Given(given)) => given,
+                        None => Expr::null(),
+                    });
+                }
+                Within::Unknown => {}
+            }
+        }
         // Where in a receiver std lends from, rustc's layout of it (#1478).
         if let TypeFact::LentOffset(lend) = fact
             && !of.has_non_region_param()

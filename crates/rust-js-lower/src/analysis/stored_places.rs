@@ -9,6 +9,7 @@
 use crate::Body;
 use crate::instances::{Callers, callers_of, instances_of};
 use rust_js_program::collections::IndexSet;
+use rustc_middle::mir::{Place, PlaceElem, RawPtrKind, Rvalue, StatementKind};
 use rustc_middle::thir::ExprKind;
 use rustc_middle::ty::{self, Ty, TyCtxt};
 use rustc_span::def_id::DefId;
@@ -60,6 +61,87 @@ impl<'tcx> StoredPlaces<'tcx> {
     /// all be seen, `Many` past what it lists, each reader's to say (#2406).
     pub(crate) fn instances(&self, tcx: TyCtxt<'tcx>, ty: Ty<'tcx>, owner: DefId) -> crate::instances::Seen<'tcx> {
         instances_of(tcx, (&self.callers, crate::instances::Fact::Shared), ty, owner)
+    }
+
+    /// The type parameters of `owner` whose `TypeFact::Within` its callers
+    /// give (#2697): each whose value `body` borrows in a slot, a field or
+    /// an item, which `record_stored` (rust-js-mir) records as stored there,
+    /// or makes a pointer to (`object_pointer`), in a crate that asks an
+    /// address, where the crate can't see each instance of it, an impl's own
+    /// parameter above all. One JS can't say where its object is in the
+    /// slot: at its start, a struct's; past its tag, an `Option`'s payload;
+    /// nowhere, an `Rc`'s or a reference's value, an allocation of its own.
+    /// So its caller, which knows the type, says (`known_within`). Read of
+    /// the body's MIR, by the steps `record_stored` takes: one it records
+    /// that isn't asked here is refused where it's lowered, never taken for
+    /// 0; one asked here that it records nothing of is a parameter more.
+    pub(crate) fn within_asked(
+        &self,
+        recognition: &crate::recognition::Recognition<'_, 'tcx>,
+        body: &Body<'tcx>,
+        owner: DefId,
+    ) -> IndexSet<Ty<'tcx>> {
+        let tcx = recognition.tcx;
+        let mut asked: IndexSet<Ty<'tcx>> = IndexSet::default();
+        let Some(mir) = body.mir.as_ref().filter(|_| self.asks) else {
+            return asked;
+        };
+        let decls = &mir.body.local_decls;
+        let param = crate::generic_facts::within_given;
+        for block in mir.body.basic_blocks.iter() {
+            for statement in &block.statements {
+                let StatementKind::Assign(assign) = &statement.kind else {
+                    continue;
+                };
+                let place = match &assign.1 {
+                    Rvalue::Ref(_, _, place) => place,
+                    Rvalue::RawPtr(RawPtrKind::Mut | RawPtrKind::Const, place) => {
+                        // A pointer made of a reference to it, `&raw const *r`.
+                        let pointee = place.ty(decls, tcx).ty;
+                        if param(pointee) {
+                            asked.insert(pointee);
+                        }
+                        place
+                    }
+                    _ => continue,
+                };
+                // Each field or item from its last deref, as `record_stored`
+                // records them: not an `Option`'s payload, which is the
+                // `Option`'s own JS or its box's, `$someValue(o)`, on which
+                // JS has no handle, nor a transparent struct's field, its
+                // own JS (`field_is_its_base`); nor a slice's item. And a
+                // `Vec`'s or an array's items borrowed whole.
+                let start = (place.projection.iter())
+                    .rposition(|elem| elem == PlaceElem::Deref)
+                    .map_or(0, |at| at + 1);
+                for at in start..place.projection.len() {
+                    if !matches!(
+                        place.projection[at],
+                        PlaceElem::Field(..) | PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. }
+                    ) {
+                        continue;
+                    }
+                    let from = Place::ty_from(place.local, &place.projection[..at], decls, tcx).ty;
+                    let to = Place::ty_from(place.local, &place.projection[..=at], decls, tcx).ty;
+                    let own = from.is_slice()
+                        || recognition.option_of(from).is_some()
+                        || recognition.transparent(from).is_some();
+                    if !own && param(to) && self.records(to) {
+                        asked.insert(to);
+                    }
+                }
+                let item = match place.ty(decls, tcx).ty.kind() {
+                    ty::Adt(adt, args) if crate::recognition::is_vec_like_def(tcx, adt.did()) => args.types().next(),
+                    ty::Array(item, _) => Some(*item),
+                    _ => None,
+                };
+                if let Some(item) = item.filter(|&item| param(item) && self.records(item)) {
+                    asked.insert(item);
+                }
+            }
+        }
+        asked.retain(|ty| matches!(self.instances(tcx, *ty, owner), crate::instances::Seen::Unseen));
+        asked
     }
 
     /// Whether an object of `ty` says where it's stored: one of the

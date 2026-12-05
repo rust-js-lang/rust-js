@@ -64,6 +64,27 @@ pub enum Within {
     Unknown,
 }
 
+/// Where a record of an object stored in a slot of a type says it is in
+/// the slot (`known_within`): this many bytes into it; or, of a type
+/// parameter's whose instances generic code can't all see, an impl's own,
+/// what its caller gives, `TWithin`, a number or `null` of a value that's an
+/// allocation of its own, which the runtime records nowhere (#2697).
+pub enum InSlot {
+    At(u64),
+    Given(Expr),
+}
+
+impl InSlot {
+    /// Its JS, given to a record: `undefined` of 0, `$stored`'s default.
+    pub fn given(self) -> Option<Expr> {
+        match self {
+            InSlot::At(0) => None,
+            InSlot::At(at) => Some(Expr::int(i128::from(at))),
+            InSlot::Given(given) => Some(given),
+        }
+    }
+}
+
 impl Within {
     fn and(self, then: impl FnOnce() -> Within) -> Within {
         match self {
@@ -82,9 +103,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// each of the crate's instances of it, which must agree, as generic
     /// code has one JS for them all. Refused where they don't, or where an
     /// untagged enum's variants hold theirs at different offsets (#1295);
-    /// `what` is what's made of it. Of instances the crate can't all see, a
-    /// `pub` function's, 0. `None`, held elsewhere.
-    pub(crate) fn known_within(&self, ty: Ty<'tcx>, span: Span, what: &str) -> R<Option<u64>> {
+    /// `what` is what's made of it. Of a type parameter whose instances the
+    /// crate can't all see, an impl's own, a `pub` function's, what its
+    /// caller gives, `TypeFact::Within` (`within_asked`), never 0, which an
+    /// `Rc`'s value, a reference's or an `Option`'s payload isn't at
+    /// (#2697); refused of another such type. `None`, held elsewhere.
+    pub(crate) fn known_within(&self, ty: Ty<'tcx>, span: Span, what: &str) -> R<Option<InSlot>> {
         let refused = |why: String| Err(refuse(self.tcx, span, Refused::Because(what, &why)));
         // An untagged enum's variants at different offsets, #1295's.
         let varies = |ty: Ty<'tcx>| {
@@ -101,15 +125,27 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             ))
         };
         match self.object_within(ty) {
-            Within::At(at) => return Ok(Some(at)),
+            Within::At(at) => return Ok(Some(InSlot::At(at))),
             Within::Elsewhere => return Ok(None),
             Within::Unknown if !ty.has_non_region_param() => return varies(ty),
             Within::Unknown => {}
         }
-        let owner = self.tcx.typeck_root_def_id(self.item);
+        let owner = self.generics_fn();
         let instances = match self.krate.stored_places.instances(self.tcx, ty, owner) {
             crate::instances::Seen::These(instances) => instances,
-            crate::instances::Seen::Unseen => return Ok(Some(0)),
+            // Its caller's, which knows the type: one JS can't say both
+            // where an `Rc`'s value is, an allocation of its own, and where
+            // a struct held by value is (#2697).
+            crate::instances::Seen::Unseen => {
+                return match self.given_fact_of(ty, crate::recognition::TypeFact::Within) {
+                    Some(given) => Ok(Some(InSlot::Given(given))),
+                    None => refused(format!(
+                        "generic code can't see each instance of `{ty}` its callers give, and none gives where its \
+                         object is in a slot of it, which isn't there where it's an `Rc`'s value or a reference's, \
+                         nor at its start where it's an `Option` of a struct (#2697); make it where the type is known"
+                    )),
+                };
+            }
             // Too many to see they agree: refused, never taken for 0 (#2406).
             crate::instances::Seen::Many => {
                 return refused(format!(
@@ -140,9 +176,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
         }
         Ok(match found {
-            Some((_, Within::At(at))) => Some(at),
+            Some((_, Within::At(at))) => Some(InSlot::At(at)),
             Some((_, _)) => None,
-            None => Some(0),
+            None => Some(InSlot::At(0)),
         })
     }
 
@@ -152,25 +188,39 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// a pointer to what holds it, `$ptrOuter(object, 4)`, whose address is
     /// the object's less that (#1114). Of a type parameter's, in a crate
     /// that asks an address, so in each instance of it, refused where they
-    /// differ (`known_within`).
+    /// differ (`known_within`); and where each is an `Rc`, a box or a
+    /// reference, whose JS is what it points to, not the slot that holds
+    /// it, as a pointer to one is where the type is known (#2697). Of one
+    /// its caller says, `TWithin`, `$ptrOuter` refuses that where it runs.
     pub fn object_pointer(&self, object: Expr, pointee: Ty<'tcx>, span: Span) -> R<Expr> {
         let within = match self.object_within(pointee) {
-            Within::At(at) => at,
+            Within::At(at) => InSlot::At(at),
             Within::Unknown if self.krate.stored_places.asks() => {
-                (self.known_within(pointee, span, "a pointer to a value of a type parameter")?).unwrap_or(0)
+                match self.known_within(pointee, span, "a pointer to a value of a type parameter")? {
+                    Some(within) => within,
+                    None => {
+                        return Err(refuse(
+                            self.tcx,
+                            span,
+                            Refused::Memory(
+                                "a raw pointer to a value of a type parameter that's an `Rc`, a `Box` or a reference, whose JS is what it points to, not the place that holds it (#2697)",
+                            ),
+                        ));
+                    }
+                }
             }
-            Within::Unknown | Within::Elsewhere => 0,
+            Within::Unknown | Within::Elsewhere => InSlot::At(0),
         };
-        Ok(match within {
-            0 => Expr::call(Expr::helper("$ptrTo"), vec![object]),
-            within => Expr::call(Expr::helper("$ptrOuter"), vec![object, Expr::int(i128::from(within))]),
+        Ok(match within.given() {
+            None => Expr::call(Expr::helper("$ptrTo"), vec![object]),
+            Some(within) => Expr::call(Expr::helper("$ptrOuter"), vec![object, within]),
         })
     }
 
     /// Where a record of an object stored in a slot of type `ty` says it is
     /// in the slot, `known_within`'s: `None`, held elsewhere, which no
     /// record is made of.
-    pub fn stored_within(&self, ty: Ty<'tcx>, span: Span) -> R<Option<u64>> {
+    pub fn stored_within(&self, ty: Ty<'tcx>, span: Span) -> R<Option<InSlot>> {
         self.known_within(ty, span, "a borrow of where an object is stored, in generic code")
     }
 
@@ -201,9 +251,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let mut given: Vec<Expr> = values.collect();
         if property_of_cell(&given[0]).is_none() {
             let mut record = vec![given[0].clone(), Expr::int(i128::from(at))];
-            match self.stored_within(held, span)? {
-                Some(0) => {}
-                Some(within) => record.push(Expr::int(i128::from(within))),
+            match self.stored_within(held, span)?.map(InSlot::given) {
+                Some(None) => {}
+                Some(Some(within)) => record.push(within),
                 None => record.push(Expr::null()),
             }
             given[0] = Expr::call_helper("$storedValue", record).never_throws();
@@ -604,9 +654,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             .layout(option)
             .map(|layout| Expr::int(i128::from(layout.size.bytes())));
         let mut given = vec![handle, size.unwrap_or_else(Expr::js_undefined)];
-        if within > 0 {
-            given.push(Expr::int(i128::from(within)));
-        }
+        given.extend(within.given());
         out.push(StmtKind::Expr(Expr::call_helper("$stored", given)).at(self.js_span(span)));
         Ok(())
     }

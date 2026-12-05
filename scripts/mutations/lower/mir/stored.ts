@@ -59,8 +59,8 @@ export const mutations: Mutation[] = [
     name: "stored-within-dropped",
     breaks: "a record says nothing of where in its slot the object is, so an `Option`'s payload is at the `Option`'s own address, `0` where wasm32 gives `4` (#1114)",
     file: "crates/rust-js-mir/src/stored.rs",
-    find: "    let within = (within > 0).then_some(within);\n",
-    replace: "    let within = (within > u64::MAX).then_some(within);\n",
+    find: "    match (stride, within.given()) {\n",
+    replace: "    match (stride, { drop(within); None }) {\n",
     tests: ["test/corpus.test.ts", "-t", "^address_of_an_option_payload.rs$"],
   },
   {
@@ -86,5 +86,13 @@ export const mutations: Mutation[] = [
     find: "!self.field_is_its_base(from) && !from.ty.is_slice() && stored.records(to.ty)",
     replace: "from.variant_index.is_none() && !from.ty.is_slice() && stored.records(to.ty)",
     tests: ["test/corpus.test.ts", "-t", "^address_of_a_variant_field.rs$"],
+  },
+  {
+    name: "stored-within-asked-of-no-handle",
+    breaks: "where its object is in a slot is asked of a place JS has no handle on, a boxed `Option`'s payload, `$someValue(o)`, of which no record is made: an impl's `Option<T>`'s `if let Some(x) = self`, whose `T` its callers give no `Within` of, is refused (#2697)",
+    file: "crates/rust-js-mir/src/stored.rs",
+    find: "            let Some(handle) = self.stored_handle(target, offset) else {\n                continue;\n            };\n",
+    replace: "            let handle = self.stored_handle(target, offset);\n            if self.stored_within(held, span)?.is_none() {\n                continue;\n            }\n            let Some(handle) = handle else {\n                continue;\n            };\n",
+    tests: ["test/corpus.test.ts", "-t", "^option_payload_address_after_a_generic_walk.rs$"],
   },
 ];

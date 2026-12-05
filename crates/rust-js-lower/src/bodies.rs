@@ -15,11 +15,16 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// std closure's MIR inlined into it too; but of a trait's default
     /// lowered into an impl's dictionary, whose item is the impl, the
     /// default's, `J` of `fn chain_all<J: IntoIterator>(self, other: J)`
-    /// its own (itertools' laziness tests).
-    pub(super) fn generics_fn(&self) -> DefId {
+    /// its own (itertools' laziness tests); and of another of the crate's
+    /// functions lowered inside the item, a scope struct's method inside its
+    /// function (ADR 1043), that function's, `T` of `impl<T> Shelf<T>`,
+    /// which the item's own don't number (#2697).
+    pub(crate) fn generics_fn(&self) -> DefId {
         let item = self.tcx.typeck_root_def_id(self.item);
+        let body = self.tcx.typeck_root_def_id(self.frame.owner);
         match self.tcx.def_kind(item) {
-            rustc_hir::def::DefKind::Impl { .. } => self.tcx.typeck_root_def_id(self.frame.owner),
+            rustc_hir::def::DefKind::Impl { .. } => body,
+            _ if body != item && body.is_local() => body,
             _ => item,
         }
     }

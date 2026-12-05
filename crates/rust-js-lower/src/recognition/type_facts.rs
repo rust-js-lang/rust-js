@@ -114,11 +114,18 @@ pub enum TypeFact {
     /// layout of the caller's instance: asked where generic code's instances
     /// keep it at different offsets (#1478).
     LentOffset(Lend),
+    /// Where in a slot of it the object its JS is, `object_within`'s: a
+    /// number of bytes, an `Option`'s payload's past its tag, or `null` of
+    /// a value that's an allocation of its own, a box's, an `Rc`'s, a
+    /// reference's, which no slot holds. Asked of a type parameter whose
+    /// instances generic code can't all see, an impl's own, where generic
+    /// code records where its value is stored (#2697).
+    Within,
 }
 
 impl TypeFact {
     /// Every fact: the one list of them.
-    pub(crate) const ALL: [TypeFact; 30] = [
+    pub(crate) const ALL: [TypeFact; 31] = [
         TypeFact::Size,
         TypeFact::Align,
         TypeFact::Name,
@@ -149,6 +156,7 @@ impl TypeFact {
         TypeFact::LentOffset(Lend::ALL[2]),
         TypeFact::LentOffset(Lend::ALL[3]),
         TypeFact::LentOffset(Lend::ALL[4]),
+        TypeFact::Within,
     ];
 
     /// What it is, as an error or a note says it: `size_of`, `the
@@ -178,6 +186,7 @@ impl TypeFact {
             TypeFact::TriviallyCloned => "whether std clones it as its bits, which `clone_from_slice` asks",
             TypeFact::LengthFirst => "whether `eq` compares its length first",
             TypeFact::LentOffset(_) => "the offset of what std lends a `&mut` to from inside it",
+            TypeFact::Within => "where its object is in a slot of it",
         }
     }
 
@@ -230,6 +239,7 @@ impl TypeFact {
             TypeFact::LentOffset(Lend::Peekable) => "PeekableOffset",
             TypeFact::LentOffset(Lend::Ok) => "OkOffset",
             TypeFact::LentOffset(Lend::Err) => "ErrOffset",
+            TypeFact::Within => "Within",
         }
     }
 

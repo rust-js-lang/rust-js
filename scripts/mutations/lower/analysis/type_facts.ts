@@ -433,4 +433,12 @@ export const mutations: Mutation[] = [
     replace: "            for &call in named.iter().filter(|_| false) {\n                asking.of_held_iterators((tcx, foreign, fns), typing_env, caller, call);\n",
     tests: ["test/crates-pairs-1.test.ts", "-t", "^two crates: library_function_compiled_here_given_a_held_iterator$"],
   },
+  {
+    name: "within-never-asked",
+    breaks: "no caller is asked where in a slot an impl's own type parameter's object is, so generic code that records it, a tuple's walk of its `Rc`, is refused (#2697)",
+    file: "crates/rust-js-lower/src/analysis/type_facts.rs",
+    find: "        for of in stored.within_asked(recognition, body, caller) {\n",
+    replace: "        for of in stored.within_asked(recognition, body, caller).into_iter().filter(|_| false) {\n",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_what_a_cell_lends_after_generic_code_walks_it.rs$"],
+  },
 ];

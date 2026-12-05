@@ -32,8 +32,16 @@ export const mutations: Mutation[] = [
     name: "default-in-a-dictionary-asks-its-impl",
     breaks: "a trait's default lowered into a blanket impl's dictionary asks the impl, not itself, whether it takes `J` as it is, so its `other.into_iter()` is `$intoIter(other)` of what its callers give as it is, and reads a tuple struct `[0]` as an array: `[2, 3]` where Rust gives `[2, 3, 1, 2, 3]` (itertools' laziness tests)",
     file: "crates/rust-js-lower/src/bodies.rs",
-    find: "            rustc_hir::def::DefKind::Impl { .. } => self.tcx.typeck_root_def_id(self.frame.owner),\n",
+    find: "            rustc_hir::def::DefKind::Impl { .. } => body,\n",
     replace: "            rustc_hir::def::DefKind::Impl { .. } => item,\n",
     tests: ["test/corpus.test.ts", "-t", "^trait_default_takes_an_iterator_as_its_callers_give_it.rs$"],
+  },
+  {
+    name: "scope-method-generics-its-functions",
+    breaks: "a scope struct's method lowered inside its function (ADR 1043) takes the function's generics for its own, so where its `Vec<T>`'s items are is asked of `main`'s instances, and its borrow is refused (#2697)",
+    file: "crates/rust-js-lower/src/bodies.rs",
+    find: "            _ if body != item && body.is_local() => body,\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^address_of_an_item_generic_code_borrows_again.rs$"],
   },
 ];

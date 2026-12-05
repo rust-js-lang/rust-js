@@ -307,3 +307,50 @@ console.log(said(() => $ptr(mapped, "value", 0)), q.b, written.value);
 `;
   expect(run([node ?? "node", "--input-type=module", "--eval", script])).toBe("refused 2\nrefused 5 2\n");
 });
+
+// A pointer generic code makes of a reference to a value of an impl's own
+// type parameter, whose instances it can't all see, `address(&self.0)` of
+// `impl<A, B> for (A, B)`: where in its slot the object is, its caller's
+// `AWithin`, `null` of an `Rc`'s, a box's or a reference's, whose JS is
+// what it points to, not the slot, is refused where it runs, as a pointer
+// to one is where the type is known; of a struct held by value, the
+// slot's (#2697).
+test("a pointer to an impl's own type parameter's `Rc` is refused where it runs", () => {
+  const dir = fixture("generic-rc-pointer");
+  writeFileSync(join(dir, "lib.rs"), `use std::rc::Rc;
+
+pub struct P {
+    pub a: u8,
+}
+
+trait First {
+    fn first(&self) -> usize;
+}
+
+impl<A, B> First for (A, B) {
+    fn first(&self) -> usize {
+        address(&self.0)
+    }
+}
+
+fn address<T>(r: &T) -> usize {
+    r as *const T as usize
+}
+
+pub fn of_an_rc() -> usize {
+    let kept = (Rc::new(P { a: 5 }), 2u8);
+    kept.first() - &raw const kept as usize
+}
+
+pub fn of_a_struct() -> usize {
+    let held = (P { a: 1 }, 2u8);
+    held.first() - &raw const held as usize
+}
+`);
+  const out = join(dir, "lib.js");
+  run([compiler, join(dir, "lib.rs"), "-o", out]);
+  const call = (name: string) =>
+    run([node ?? "node", "--input-type=module", "--eval", `try { console.log((await import(${JSON.stringify(out)})).${name}()); } catch (e) { console.log(e.message); }`]);
+  expect(call("ofAnRc")).toBe("rust-js does not support a raw pointer to a value of a type parameter that's an `Rc`, a `Box` or a reference, whose JS is what it points to, not the place that holds it (#2697): make the pointer where the type is known\n");
+  expect(call("ofAStruct")).toBe("0\n");
+});

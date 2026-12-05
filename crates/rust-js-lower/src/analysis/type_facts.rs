@@ -67,6 +67,15 @@ pub(super) fn type_fact_params<'tcx>(
     for body in all_bodies {
         let caller = tcx.typeck_root_def_id(body.def_id);
         let typing_env = ty::TypingEnv::non_body_analysis(tcx, caller);
+        // Where in a slot of a type parameter whose value generic code
+        // records as stored there its object is, where the crate can't see
+        // each instance, an impl's own parameter: its caller's, `AWithin`
+        // (#2697).
+        for of in stored.within_asked(recognition, body, caller) {
+            if let Some(index) = slot_of(tcx, foreign, caller, of) {
+                asking.asked.insert((caller, index, TypeFact::Within));
+            }
+        }
         // A body read from its MIR alone, a std one's (ADR 0561): what it
         // asks is read from each function it names, and from each struct it
         // makes of a compiled std iterator, `Fuse { iter: self }` of std's
