@@ -279,3 +279,56 @@ change of any key of `[package.metadata.rust-js]`, its test runner or its
 hooks, builds the crate again. `test/rust-js-test-runners.test.ts` runs a
 crate by node, names bun in its `Cargo.toml` alone, and its next run is
 bun's, its tests importing `bun:test`; mutation `settings-manifest-unread`.
+
+## Amendment: a compile not kept says why, and no test moves the compiler other runs share (2026-12-05, #2694)
+
+Case: N ([0262](0262-when-rust-and-js-disagree.md)): development tooling.
+
+The nightly of 11-28 called `another-builds-entry-given` inconclusive: its
+control, "an entry another build kept is never given again", kept no entry
+(`Received: 0`), and said nothing of why. `settle` declined silently on
+each of its rules. Freeing the mutation runner's loop (#2692) made the
+family's inconclusive controls more frequent: `kept-compile-counted-by-lengths`
+and `compile-key-rust-js-flags-dropped` too, each passing alone.
+
+Each source mutation's control runs one test of test/compiles.test.ts,
+`-t`, in its own workspace, and they all run at once against one
+compiler, the run's (`RUST_JS_COMPILER`). One of them, "a compile whose
+compiler is linked again as it runs isn't kept", moved that compiler's
+time by 2 s as it compiled, Cargo's link stood in for, and put it back
+with a `Date`, a millisecond's precision, where the file's was finer. So
+each other run's compile that settled in that window, or after with the
+time it read before, found its compiler changed as it ran (#2363) and
+kept nothing, as it must. The rule was right; the test changed what
+every other run shares.
+
+Measured on the 15-core M5 Pro, quiet, 20 runs at once, each with its
+own target. The whole file: 9 of 60 failed, in "an entry another build
+kept" and the linked-again test itself; with the linked-again test left
+out, 0 of 60. Each of the four controls' tests, five each, as the runner
+gives them: 4 of 60 failed, one in each of the four. The guess that
+`buildOf`'s untimed `--version-json` failed under load isn't it: with
+the linked-again test left out, the same load failed none.
+
+Now:
+
+- **A compile not kept says why** to a caller that asks (`keptCompile`'s
+  `said`): it failed and how, no record written, its compiler changed
+  as it ran, its file's inode, size and time before and after, a file it
+  read that it wrote or that's gone, an `env!` of what the key leaves
+  out, no room, or not a compile this cache keeps. The tests ask it, so a
+  control that finds nothing kept says the cause.
+- **The linked-again test links a copy of its own again**
+  (`relinkedCompiler`, a clone where the disk makes them), compiled with
+  in a `bun` of its own whose `RUST_JS_COMPILER` is the copy, as the
+  cache keeps only the tests' own compiler's compiles. No run of the file
+  moves the compiler another shares.
+
+Held by test/compiles.test.ts' "a compile is kept while another run of
+this file links its compiler again", which moves the linked-again test's
+compiler's time between its compile and its settling: red where that's
+the shared compiler, deterministically ("its compiler … changed as it
+ran"); and "an entry another build kept" says why where nothing's kept.
+After, 0 of 60 both ways. Mutations `compile-declined-unsaid` and
+`compiler-changed-unsaid` are new, `relinked-compile-kept` retargeted;
+with the file's other five, 8 of 8 caught.

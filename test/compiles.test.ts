@@ -5,10 +5,10 @@
 // bounded: another build's dropped, the least recently used past the cap.
 
 import { beforeAll, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import type { Exit } from "./child";
+import { runSync, type Exit } from "./child";
 import { bytesOf, freeBytes } from "../tooling/bounded.js";
 import { floorBytes } from "./bounded";
 import { capBytes, compileCache, currentBuild, keptCompile, parseRecord, prune, unread } from "./compiles";
@@ -392,38 +392,110 @@ test("what the key leaves out of the environment, the compiler never reads", () 
 
 // A compile is kept under the build that ran it (#2363): where the
 // compiler is linked again while it runs, as Cargo does, its output is
-// another build's, kept under none. The one test that moves the
-// compiler's time, put back as it was.
+// another build's, kept under none. Its compiler is a copy of its own
+// (`relinkedCompiler`), compiled with in a process of its own, as the
+// tests' compiler it's given (#2694).
 test("a compile whose compiler is linked again as it runs isn't kept", () => {
   const dir = fixture("kept-relinked");
   writeFileSync(join(dir, "lib.rs"), "pub fn one() -> u32 {\n    1\n}\n");
+  const script = join(dir, "relinked.ts");
+  writeFileSync(
+    script,
+    `import { statSync, utimesSync } from "node:fs";
+import { compiler } from ${JSON.stringify(join(import.meta.dir, "packages-of.ts"))};
+import { keptCompile } from ${JSON.stringify(join(import.meta.dir, "compiles.ts"))};
+delete process.env.RUST_JS_DECISIONS;
+delete process.env.RUST_JS_MUTANT;
+const [dir, root] = process.argv.slice(2);
+let ran = 0;
+const own = { COMPILES_TEST_RUN: crypto.randomUUID() };
+const compile = (cmd) => {
+  ran++;
+  const p = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
+  return { code: p.exitCode, signal: null, timedOut: false, overflowed: false, stdout: p.stdout.toString(), stderr: p.stderr.toString(), bytes: { stdout: p.stdout, stderr: p.stderr } };
+};
+const cmd = [compiler, dir + "/lib.rs", "-o", dir + "/lib.js", "--", "-Awarnings"];
+const before = statSync(compiler);
+// Another link of it in its place as it compiles: its time moved.
+const relinking = (given) => {
+  const p = compile(given);
+  utimesSync(compiler, before.atime, new Date(before.mtimeMs + 2000));
+  return p;
+};
+// A disk with room, as the parent's tests give it.
+const room = () => Number.POSITIVE_INFINITY;
+const codes = [];
+let why;
+codes.push(keptCompile(cmd, root, own, relinking, room, (said) => (why = said)).code);
+utimesSync(compiler, before.atime, before.mtime);
+codes.push(keptCompile(cmd, root, own, compile, room).code);
+console.log(JSON.stringify({ compiler, codes, ran, why }));
+`,
+  );
+  const copy = relinkedCompiler();
+  const p = runSync([process.execPath, script, dir, root], root, 120_000, { RUST_JS_COMPILER: copy });
+  expect(p.stderr).toBe("");
+  const { compiler: ran_with, codes, ran, why } = JSON.parse(p.stdout);
+  expect(ran_with).toBe(copy);
+  expect(codes).toEqual([0, 0]);
+  // Not kept, so compiled again, and it says why.
+  expect(ran).toBe(2);
+  expect(why).toContain("changed as it ran");
+}, 300_000);
+
+/** The compiler the test of one linked again as it runs links again: a
+ * copy of its own, a clone where the disk makes them. Each run of this
+ * file shares `compiler`, a mutation run's controls each in their own
+ * workspace all at once: where that test moved its time, each other run's
+ * compiles settled with their compiler changed under them, nothing kept,
+ * and their tests failed, `another-builds-entry-given`'s control on the
+ * nightly of 11-28 (#2694). */
+function relinkedCompiler(): string {
+  const copy = join(fixture("kept-relinked-compiler"), "rust-js");
+  copyFileSync(compiler, copy, constants.COPYFILE_FICLONE);
+  chmodSync(copy, 0o755);
+  return copy;
+}
+
+// Another run of this file links its compiler again as this one's compile
+// runs, a mutation run's controls each running one test at once: its
+// compile is kept, as it would be alone (#2694). Its compiler's time is
+// moved as the test of one linked again as it runs moves it, after the
+// compile and before what it did is kept, and put back after.
+test("a compile is kept while another run of this file links its compiler again", () => {
+  const dir = fixture("kept-beside-a-relink");
+  writeFileSync(join(dir, "lib.rs"), "pub fn three() -> u32 {\n    3\n}\n");
   const { ran, compile, own } = counting();
   const cmd = [compiler, join(dir, "lib.rs"), "-o", join(dir, "lib.js"), "--", "-Awarnings"];
-  const before = statSync(compiler);
-  // Another link of it in its place as it compiles: its time moved.
-  const relinking = (given: string[]) => {
+  const relinked = relinkedCompiler();
+  const before = statSync(relinked);
+  const beside = (given: string[]) => {
     const p = compile(given);
-    utimesSync(compiler, before.atime, new Date(before.mtimeMs + 2000));
+    utimesSync(relinked, before.atime, new Date(before.mtimeMs + 2000));
     return p;
   };
+  let why: string | undefined;
   try {
-    expect(keptCompile(cmd, root, own, relinking, room).code).toBe(0);
-    utimesSync(compiler, before.atime, before.mtime);
-    expect(keptCompile(cmd, root, own, compile, room).code).toBe(0);
-    expect(ran.length).toBe(2);
+    expect(keptCompile(cmd, root, own, beside, room, (said) => (why = said)).code).toBe(0);
   } finally {
-    utimesSync(compiler, before.atime, before.mtime);
+    utimesSync(relinked, before.atime, before.mtime);
   }
+  expect(why).toBeUndefined();
+  expect(keptCompile(cmd, root, own, compile, room).code).toBe(0);
+  expect(ran.length).toBe(1);
 }, 300_000);
 
 // And an entry another build kept is never given again where this one's
-// is asked, however its key came to be shared (#2363).
+// is asked, however its key came to be shared (#2363). Where nothing's
+// kept, it says why (#2694).
 test("an entry another build kept is never given again", () => {
   const dir = fixture("kept-of-another-build");
   writeFileSync(join(dir, "lib.rs"), "pub fn two() -> u32 {\n    2\n}\n");
   const { ran, compile, own } = counting();
   const cmd = [compiler, join(dir, "lib.rs"), "-o", join(dir, "lib.js"), "--", "-Awarnings"];
-  expect(keptCompile(cmd, root, own, compile, room).code).toBe(0);
+  let why: string | undefined;
+  expect(keptCompile(cmd, root, own, compile, room, (said) => (why = said)).code).toBe(0);
+  expect(why).toBeUndefined();
   const store = join(compileCache, "v2");
   const mine = readdirSync(store)
     .filter((build) => !build.startsWith("."))

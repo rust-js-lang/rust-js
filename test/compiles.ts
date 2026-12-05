@@ -257,11 +257,12 @@ function room(bytes: number, freeNow: Free): boolean {
 
 /** `entry` of the compile kept in `dir`: its files written whole beside
  * it, then moved into place, so a process reading the cache never reads
- * half of one; one kept at the same time by another is the same. */
-function keep(dir: string, identity: string, read: [string, string][], wrote: string[], cwd: string, p: Exit, free: Free) {
+ * half of one; one kept at the same time by another is the same. Why it
+ * isn't kept, where it isn't. */
+function keep(dir: string, identity: string, read: [string, string][], wrote: string[], cwd: string, p: Exit, free: Free): Declined {
   const files = wrote.map((file) => readFileSync(resolve(cwd, file)));
   const key = sha(JSON.stringify(read)).slice(0, 24);
-  if (existsSync(dir) && readdirSync(dir).some((name) => name.startsWith(`${key}-`))) return;
+  if (existsSync(dir) && readdirSync(dir).some((name) => name.startsWith(`${key}-`))) return undefined;
   const building = join(dir, `.building-${process.pid}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(building, { recursive: true });
   files.forEach((file, i) => writeFileSync(join(building, String(i)), file));
@@ -273,14 +274,20 @@ function keep(dir: string, identity: string, read: [string, string][], wrote: st
   const bytes = bytesOf(building);
   if (!room(bytes, free)) {
     rmSync(building, { recursive: true, force: true });
-    return;
+    return `no room for its ${bytes} bytes: the disk under its floor`;
   }
   try {
     renameSync(building, join(dir, `${key}-${bytes}`));
-  } catch {
+  } catch (e) {
     rmSync(building, { recursive: true, force: true });
+    return `not moved into place: ${e}`;
   }
+  return undefined;
 }
+
+/** Why a compile isn't kept, or `undefined` where it is: said to a caller
+ * that asks (`said`), so a test that finds nothing kept says why (#2694). */
+type Declined = string | undefined;
 
 /** A compile, `cmd`, kept or given again, as `compile` runs it; or `cmd`
  * run as it is, where it isn't one this cache keeps. */
@@ -307,15 +314,21 @@ function plan(cmd: string[], cwd: string, env: Record<string, string | undefined
 const sameFile = (a: Stat | undefined, b: Stat) =>
   a !== undefined && a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 
-/** Keep what `p`, the compile that wrote `record`, did, if it can be. */
-function settle(p: Exit, planned: NonNullable<ReturnType<typeof plan>>, cwd: string, free: Free) {
+/** The stat a compiler's identity is read by, to say. */
+const shown = (s: Stat | undefined) => (s === undefined ? "gone" : `inode ${s.ino}, ${s.size} bytes, changed at ${s.mtimeMs}`);
+
+/** Keep what `p`, the compile that wrote `record`, did, if it can be;
+ * why not, where it can't. */
+function settle(p: Exit, planned: NonNullable<ReturnType<typeof plan>>, cwd: string, free: Free): Declined {
   const { dir, record, compiler, program } = planned;
   try {
-    if (p.code !== 0 || p.signal || p.timedOut || p.overflowed || !existsSync(record)) return;
+    if (p.code !== 0 || p.signal || p.timedOut || p.overflowed) return `it ended ${p.signal ?? (p.timedOut ? "out of time" : p.overflowed ? "past its output's bound" : `with ${p.code}`)}`;
+    if (!existsSync(record)) return `its record of the build, ${record}, wasn't written`;
     // The compiler that ran is the one whose identity was read before it:
     // where Cargo linked another in its place meanwhile, what it wrote is
     // that build's, which no key of this one may give again (#2363).
-    if (!sameFile(statOf(program), compiler.file)) return;
+    const now = statOf(program);
+    if (!sameFile(now, compiler.file)) return `its compiler, ${program}, changed as it ran (#2363): ${shown(compiler.file)} before, ${shown(now)} after`;
     const { wrote, read, env } = parseRecord(readFileSync(record, "utf8"));
     const written = new Set(wrote.map((file) => resolve(cwd, file)));
     const fingerprints: [string, string][] = [];
@@ -326,17 +339,18 @@ function settle(p: Exit, planned: NonNullable<ReturnType<typeof plan>>, cwd: str
       if (s && s.dev === compiler.file.dev && s.ino === compiler.file.ino) continue;
       // A build that read what it wrote, a manifest before it, isn't one
       // of its inputs alone.
-      if (written.has(path)) return;
+      if (written.has(path)) return `it read ${file}, which it wrote`;
       const hash = fingerprint(path);
-      if (hash === undefined) return;
+      if (hash === undefined) return `${file}, which it read, is gone`;
       fingerprints.push([file, hash]);
     }
     // An `env!`'s variable is in the key, as all the environment is.
-    if (env.some((line) => unread.includes(line.slice("# env-dep:".length).split("=")[0]))) return;
+    if (env.some((line) => unread.includes(line.slice("# env-dep:".length).split("=")[0]))) return "an `env!` reads what the key leaves out";
     mkdirSync(dir, { recursive: true });
-    keep(dir, compiler.identity, fingerprints, wrote, cwd, p, free);
-  } catch {
+    return keep(dir, compiler.identity, fingerprints, wrote, cwd, p, free);
+  } catch (e) {
     // Not kept: compiled again next time.
+    return `${e}`;
   } finally {
     rmSync(record, { force: true });
   }
@@ -350,9 +364,13 @@ const unrecordable = "--emit=dep-info can't say all a build reads";
 // is, so no reader of the store takes it for one (#2107).
 const unrecordableMark = ".unrecordable";
 
-/** `cmd` run by `compile`, through the cache where it's a compile it keeps. */
-export function keptCompile(cmd: string[], cwd: string, env: Record<string, string | undefined>, compile: Compile, free: Free = diskFree): Exit {
-  return keptBuilds([cmd], cwd, env, () => [], compile, free)[0];
+/** Told why each compile of `cmds` that ran isn't kept, by its index. */
+type Said = (i: number, why: string) => void;
+
+/** `cmd` run by `compile`, through the cache where it's a compile it keeps;
+ * `said` told why it isn't kept, where it isn't. */
+export function keptCompile(cmd: string[], cwd: string, env: Record<string, string | undefined>, compile: Compile, free: Free = diskFree, said?: (why: string) => void): Exit {
+  return keptBuilds([cmd], cwd, env, () => [], compile, free, said && ((_, why) => said(why)))[0];
 }
 
 /** `keptCompile`, without blocking the others running. */
@@ -371,9 +389,11 @@ type Answers = (Exit | undefined)[];
  * each to be compiled as `given`, with its own record where it's kept; and,
  * once one is compiled, `settled`, which keeps it as its own compile would
  * be, or says it's one rust-js can't record, to be compiled as it was. */
-function keeping(cmds: string[][], cwd: string, env: Record<string, string | undefined>, free: Free) {
-  const planned = cmds.map((cmd) => {
+function keeping(cmds: string[][], cwd: string, env: Record<string, string | undefined>, free: Free, said?: Said) {
+  const planned = cmds.map((cmd, i) => {
     const p = plan(cmd, cwd, env);
+    if (!p) said?.(i, "not a compile this cache keeps: none, of a mutant, given no room, counting or timed, or its compiler not the tests' build of rust-js");
+    else if (existsSync(join(p.dir, unrecordableMark))) said?.(i, "rust-js said it can't record it");
     return p && !existsSync(join(p.dir, unrecordableMark)) ? p : undefined;
   });
   const exits: (Exit | undefined)[] = planned.map((p) => p && found(p.dir, cwd, p.manifest, p.compiler.identity));
@@ -385,9 +405,11 @@ function keeping(cmds: string[][], cwd: string, env: Record<string, string | und
     if (kept && p.code !== 0 && p.stderr.includes(unrecordable)) {
       mkdirSync(kept.dir, { recursive: true });
       writeFileSync(join(kept.dir, unrecordableMark), "");
+      said?.(left[k], "rust-js said it can't record it");
       return "unrecordable";
     }
-    if (kept) settle(p, kept, cwd, free);
+    const why = kept && settle(p, kept, cwd, free);
+    if (why !== undefined) said?.(left[k], why);
     return "kept";
   };
   return { exits, left, given, settled };
@@ -397,8 +419,8 @@ function keeping(cmds: string[][], cwd: string, env: Record<string, string | und
  * kept, and those that aren't compiled together by `job`, each given its
  * own record and kept as its own compile would be; a build the job ran
  * apart by `compile`, as a compile alone. One build is its own compile. */
-export function keptBuilds(cmds: string[][], cwd: string, env: Record<string, string | undefined>, job: (cmds: string[][]) => Answers, compile: Compile, free: Free = diskFree): Exit[] {
-  const { exits, left, given, settled } = keeping(cmds, cwd, env, free);
+export function keptBuilds(cmds: string[][], cwd: string, env: Record<string, string | undefined>, job: (cmds: string[][]) => Answers, compile: Compile, free: Free = diskFree, said?: Said): Exit[] {
+  const { exits, left, given, settled } = keeping(cmds, cwd, env, free, said);
   const answered = left.length > 1 ? job(given) : [];
   left.forEach((i, k) => {
     const p = answered[k] ?? compile(given[k]);

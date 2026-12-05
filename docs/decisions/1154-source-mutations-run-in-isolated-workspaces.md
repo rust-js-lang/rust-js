@@ -150,4 +150,8 @@ ms on test/compiles.test.ts' own assertion, `expect(mine.length)
 ended 0 and kept no entry in its run's own store (`RUST_JS_TARGET`'s,
 no other run's), which `settle` declines silently on any of its rules.
 No time ran out. The same control passed on 11-30 and 12-03, the
-mutation caught, so it's a flake of that test, filed as #2694.
+mutation caught, so it's a flake of that test, filed as #2694. #2694 found it (ADR 1099, amended): the controls of one file's
+mutations run at once against the run's one compiler, and that file's
+linked-again test moved the compiler's time as it ran, so the others'
+compiles settled with it changed under them and kept nothing. That test
+now links a copy of its own, and a compile not kept says why.
