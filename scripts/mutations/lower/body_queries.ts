@@ -382,4 +382,12 @@ export const mutations: Mutation[] = [
     snapshots: true,
     tests: ["test/corpus.test.ts", "-t", "^in_place_adapters_in_a_macro.rs$"],
   },
+  {
+    name: "mir-made-unread",
+    breaks: "a call a library's generic function its consumer compiles makes in place, of its MIR alone, is taken for std's, its `skip(1)` std's compiled struct, whose length a `copied()`'s JS `map` keeps none of though asked: `it.len is not a function` (#2631)",
+    file: "crates/rust-js-lower/src/body_queries.rs",
+    find: "            || self.mir_made().contains(&span)\n",
+    replace: "",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "^two crates: library_generic_hint_of_adapters_over_a_tuples_items$"],
+  },
 ];

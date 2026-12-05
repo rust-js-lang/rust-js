@@ -93,7 +93,13 @@ pub fn decide<'tcx>(
         }
     }
     for (body, set) in bodies.iter_mut().zip(sets) {
-        body.facts.in_place_adapters = super::InPlace::decided(set);
+        // A library's body its consumer compiles, of MIR alone, which has
+        // no THIR call: its MIR's calls decided once what's made knowing its
+        // hint is known (`decide_held`, #2631).
+        body.facts.in_place_adapters = match body.root() {
+            None => super::InPlace::decided_of_mir(),
+            _ => super::InPlace::decided(set),
+        };
     }
 }
 
@@ -171,8 +177,42 @@ pub fn decide_held<'tcx>(
             ),
             _ => IndexSet::default(),
         };
-        body.facts.in_place_adapters.decide_held(held);
+        let mir_made = match body.mir.as_ref() {
+            Some(mir) if body.facts.in_place_adapters.of_mir => {
+                made_knowing_of_mir(tcx, body.def_id, &mir.body, hinted)
+            }
+            _ => IndexSet::default(),
+        };
+        body.facts.in_place_adapters.decide_held(held, mir_made);
     }
+}
+
+/// Of a body of MIR alone, a library's function its consumer compiles
+/// (ADR 0914), each call whose adapter its maker makes knowing its hint,
+/// as `hinted` says of the body (`Hinted::made_knowing`), by its span:
+/// made in place, a `skip(n)`'s `$skipping`, as it is in a body of THIR,
+/// so what asks its hint asks what's made. It was std's compiled struct,
+/// as no THIR call said it was made in place, of which a `copied()`'s JS
+/// `map` keeps no length, and the length it was taken to know was asked of
+/// it, `it.len is not a function` (#2631).
+fn made_knowing_of_mir<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: DefId,
+    mir: &rustc_middle::mir::Body<'tcx>,
+    hinted: &crate::analysis::Hinted<'tcx>,
+) -> IndexSet<rustc_span::Span> {
+    let root = tcx.typeck_root_def_id(owner);
+    (mir.basic_blocks.iter())
+        .filter_map(|data| match &data.terminator().kind {
+            rustc_middle::mir::TerminatorKind::Call {
+                destination, fn_span, ..
+            } => {
+                let made = tcx.erase_and_anonymize_regions(destination.ty(&mir.local_decls, tcx).ty);
+                hinted.made_knowing(tcx, root, made).map(|_| *fn_span)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Each `flipped` link of `body`'s chains that start on a

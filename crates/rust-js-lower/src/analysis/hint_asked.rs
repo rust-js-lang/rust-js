@@ -104,6 +104,24 @@ impl<'tcx> Hinted<'tcx> {
     pub(crate) fn is_typed(&self, tcx: TyCtxt<'tcx>, owner: DefId, ty: Ty<'tcx>) -> bool {
         self.typed.contains(&typed_key(tcx, owner, ty))
     }
+
+    /// How `ty`, regions erased, made in `owner`, the root of a closure's
+    /// body, is made knowing its hint: by its maker, `counted-in` or
+    /// `knowing-in`, or wherever it's made, `typed`; `None` where it isn't.
+    /// The one answer of what its maker makes, which the lowering asks
+    /// (`made_knowing_its_hint`) and the in-place adapters of a body of MIR
+    /// alone are decided by (`decide_held`, #2631).
+    pub(crate) fn made_knowing(&self, tcx: TyCtxt<'tcx>, owner: DefId, ty: Ty<'tcx>) -> Option<&'static str> {
+        if self.counted_in.contains(&(owner, ty)) {
+            Some("counted-in")
+        } else if self.knowing_in.contains(&(owner, ty)) {
+            Some("knowing-in")
+        } else if self.is_typed(tcx, owner, ty) {
+            Some("typed")
+        } else {
+            None
+        }
+    }
 }
 
 /// What `all_bodies` ask the hint of, through generic code and libraries.

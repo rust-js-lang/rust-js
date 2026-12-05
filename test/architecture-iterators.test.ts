@@ -825,7 +825,9 @@ test("in-place adapters are decided in two stages, then read", () => {
   expect(reads.filter((read) => !read.endsWith(": made_at") && !ofOwner.has(read))).toEqual([]);
   expect(reads.filter((read) => read.endsWith(": ground_made_at"))).toEqual(["crates/rust-js-lower/src/analysis/back_stepped/locals.rs: ground_made_at"]);
   const source = read("crates/rust-js-lower/src/body_queries.rs");
-  expect(source).toMatch(/pub struct InPlace \{\n    ground: Option<IndexSet<ExprId>>,\n    held: std::cell::OnceCell<IndexSet<ExprId>>,\n\}/);
+  // And of a body of MIR alone, which has no THIR call, its MIR's calls
+  // by their span, decided in the second stage (#2631).
+  expect(source).toMatch(/pub struct InPlace \{\n    ground: Option<IndexSet<ExprId>>,\n    held: std::cell::OnceCell<IndexSet<ExprId>>,\n(    \/\/\/ [^\n]*\n)*    of_mir: bool,\n    mir_made: std::cell::OnceCell<IndexSet<Span>>,\n\}/);
   expect(source).toMatch(/\n    fn decided\(set: IndexSet<ExprId>\) -> Self \{/);
   // Its one join, each THIR call at MIR's span, and no reader of a node alone.
   const in_place = source.slice(source.indexOf("impl InPlace {"), source.search(/pub(?:\([^)]*\))? fn strip\(/));

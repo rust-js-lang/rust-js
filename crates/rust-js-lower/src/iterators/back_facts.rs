@@ -162,16 +162,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     pub fn made_knowing_its_hint(&self, ty: ty::Ty<'tcx>) -> bool {
         let ty = self.tcx.erase_and_anonymize_regions(ty.peel_refs());
         let owner = self.tcx.typeck_root_def_id(self.frame.owner);
-        let hinted = &self.krate.iterators.hinted;
-        let answer = if hinted.counted_in.contains(&(owner, ty)) {
-            "counted-in"
-        } else if hinted.knowing_in.contains(&(owner, ty)) {
-            "knowing-in"
-        } else if hinted.is_typed(self.tcx, owner, ty) {
-            "typed"
-        } else {
-            "no"
-        };
+        let answer = (self.krate.iterators.hinted.made_knowing(self.tcx, owner, ty)).unwrap_or("no");
         rust_js_program::decisions::record_typed("hint-made", answer, crate::recognition::kind_of(self.tcx, ty));
         answer != "no"
     }

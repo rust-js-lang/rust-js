@@ -405,10 +405,19 @@ pub(super) fn across_bodies<'tcx>(tcx: TyCtxt<'tcx>, bodies: &mut [super::Body<'
 /// THIR call there (`each_call_at`): two a macro's repetition writes share
 /// one, and where one is held, std's struct, both are, never one given the
 /// other's in-place form (#1791; #1671 change 3 M5).
+/// A body of MIR alone, a library's function its consumer compiles (ADR
+/// 0914), has no THIR call to hold: what it makes in place is its MIR's
+/// calls, by their span, `mir_made`, decided with the second stage of
+/// what its maker makes knowing its hint (`decide_held`, #2631); of a body
+/// of THIR, and of a build of std's structs, none.
 #[derive(Default, Clone)]
 pub struct InPlace {
     ground: Option<IndexSet<ExprId>>,
     held: std::cell::OnceCell<IndexSet<ExprId>>,
+    /// Whether the ground leaves a body of MIR alone its MIR's calls to
+    /// decide (`decided_of_mir`).
+    of_mir: bool,
+    mir_made: std::cell::OnceCell<IndexSet<Span>>,
 }
 
 impl InPlace {
@@ -416,16 +425,36 @@ impl InPlace {
         InPlace {
             ground: Some(set),
             held: std::cell::OnceCell::new(),
+            of_mir: false,
+            mir_made: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// The ground of a body of MIR alone, which has no THIR call: its
+    /// MIR's calls decided in the second stage (`decide_held`).
+    fn decided_of_mir() -> Self {
+        InPlace {
+            of_mir: true,
+            ..Self::decided(IndexSet::default())
         }
     }
 
     /// The second stage: the calls the ground made in place that are held
-    /// after all (`decide_held`).
-    fn decide_held(&self, held: IndexSet<ExprId>) {
+    /// after all (`decide_held`); and of a body of MIR alone, the calls of
+    /// its MIR made in place, by their span.
+    fn decide_held(&self, held: IndexSet<ExprId>, mir_made: IndexSet<Span>) {
         assert!(
-            self.held.set(held).is_ok(),
+            self.held.set(held).is_ok() && self.mir_made.set(mir_made).is_ok(),
             "rust-js: a body's held adapters decided twice (decide_held)"
         );
+    }
+
+    /// Of the second stage, the calls of a body of MIR alone made in place.
+    fn mir_made(&self) -> &IndexSet<Span> {
+        let Some(made) = self.mir_made.get() else {
+            panic!("rust-js: a body's in-place adapters read before the held ones are decided (decide_held)");
+        };
+        made
     }
 
     fn ground(&self) -> &IndexSet<ExprId> {
@@ -442,6 +471,7 @@ impl InPlace {
             panic!("rust-js: a body's in-place adapters read before the held ones are decided (decide_held)");
         };
         each_call_at(thir, span, |at| self.ground().contains(&at) && !held.contains(&at))
+            || self.mir_made().contains(&span)
     }
 
     /// Whether the `rev()` MIR's call at `span` makes is made in place, of

@@ -604,4 +604,28 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^unzip_of_a_chain_held_in_a_variable.rs$"],
     snapshots: true,
   },
+  {
+    name: "mir-alone-decided-as-thir",
+    breaks: "a library's generic function its consumer compiles from its MIR makes no adapter in place, its `skip(1)` std's compiled struct, whose length a `copied()`'s JS `map` keeps none of though asked: `it.len is not a function` (#2631)",
+    file: "crates/rust-js-lower/src/body_queries/in_place.rs",
+    find: "            None => super::InPlace::decided_of_mir(),\n",
+    replace: "            None => super::InPlace::decided(set),\n",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "^two crates: library_generic_hint_of_adapters_over_a_tuples_items$"],
+  },
+  {
+    name: "mir-made-whatever-its-hint",
+    breaks: "a library's generic function its consumer compiles from its MIR makes everything it makes in place, a `skip(1)` of a `take(3)` whose hint none asks too, JS's own `drop(1)`, of no back (#2631)",
+    file: "crates/rust-js-lower/src/body_queries/in_place.rs",
+    find: "                hinted.made_knowing(tcx, root, made).map(|_| *fn_span)\n",
+    replace: "                Some(*fn_span)\n",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "^two crates: library_generic_hint_of_adapters_over_a_tuples_items$"],
+  },
+  {
+    name: "mir-made-of-the-closure-not-its-root",
+    breaks: "what a closure of a library's generic function its consumer compiles makes is asked of the closure, where what's made knowing its hint is said of the function it's in, so its `skip(1)` is std's compiled struct: `it.len is not a function` (#2631)",
+    file: "crates/rust-js-lower/src/body_queries/in_place.rs",
+    find: "    let root = tcx.typeck_root_def_id(owner);\n    (mir.basic_blocks.iter())\n",
+    replace: "    let root = owner;\n    (mir.basic_blocks.iter())\n",
+    tests: ["test/crates-pairs-3.test.ts", "-t", "^two crates: library_generic_hint_of_adapters_over_a_tuples_items$"],
+  },
 ];

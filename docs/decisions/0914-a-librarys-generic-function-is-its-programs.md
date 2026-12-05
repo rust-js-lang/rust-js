@@ -2275,3 +2275,31 @@ is `["Strict"]`, and `==` of the two was `false`. Its variant's index is
 now an enum's alone. Held by test/crates/pairs/zero_sized_struct_constant_of_generic_code
 and the mutation `struct-constant-given-a-variant`.
 
+
+## Amendment: what it makes knowing its hint is made so (2026-12-06, #2631)
+
+A body the consumer compiles from the library's MIR has no THIR, so the
+in-place adapters' ground (ADR 0871), which holds THIR calls, made none of
+its adapters in place: each was std's compiled struct. But what generic
+code asks the hint of is marked made knowing it by the function that
+makes it (`hint_asked.rs`, ADR 0170), of the library's MIR as of the
+crate's THIR, and what asks the hint read the mark: `f<T: Copy>`'s `let it
+= v.iter().skip(1).copied(); it.size_hint()`, compiled here for a tuple
+`T`, which its library's JS copies by no dictionary, was
+`iterator_skip($iter(v), 1).map(copy)`, std's `Skip` under JS's own `map`,
+and `it.len()` of it threw `it.len is not a function`.
+
+**A body of MIR alone makes in place what its maker makes knowing its
+hint** (`decide_held`'s `made_knowing_of_mir`): each call of its MIR whose
+result `Hinted::made_knowing` says is made knowing its hint, by its span,
+read wherever a call is asked whether it's made in place (`InPlace::made_at`),
+so it's `$skipping($iter(v), 1)`, the library's own JS. `made_knowing`
+is the one answer of both, which `made_knowing_its_hint` asks too. Of a
+body of THIR, and of the build of std's structs, nothing changes. Held by
+the pair `library_generic_hint_of_adapters_over_a_tuples_items` (a
+`skip(1)`, a `take(2)`, a `rev()`, a filter, a map, an enumeration, a
+`step_by(2)`, in a closure, stepped after, a `skip` of a `take`, each of a
+tuple's items and of numbers', which the library's JS runs) against native
+Rust in both builds, and mutations `mir-alone-decided-as-thir`,
+`mir-made-whatever-its-hint`, `mir-made-of-the-closure-not-its-root` and
+`mir-made-unread`.
