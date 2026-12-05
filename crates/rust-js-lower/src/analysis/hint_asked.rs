@@ -90,6 +90,11 @@ pub struct Hinted<'tcx> {
     /// `asking`'s: which a library's generic code may be given an impl of,
     /// which the crate then compiles its own of (#2518).
     asking: IndexSet<DefId>,
+    /// Each type a function, by its root, makes held, std's compiled
+    /// struct, as the in-place adapters' second stage tells it
+    /// (`decide_held`'s `made_held`): never made knowing its hint by rust-js's
+    /// form there, whatever's marked of it (`made_knowing`, #2734).
+    held: std::cell::RefCell<IndexSet<(DefId, Ty<'tcx>)>>,
 }
 
 impl<'tcx> Hinted<'tcx> {
@@ -97,6 +102,14 @@ impl<'tcx> Hinted<'tcx> {
     /// (`asking`), which `instances::needed` asks of a library's calls.
     pub fn asking(&self) -> &IndexSet<DefId> {
         &self.asking
+    }
+
+    /// That `owner`, the root of a closure's body, makes `ty`, regions
+    /// erased, held, std's compiled struct: the in-place adapters' second
+    /// stage's (`decide_held`), told before anything asks `made_knowing` of
+    /// a body of THIR (#2734).
+    pub(crate) fn made_held(&self, owner: DefId, ty: Ty<'tcx>) {
+        self.held.borrow_mut().insert((owner, ty));
     }
 
     /// Whether `ty`, regions erased, of `owner`'s body, is made knowing its
@@ -111,8 +124,13 @@ impl<'tcx> Hinted<'tcx> {
     /// The one answer of what its maker makes, which the lowering asks
     /// (`made_knowing_its_hint`) and the in-place adapters of a body of MIR
     /// alone are decided by (`decide_held`, #2631).
+    /// Not of a type `owner` makes held, std's compiled struct, which
+    /// knows its hint as std's does but has no `len()` of rust-js's form: a
+    /// `skip(1)` cloned (`made_held`, #2734).
     pub(crate) fn made_knowing(&self, tcx: TyCtxt<'tcx>, owner: DefId, ty: Ty<'tcx>) -> Option<&'static str> {
-        if self.counted_in.contains(&(owner, ty)) {
+        if self.held.borrow().contains(&(owner, ty)) {
+            None
+        } else if self.counted_in.contains(&(owner, ty)) {
             Some("counted-in")
         } else if self.knowing_in.contains(&(owner, ty)) {
             Some("knowing-in")

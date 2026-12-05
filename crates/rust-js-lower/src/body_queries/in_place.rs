@@ -167,8 +167,8 @@ pub fn decide_held<'tcx>(
             crate::iterators::count_chains(recognition, (&body.thir, body.def_id), keeps_capacity);
         }
     }
-    for body in bodies {
-        let held = match (meaning, body.mir.as_ref()) {
+    let mut helds: Vec<IndexSet<ExprId>> = (bodies.iter())
+        .map(|body| match (meaning, body.mir.as_ref()) {
             (false, Some(mir)) => held_links(
                 recognition,
                 body,
@@ -176,7 +176,15 @@ pub fn decide_held<'tcx>(
                 (back_stepped, hinted, keeps_capacity),
             ),
             _ => IndexSet::default(),
-        };
+        })
+        .collect();
+    // What each function makes held, of a type it's marked to make knowing
+    // its hint, it makes held wherever it makes it (`hold_made_held`).
+    let made_held = match meaning {
+        false => hold_made_held(tcx, bodies, &mut helds, hinted),
+        true => IndexSet::default(),
+    };
+    for (body, held) in bodies.iter().zip(helds) {
         let mir_made = match body.mir.as_ref() {
             Some(mir) if body.facts.in_place_adapters.of_mir => {
                 made_knowing_of_mir(tcx, body.def_id, &mir.body, hinted)
@@ -185,6 +193,163 @@ pub fn decide_held<'tcx>(
         };
         body.facts.in_place_adapters.decide_held(held, mir_made);
     }
+    for (owner, ty) in made_held {
+        hinted.made_held(owner, ty);
+    }
+}
+
+/// Of the bodies of THIR, each type of `HELD_COMPILED`'s adapters a
+/// function, by its root, makes held, of both stages, std's compiled
+/// struct, which knows its hint as std's does, `$sizeHint`, but has no
+/// `len()` of rust-js's form, where its function's readers see it as
+/// itself, cloned, copied or lent, held by a `let`, a `Box`, an `Option`,
+/// a tuple or a closure's arguments: told to `hinted`
+/// (`Hinted::made_held`), so it never says that function makes that type
+/// knowing its hint (`made_knowing`). Not one given where it's stepped
+/// (`stepped_where_given`), an inner link of a held chain,
+/// `v.iter().skip(1).step_by(2)`'s `skip(1)`, which only the struct that
+/// holds it steps, as the marks of its type hold of its other makes. A `skip(1)` held and cloned, `let c = s.clone()`, is
+/// std's struct, but its `Skip<..>` was marked made knowing as what's
+/// asked holds it, `c.copied().size_hint()`, and the lowering asked
+/// `it.len()` of it: `it.len is not a function` (#2734). As the mark is
+/// the type's in its maker, each other call there that makes one of a
+/// type it's marked to make knowing is held too, std's struct, which knows
+/// its hint, never a JS iterator made in place whose hint was its form's:
+/// added to `helds`, from its source outward, as the held flip's links
+/// are, never one given an adapter made in place (`held_links`): one that
+/// is, which neither form can give its hint, is refused.
+fn hold_made_held<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    bodies: &[crate::Body<'tcx>],
+    helds: &mut [IndexSet<ExprId>],
+    hinted: &crate::analysis::Hinted<'tcx>,
+) -> IndexSet<(DefId, ty::Ty<'tcx>)> {
+    let of_thir = |body: &crate::Body<'tcx>| !body.facts.in_place_adapters.of_mir;
+    // What a call of `HELD_COMPILED`'s makes, regions erased.
+    let made = |thir: &Thir<'tcx>, at: ExprId| match thir[at].kind {
+        ExprKind::Call { fun, fn_span, .. } => match *thir[fun].ty.kind() {
+            ty::FnDef(callee, _) if crate::recognition::makes_held_compiled(tcx, callee, thir[at].ty) => {
+                Some((fn_span, tcx.erase_and_anonymize_regions(thir[at].ty)))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut made_held: IndexSet<(DefId, ty::Ty<'tcx>)> = IndexSet::default();
+    for (body, held) in bodies.iter().zip(helds.iter()).filter(|(body, _)| of_thir(body)) {
+        let root = tcx.typeck_root_def_id(body.def_id);
+        let ground = body.facts.in_place_adapters.ground();
+        let stepped = stepped_where_given(tcx, &body.thir);
+        for at in body.thir.exprs.indices().filter(|at| !stepped.contains(at)) {
+            if let Some((span, ty)) = made(&body.thir, at)
+                && !super::each_call_at(&body.thir, span, |call| ground.contains(&call) && !held.contains(&call))
+            {
+                made_held.insert((root, ty));
+            }
+        }
+    }
+    // Each call made in place whose type its maker makes held and is marked
+    // to make knowing its hint, held, once what it's given is held too, a
+    // chain's from its source outward, as std's struct is given none made
+    // in place (ADR 0871, `held_links`' `in_place`); each it holds so a
+    // type its maker makes held, to the fixed point.
+    let mut given_in_place: Vec<(rustc_span::Span, ty::Ty<'tcx>)> = Vec::new();
+    loop {
+        given_in_place.clear();
+        let marked = |root: DefId, ty: ty::Ty<'tcx>| {
+            made_held.contains(&(root, ty)) && hinted.made_knowing(tcx, root, ty).is_some()
+        };
+        let mut added: Vec<(DefId, ty::Ty<'tcx>)> = Vec::new();
+        for (body, held) in bodies.iter().zip(helds.iter_mut()).filter(|(body, _)| of_thir(body)) {
+            let thir = &body.thir;
+            let root = tcx.typeck_root_def_id(body.def_id);
+            let ground = body.facts.in_place_adapters.ground();
+            let lets = let_made(tcx, thir);
+            let wanted: Vec<(ExprId, ty::Ty<'tcx>)> = (thir.exprs.indices())
+                .filter(|&at| ground.contains(&at) && !held.contains(&at))
+                .filter_map(|at| made(thir, at).map(|(_, ty)| (at, ty)))
+                .filter(|&(_, ty)| marked(root, ty))
+                .collect();
+            for (at, ty) in wanted {
+                let ExprKind::Call { ref args, .. } = thir[at].kind else {
+                    continue;
+                };
+                let in_place = |given: ExprId| {
+                    let given = match thir[strip(thir, given)].kind {
+                        ExprKind::Borrow { arg, .. } => strip(thir, arg),
+                        _ => strip(thir, given),
+                    };
+                    match thir[given].kind {
+                        ExprKind::VarRef { id } => lets
+                            .get(&id)
+                            .is_some_and(|init| ground.contains(init) && !held.contains(init)),
+                        ExprKind::Call { .. } => ground.contains(&given) && !held.contains(&given),
+                        _ => false,
+                    }
+                };
+                match args.iter().any(|&arg| in_place(arg)) {
+                    true => given_in_place.push((thir[at].span, ty)),
+                    false => {
+                        held.insert(at);
+                        added.push((root, ty));
+                    }
+                }
+            }
+        }
+        if added.is_empty() {
+            break;
+        }
+        made_held.extend(added);
+    }
+    // One given what's made in place and not held, which std's struct
+    // can't be given and whose hint its form no longer knows: refused.
+    for (span, ty) in given_in_place {
+        let what = format!(
+            "a `{ty}` made of an adapter made in place where its function holds another `{ty}`, std's struct, and asks the hint of what holds one (#2734)"
+        );
+        crate::refusal::refuse(tcx, span, crate::refusal::Refused::Feature(&what));
+    }
+    made_held
+}
+
+/// Each value `thir` gives where it's stepped, or held by what steps it,
+/// never seen as itself in its function: given to a method of std's
+/// iterator traits, `skip(1).step_by(2)`'s `skip(1)`, an inner link of a
+/// chain, or a consumer's receiver, or to a function of the crate's or a
+/// library's, whose own body asks what it asks (`hold_made_held`). Not one
+/// a `let` binds, a `Box`, an `Option`, a tuple, an array, a field or a
+/// closure's arguments hold, which its function's readers see, cloned,
+/// copied or lent (#2734).
+fn stepped_where_given<'tcx>(tcx: TyCtxt<'tcx>, thir: &Thir<'tcx>) -> IndexSet<ExprId> {
+    let into_iterator = crate::recognition::std_item(tcx, crate::recognition::StdItem::IntoIterator);
+    let mut stepped = IndexSet::default();
+    for e in thir.exprs.indices() {
+        let ExprKind::Call { fun, ref args, .. } = thir[e].kind else {
+            continue;
+        };
+        let Some((callee, _)) = crate::fn_def(thir[fun].ty) else {
+            continue;
+        };
+        let steps = !crate::recognition::is_std_crate(tcx, callee)
+            || (tcx.trait_of_assoc(callee)).is_some_and(|tr| {
+                crate::recognition::is_iterator_trait(tcx, tr)
+                    || crate::recognition::is_iterator_extension(tcx, tr)
+                    || tr == into_iterator
+            });
+        if !steps {
+            continue;
+        }
+        for &arg in args.iter() {
+            // Through what lends it there, `&chain`'s borrow and the
+            // reborrow a call gives.
+            let mut given = strip(thir, arg);
+            while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = thir[given].kind {
+                given = strip(thir, arg);
+            }
+            stepped.insert(given);
+        }
+    }
+    stepped
 }
 
 /// Of a body of MIR alone, a library's function its consumer compiles

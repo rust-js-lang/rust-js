@@ -649,3 +649,43 @@ Rust's. Held by `test/corpus/hint_asked_through_an_impls_own_helper.rs`
 of an adapter no other call makes) against native Rust; mutation
 `asking-of-themselves-only`; #2512's `unresolved-own-impl-taken-to-ask`
 and `unresolved-own-ask-unseen` follow `impl_asks`.
+
+## Amendment: what its maker holds is never said made knowing (2026-12-06, #2734)
+
+What's made knowing its hint is marked by type in the function that makes
+it (`counted_in`, `knowing_in`, `typed`), and the in-place adapters
+([0871](0871-rev-is-stds.md)) are decided by call: a `skip(1)` a variable
+holds and clones, `let c = s.clone()`, is std's compiled struct, as its
+compiled `Clone` clones it. Its type was still marked, as what asks the
+hint holds it, `c.copied().size_hint()`, so the lowering took a
+`copied()` of it to know its length and asked `it.len()` of std's struct,
+which has none: `it.len is not a function`, in a generic function and in
+one of a known type alike, of a `take(2)` and a `rev()` too, where native
+Rust prints `(2, Some(2))`.
+
+**A type a function makes held, std's struct, where its readers see it as
+itself, is never said made knowing its hint there** (`Hinted::made_held`,
+told by the in-place adapters' second stage, `decide_held`'s
+`hold_made_held`, of both stages' calls by the function's root, before
+anything asks): held by a `let`, a `Box`, an `Option`, a tuple or a
+closure's arguments, cloned, copied or lent. Not one given where it's
+stepped (`stepped_where_given`): to a method of std's iterator traits, an
+inner link of a held chain, `v.iter().skip(1).step_by(2)`'s `skip(1)`,
+which only the struct that holds it steps, or to a function of the
+crate's or a library's, whose own body asks what it asks, lent there too,
+`dep::hint(&chain)`, through the borrow and the call's reborrow; so the marks of
+its type hold of its other makes. Of one seen, `made_knowing` answers none, so `size_hint()` asks
+std's struct its own hint, `$sizeHint`. As
+the mark is the type's, each other call of that function that makes one
+of a type it's marked to make knowing is held too, std's struct, from its
+source outward, never one given an adapter made in place, which is
+refused: a `skip(2)` made in place beside the held `skip(1)` was made
+JS's own `drop(2)` once unmarked, `(0, None)`. Of a body of MIR alone,
+and of the build of std's structs, nothing changes. Case
+([0262](0262-when-rust-and-js-disagree.md)): a program that threw runs as
+Rust does; no other result changes. Held by
+`test/corpus/size_hint_of_a_clone_of_a_held_adapter_over_items.rs` against
+native Rust in both builds, and mutations `made-held-unread`,
+`made-held-untold`, `made-held-of-the-closure-not-its-root`,
+`made-held-of-every-held-call`, `held-given-unseen`, `held-lent-seen`
+and `held-beside-left-in-place`.

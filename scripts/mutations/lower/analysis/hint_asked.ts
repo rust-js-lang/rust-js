@@ -422,8 +422,8 @@ export const mutations: Mutation[] = [
     name: "counted-in-its-maker-unread",
     breaks: "a `take(2)` generic code makes of its own type parameter's iterator, where its hint is asked, is JS's own `.take(2)`, `(0, None)` (#1240)",
     file: "crates/rust-js-lower/src/analysis/hint_asked.rs",
-    find: "        if self.counted_in.contains(&(owner, ty)) {\n            Some(\"counted-in\")\n",
-    replace: "        if false {\n            Some(\"counted-in\")\n",
+    find: "        } else if self.counted_in.contains(&(owner, ty)) {\n            Some(\"counted-in\")\n",
+    replace: "        } else if false {\n            Some(\"counted-in\")\n",
     tests: ["test/corpus.test.ts", "-t", "^adapter_made_in_generic_code_asked_its_hint\\.rs$"],
   },
   {
@@ -433,5 +433,13 @@ export const mutations: Mutation[] = [
     find: "        } else if self.is_typed(tcx, owner, ty) {\n",
     replace: "        } else if false {\n",
     tests: ["test/corpus.test.ts", "-t", "^std_adapter_given_to_generic_code_that_asks_its_hint.rs$"],
+  },
+  {
+    name: "made-held-unread",
+    breaks: "a type its function makes held, std's struct, a `skip(1)` cloned, is said made knowing its hint as what asks it holds it, and the lowering asks `it.len()` of a `copied()` of the clone: `it.len is not a function` (#2734)",
+    file: "crates/rust-js-lower/src/analysis/hint_asked.rs",
+    find: "        if self.held.borrow().contains(&(owner, ty)) {\n",
+    replace: "        if false {\n",
+    tests: ["test/corpus.test.ts", "-t", "^size_hint_of_a_clone_of_a_held_adapter_over_items\\.rs$"],
   },
 ];
