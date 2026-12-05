@@ -645,4 +645,21 @@ export const mutations: Mutation[] = [
     replace: "        made\n    }",
     tests: ["test/boundary-brands.test.ts", "-t", "a copy's and a const's"],
   },
+  {
+    name: "changed-type-impl-trait-unrevealed",
+    breaks: "the analysis's facts, read of THIR, name an `impl Trait` as its opaque type, which the lowering's MIR types, the type it hides, never match: `*r = pair(20)` of an `impl Copy` tuple is refused as an internal error, and a clone of an `impl Clone` `Vec` written in place, or of a `Vec` of `impl Copy` pushed to, is the value itself (#2709)",
+    file: "crates/rust-js-lower/src/copies.rs",
+    find: "    let general = crate::analysis::revealed(recognition.tcx, general);\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^impl_trait_written_through_a_mut_ref\\.rs$"],
+  },
+  {
+    name: "changed-type-impl-trait-revealed-at-its-top-alone",
+    breaks: "a fact naming an `impl Trait` inside another type, a `Vec<impl Copy>` pushed to, a `Holder<impl Copy>` whose field is written, is matched as THIR names it: the clone of the `Vec` made before is the `Vec` itself, and the copy of the `Holder` shares its `impl Copy` tuple written through a `&mut` (#2709)",
+    file: "crates/rust-js-lower/src/copies.rs",
+    find: "    let general = crate::analysis::revealed(recognition.tcx, general);\n",
+    replace:
+      "    let general = match general.kind() {\n        ty::Alias(_, ty::AliasTy { kind: ty::Opaque { .. }, .. }) => crate::analysis::revealed(recognition.tcx, general),\n        _ => general,\n    };\n",
+    tests: ["test/corpus.test.ts", "-t", "^impl_trait_written_through_a_mut_ref\\.rs$"],
+  },
 ];

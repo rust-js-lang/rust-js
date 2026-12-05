@@ -1131,11 +1131,18 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 }
 
 /// Is `ty` one of the types `general` stands for (`FnCx::instance_of`)?
+/// `general`, a fact the analysis read of THIR, the types it changes in
+/// place, names an `impl Trait` as the opaque type, `pair()`'s `impl Copy`,
+/// where `ty`, the lowering's, of MIR, is the type it hides, the tuple: it's
+/// asked of that type, revealed as MIR's are (`analysis::revealed`, #1142),
+/// so a tuple written through a `&mut` to an `impl Copy` is one changed in
+/// place, whose copies are made (#2709).
 pub(super) fn instance_of<'tcx>(
     recognition: &super::recognition::Recognition<'_, 'tcx>,
     ty: Ty<'tcx>,
     general: Ty<'tcx>,
 ) -> bool {
+    let general = crate::analysis::revealed(recognition.tcx, general);
     instance_of_in(recognition.tcx, recognition.typing_env, ty, general)
 }
 

@@ -97,3 +97,44 @@ that can panic keeps the cleanup around its call, a plain one's, an
 crates test `two crates: impl_iterator_of_a_library`. Mutations:
 `impl-trait-unrevealed` (`lower/mir.ts`) and `compiled-struct-has-its-back`
 (`lower/iterators/mir_steps/backs.ts`).
+
+## Amendment: the copy policy matches the analysis's facts as MIR names their types (2026-12-06, #2709)
+
+The analysis of what's changed in place reads THIR (`mutated_types`,
+`changed_vecs`), which names an `impl Trait` as its opaque type; the
+lowering asks the copy policy of MIR's types, revealed here. So the copy
+policy's match of a type against a fact, `copies::instance_of`, compared a
+tuple with `pair()`'s `impl Copy` and found them apart. `*r = pair(20)`,
+`pair()`'s an `impl Copy + Debug` of `(i32, i32)`, was refused as an
+internal error (#1665), its write in place asking of a type whose copies
+were left out; a struct hidden type was refused alike. Worse, where the
+written type isn't `Copy` nothing refused: of an `impl Clone` of a `Vec`
+written through a `&mut`, and of a `Vec<impl Copy>` pushed to, the clone
+made before was the value itself, and a copy of a `Holder<impl Copy>`
+whose own field is written was the object itself, each changing with it,
+wrong answers in both builds.
+
+Now `instance_of` reveals the fact, `general`, with this decision's
+`revealed`, the expansion MIR's types went through, so a fact matches
+the type the lowering asks of however deep its `impl Trait` is: a
+`Vec<impl Copy>` is a `Vec` of what it hides. Only the fact is revealed:
+a probe of the corpus's 300 cases that name an `impl` or an `async fn`
+found the type asked always MIR's, never opaque, and the walk of its
+parts, `contains_mutated`, asks of MIR's types too. The analysis keeps
+reading THIR, and the representation's `Objects` keeps its own reveal of
+the types it's asked (ADR 1218): whether a type may be an object is one
+answer, and which types are changed is the copy policy's to match. Case
+([0262](0262-when-rust-and-js-disagree.md)): results change, Rust's
+kept.
+
+Held by `impl_trait_written_through_a_mut_ref.rs` (the issue's program; a
+tuple, an array, a nested tuple, a struct of a tuple and a struct of
+numbers hidden; a generic function's at a caller's type and in generic
+code; a trait method's; in a generic struct's field written through a
+`&mut` and beside it; `mem::swap`, `mem::replace`, generic code's `&mut
+T` and a closure that took it by reference; an `impl Clone` `Vec` and a
+`Vec<impl Copy>`; copies taken before, between and after), against native
+Rust in both builds, refused before in both. Every corpus case naming an
+`impl` or an `async fn` keeps its snapshot. Mutations
+`changed-type-impl-trait-unrevealed` and
+`changed-type-impl-trait-revealed-at-its-top-alone` (`lower/copies.ts`).
