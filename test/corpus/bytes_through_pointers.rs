@@ -67,7 +67,7 @@ fn main() {
     let b = buffer.as_mut_ptr();
     unsafe {
         b.add(1).cast::<u32>().write_unaligned(0xdead_beef);
-        b.add(6).cast::<u16>().write(0x4142);
+        b.add(6).cast::<u16>().write_unaligned(0x4142);
         *b.add(5) = 7;
     }
     let negative = unsafe { b.add(1).cast::<i8>().read() };
