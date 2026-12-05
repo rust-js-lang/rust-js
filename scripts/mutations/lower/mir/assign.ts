@@ -397,8 +397,8 @@ export const mutations: Mutation[] = [
     breaks:
       "MIR's `*f = g` of a closure through a `&mut` only gives the parameter another",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "            && matches!(target.kind, js::ExprKind::Var(ref name) if *name == state.locals.names[base.local])\n",
-    replace: "            && false\n",
+    find: "                    base.projection.is_empty() && *name == state.locals.names[base.local]\n",
+    replace: "                    false && *name == state.locals.names[base.local]\n",
     tests: [
       "test/lowering.test.ts",
       "-t",
@@ -1052,5 +1052,13 @@ export const mutations: Mutation[] = [
     find: "                self.note_held_handle(state, local, &name, &value);\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^flattened_state_lent_through_what_holds_it.rs$"],
+  },
+  {
+    name: "whole-write-through-values-unrefused",
+    breaks: "`**rr = make(100)` of an `rr: &mut &mut` to a closure gives `r`, the `&mut` it goes through, the new function, and the closure keeps the old one; generic code's `**f = g` alike (#2704)",
+    file: "crates/rust-js-mir/src/assign.rs",
+    find: "            place.projection.len() > 1\n",
+    replace: "            false && place.projection.len() > 1\n",
+    tests: ["test/corpus.test.ts", "-t", "^(closure|fn)_written_whole_through_a_mut_ref_of_a_mut_ref_refused.rs$"],
   },
 ];

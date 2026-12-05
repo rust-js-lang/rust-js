@@ -3,6 +3,14 @@ import type { Mutation } from "../../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "mut-ref-to-a-function-not-callable",
+    breaks: "generic code's `f: &mut &mut F` of an `F: FnMut(..)`, a `&mut` to the function, isn't a function, so its signature is refused, \"values of type `&mut &mut F`\", where Rust calls it (#2704)",
+    file: "crates/rust-js-lower/src/representation.rs",
+    find: "            ty::Ref(_, inner, Mutability::Mut) => self.is_callable(*inner),\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_of_a_mut_ref_in_generic_code.rs$"],
+  },
+  {
     name: "unit-given-rest-not-a-list",
     breaks:
       'a variadic binding\'s rest of none, `()`, is `undefined`, spread, `called("a", ...undefined)`, which throws, not no argument (ADR 0775)',

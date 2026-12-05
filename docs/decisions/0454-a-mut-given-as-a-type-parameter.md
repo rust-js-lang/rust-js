@@ -1217,7 +1217,9 @@ writes through what comes back, and it's refused, naming the call, as
 impl writes `*self = Box::new(..)`, it stays the place.
 
 A `&mut &mut F` stays refused where it's declared, a type generic code
-doesn't support, of a closure too (#2704). And a `&mut` to a `&mut Box<dyn
+doesn't support, of a closure too (#2704; lifted since: ADR 0099's
+amendment of 2026-12-06, `called_param` naming `F` through a `&mut` at
+any depth). And a `&mut` to a `&mut Box<dyn
 FnMut>` given as a `&mut dyn Lend<F>`, whose blanket impl gives `self`
 back as the `&mut F` generic code calls, is still given back as the place:
 a `dyn`'s entry, not an argument, and so not this rule's. The metamorphic

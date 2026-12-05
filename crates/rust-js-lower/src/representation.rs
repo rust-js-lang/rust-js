@@ -201,12 +201,14 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// A JS function: a closure, a function, a `dyn Fn` and the like, or a
     /// type parameter bound by one of them, an `impl FnMut` too. A `&mut` to
     /// one is the function (ADR 0099): calling it changes what it captured,
-    /// as calling it through the `&mut` does.
+    /// as calling it through the `&mut` does. So is a `&mut` to that, at any
+    /// depth, generic code's `f: &mut &mut F` (#2704).
     pub fn is_callable(&self, ty: Ty<'tcx>) -> bool {
         let fn_trait = |id: DefId| self.tcx.fn_trait_kind_from_def_id(id).is_some();
         match ty.kind() {
             ty::Closure(..) | ty::FnDef(..) | ty::FnPtr(..) => true,
             ty::Dynamic(predicates, ..) => super::recognition::is_fn_dyn(self.tcx, predicates),
+            ty::Ref(_, inner, Mutability::Mut) => self.is_callable(*inner),
             _ if self.is_unknown(ty) => (self.declared_bounds(ty, self.typing_env.param_env).into_iter()).any(fn_trait),
             _ => false,
         }

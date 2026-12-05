@@ -1041,10 +1041,28 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         }
         // `*r = v` of a `&mut` the variable `r` is, to what's neither an object
         // nor a cell, a closure: JS would only give `r` another, so it's
-        // refused (not an alias `r` names a place by, `*outer = ..`).
+        // refused (not an alias `r` names a place by, `*outer = ..`). So
+        // too through more than one `&mut`, each the value it's to, `**f =
+        // g` of an `f: &mut &mut F` of a function-bound `F` (ADR 0099),
+        // whose JS is `f`, or the variable `*f` is an alias of (#2704).
+        let through_values = |place: mir::PlaceRef<'tcx>| {
+            place.projection.len() > 1
+                && (0..place.projection.len()).all(|at| {
+                    place.projection[at] == PlaceElem::Deref
+                        && matches!(
+                            Place::ty_from(place.local, &place.projection[..at], decls, self.tcx).ty.kind(),
+                            ty::Ref(_, pointee, ty::Mutability::Mut) if self.mut_ref_form(*pointee).is_the_value()
+                        )
+                })
+        };
         if let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()
-            && base.projection.is_empty()
-            && matches!(target.kind, js::ExprKind::Var(ref name) if *name == state.locals.names[base.local])
+            && match target.kind {
+                js::ExprKind::Var(ref name) => {
+                    base.projection.is_empty() && *name == state.locals.names[base.local]
+                        || through_values(place.as_ref())
+                }
+                _ => false,
+            }
         {
             return Err(self.unsupported(span, "assigning a whole value through a `&mut`"));
         }

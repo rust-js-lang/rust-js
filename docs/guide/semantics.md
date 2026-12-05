@@ -567,7 +567,10 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   `Box<dyn Fn()>` is `invoke(callback)`, one a boxed `&mut` holds
   `invoke(lent.value)`; and so for generic code that declares `f: &mut
   F`, which it holds as the function, `call_twice(&mut boxed)` is
-  `callTwice(boxed)` (#2698). Where `F` is also given back or in another
+  `callTwice(boxed)` (#2698), or a `&mut` to that at any depth, `f: &mut
+  &mut F`, the function too, whose write of the whole, `**f = g`, is
+  refused as `*f = g` is ([0099](../decisions/0099-mut-references.md),
+  amended, #2704). Where `F` is also given back or in another
   parameter, or bound by a trait besides its function trait, whose impl
   would be given the function (#2720), the `&mut` would have to be both
   the function and its place, and it's refused ([0454](../decisions/0454-a-mut-given-as-a-type-parameter.md), amended).

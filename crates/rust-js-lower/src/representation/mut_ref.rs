@@ -101,7 +101,7 @@ impl MutRefForm {
     /// stepping it: a JS function or a JS iterator, which what's given one
     /// may make one of; of any other form the place, never a new value made
     /// of it (#638).
-    pub(crate) fn is_the_value(self) -> bool {
+    pub fn is_the_value(self) -> bool {
         match self {
             MutRefForm::Itself => true,
             MutRefForm::Box

@@ -118,12 +118,13 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// `declared`, one of its parameters' types, calls what it's given
     /// through: `F` of `F`, and of `&mut F`, which generic code holds as
     /// the function, `f()` (ADR 0099), so what it's given for a `&mut` to
-    /// a function in a box is the function too (#2698).
+    /// a function in a box is the function too (#2698); and of a `&mut` to
+    /// that, at any depth, `&mut &mut F`, the function too (#2704).
     fn called_param(&self, def_id: DefId, declared: Ty<'tcx>) -> Option<Ty<'tcx>> {
-        let param = match *declared.kind() {
-            ty::Ref(_, param, Mutability::Mut) => param,
-            _ => declared,
-        };
+        let mut param = declared;
+        while let ty::Ref(_, pointee, Mutability::Mut) = *param.kind() {
+            param = pointee;
+        }
         let param_env = self.tcx.param_env(def_id);
         (crate::generic_facts::is_type_parameter(param)
             && (self.declared_bounds(param, param_env).into_iter())

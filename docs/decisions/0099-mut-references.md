@@ -920,3 +920,61 @@ and under every metamorphic rewrite; mutations
 `clamp-of-cells-compares-handles`, `cell-order-lt-is-gt` and
 `clamp-of-mut-char-shows-a-char`, and `clamp-of-mut-refs-given-its-helper`
 retired with the refusal it held.
+
+## Amendment: a `&mut` to a function is the function at any depth (2026-12-06, #2704)
+
+Generic code declaring `f: &mut &mut F` of an `F: FnMut(..)` was refused
+where it's declared, "values of type `&mut &mut F`", whatever it was
+given, a plain closure too; and so a `&mut &mut dyn FnMut`. A `&mut F` of
+a function-bound `F` is the function (above, and ADR 0454's #1909 and
+#2698), but `is_callable` (`representation.rs`), asked what's a JS
+function, answered of `F` and not of the `&mut F` a second `&mut` is to,
+so `unsupported_in` (`support.rs`) found no form for the outer one.
+
+Now a `&mut` to a function is a function, `is_callable` of `&mut T` being
+`T`'s, at any depth: `fn call_deep<F: FnMut(u32) -> u32>(f: &mut &mut F)
+-> u32 { f(4) }` is `function callDeep(f) { return f(4); }`, given the
+closure as it is, `callDeep(closure)`. What's given for it through a box,
+`call_deep(&mut &mut boxed)` of a `Box<dyn FnMut>`, is the function read
+through each boxed `&mut`, as ADR 0454's `called_param` names `F` of `F`,
+`&mut F` and now `&mut` to that at any depth (`mut_refs/given.rs`): so
+`call_deeper(&mut &mut lent)` of a `lent: &mut Box<..>` and a
+`&mut &mut &mut F` is `callDeeper(lent.value)`. Where `F` escapes, given
+back as a `&mut F`, the box is refused as #2698's is.
+
+A write of the whole through more than one such `&mut`, `**f = g` of
+generic code's `f: &mut &mut F`, can't be kept: each `&mut` is the
+function, which has no place JS could write, as `*f = g` of an `f: &mut F`
+has none and is refused (above). It's refused too, "assigning a whole
+value through a `&mut`" (`mir/assign.rs`): a place written whole that's
+two or more `Deref`s each through a `&mut` its form says is the value
+itself (`MutRefForm::is_the_value`), whose JS is a variable. Not one
+`Deref` of a variable that names another's place, `*rr = &mut c2` of an
+`rr = &mut r`, which writes `r`, as before. The same rule refuses a wrong
+answer found beside it, outside generic code: `**rr = make(100)` of an
+`rr: &mut &mut` to a closure gave `r`, the `&mut` it went through, the new
+function, and the closure kept the old one, printing `1` where native
+prints `100`, in both builds. A struct's field of a `&mut` to a closure
+written whole, `*h.f = g`, writes the field's in-place cell and is lost
+alike, a `$cellOf(c1)` and not a `Deref` of a variable: filed as #2740.
+
+ADR 0262's case C: results change, Rust's kept. Held by the corpus case
+`fn_mut_ref_of_a_mut_ref_in_generic_code.rs`, refused on main in both
+builds and native-equal after in both: the issue's program; `&mut &mut F`
+and `&mut &mut &mut F`; a `FnMut` with state, seen after; `Fn` bounds, of
+`&mut &mut F` and of `&mut &F`; an `FnOnce`'s given the `&mut`; a reborrow
+given on through a chain of helpers; called in a closure, inside an
+`Option`, and given back; given a closure, a function item, a `fn`
+pointer, a `Box<dyn FnMut>`'s `&mut` and one a `&mut` holds, a `&mut dyn
+FnMut` and generic code's own `&mut F`; and a `&mut &mut dyn FnMut`. The
+pair `library_fn_through_a_mut_ref_of_a_mut_ref`, a library's generic code
+given its consumer's closure, function and boxed function, was refused
+before. `fn_written_whole_through_a_mut_ref_of_a_mut_ref_refused.rs`
+(refused before at its signature) and
+`closure_written_whole_through_a_mut_ref_of_a_mut_ref_refused.rs` (the
+wrong answer before) hold the refusal. Mutations
+`mut-ref-to-a-function-not-callable`, `fn-called-param-one-mut-ref-deep`
+and `whole-write-through-values-unrefused` are new; #2698's
+`fn-mut-ref-of-f-given-its-box` and `mir-whole-assign-through-mut` are
+retargeted; all caught. A `&mut &mut
+I` of an `I: Iterator` is no function and stays as it was.
