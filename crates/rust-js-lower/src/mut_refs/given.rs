@@ -52,7 +52,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// Rearm`'s, made for what its caller holds, would be given the function
     /// and its write through lost (#2720); and no other bound's associated
     /// type, `S: Sink<Item = F>`, whose impl generic code may give it to
-    /// (#2723). Not of what isn't a function, a
+    /// (#2723). Of an `I` stepped, not called, so too of `Iterator` and its
+    /// items, `I::Item`, which aren't `I` (#2724). Not of what isn't a function, a
     /// struct an aggregate makes holding the `&mut`, which gives it back
     /// (`fn_like_sig`, #2061).
     fn only_called_param(&self, def_id: DefId, param: Ty<'tcx>) -> bool {
@@ -60,11 +61,43 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             return false;
         };
         let tcx = self.tcx;
-        let mentions = |ty: Ty<'tcx>| ty.walk().any(|part| part.as_type() == Some(param));
+        // Of an `I` stepped, not called, `Iterator` is its own trait, and
+        // its items, `I::Item`, aren't it (#2724).
+        let stepped = self.called_param(def_id, param).is_none();
+        let own_trait = |id: DefId| {
+            tcx.fn_trait_kind_from_def_id(id).is_some()
+                || stepped && crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::Iterator)
+        };
+        let mentions = |ty: Ty<'tcx>| {
+            let mut walk = ty.walk();
+            while let Some(part) = walk.next() {
+                let Some(part) = part.as_type() else {
+                    continue;
+                };
+                if let ty::Alias(
+                    _,
+                    alias @ ty::AliasTy {
+                        kind: ty::Projection { def_id },
+                        ..
+                    },
+                ) = *part.kind()
+                    && stepped
+                    && alias.self_ty() == param
+                    && own_trait(tcx.parent(def_id))
+                {
+                    walk.skip_current_subtree();
+                    continue;
+                }
+                if part == param {
+                    return true;
+                }
+            }
+            false
+        };
         let bound_as_called = |clause: ty::Clause<'tcx>| match clause.as_trait_clause() {
             Some(bound) if bound.self_ty().skip_binder() == param => {
                 let id = bound.def_id();
-                tcx.fn_trait_kind_from_def_id(id).is_some() || tcx.trait_is_auto(id) || is_sizedness(tcx, id)
+                own_trait(id) || tcx.trait_is_auto(id) || is_sizedness(tcx, id)
             }
             // Nor another's associated type, `S: Sink<Item = F>`, through
             // which its impl, made for what its caller holds, takes it
@@ -72,7 +105,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             _ => clause.as_projection_clause().is_none_or(|equal| {
                 let equal = equal.skip_binder();
                 let term = equal.projection_term;
-                (term.self_ty() != param || tcx.fn_trait_kind_from_def_id(term.trait_def_id(tcx)).is_some())
+                (term.self_ty() != param || own_trait(term.trait_def_id(tcx)))
                     && !equal.term.as_type().is_some_and(mentions)
             }),
         };
@@ -456,7 +489,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             return Ok(None);
         }
         let mut read = Vec::new();
-        let shape = self.read_through(def_id, args, declared, None, &mut read);
+        let shape = self.read_through(def_id, args, declared, (None, 0), &mut read);
         let Some(&(_, leaf)) = read.first() else {
             return Ok(None);
         };
@@ -475,19 +508,25 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
         // Its words are made only here, where it's refused: a type printed
         // forces rustc's walk of every crate's modules, which a lowering
-        // that keeps it as its caller holds it never asks (#2314).
+        // that keeps it as its caller holds it never asks (#2314). An
+        // iterator's are of a type parameter stepped, not called (#2724).
+        let called = (read.iter()).any(|&(param, _)| self.called_param(def_id, param).is_some());
+        let (calls, value) = match called {
+            true => ("calls", "the function it calls"),
+            false => ("steps", "the iterator it steps"),
+        };
         let why = match held_otherwise {
             None => format!(
-                "inside `{declared}`, which `{}` calls and gives back or takes in another parameter, or bounds by another trait (#2720) or names as another's associated type (#2723)",
+                "inside `{declared}`, which `{}` {calls} and gives back or takes in another parameter, or bounds by another trait (#2720) or names as another's associated type (#2723)",
                 self.tcx.item_name(def_id)
             ),
             Some(holder) => format!(
-                "inside `{holder}`, which holds it as its caller does where `{}` calls it",
+                "inside `{holder}`, which holds it as its caller does where `{}` {calls} it",
                 self.tcx.item_name(def_id)
             ),
         };
         let what = format!(
-            "a `{}` given for `{leaf}` {why}: what's given would have to be both the function it calls and the place a write through it changes (#2721)",
+            "a `{}` given for `{leaf}` {why}: what's given would have to be both {value} and the place a write through it changes (#2721, #2724)",
             self.instantiated(leaf, args)
         );
         Err(self.unconverted(span, crate::refusal::Crossing::BoxOnMir, &what))
@@ -498,20 +537,31 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// function-bound type parameters inside it whose caller's value JS
     /// holds apart (`called_within`), each such `F`, `&F` or `&mut F` and
     /// its type parameter put in `read`: `None` where none is; each part
-    /// by value, a tuple's, an array's, a `Vec`'s, an `Option`'s and a
-    /// `Box`'s, the value itself; else `held`, the type that holds one
-    /// otherwise, behind a reference or in a struct, `Err`.
+    /// by value, a tuple's, an array's, a `Vec`'s, an `Option`'s, a
+    /// `Box`'s and a struct's, the value itself; else `held`, the type that
+    /// holds one otherwise, behind a reference or in an enum, `Err`. Of
+    /// `boxed`, the boxes a struct's field holds it in where its caller's
+    /// type is known, `$cellOf(c)` of a `&mut` to a closure or an iterator
+    /// (#1405), which generic code holds as the value itself, a function or
+    /// an iterator, `F` bound by a function trait, `I` by `Iterator` (ADRs
+    /// 0061, 0099): each read through too (#2724).
     fn read_through(
         &self,
         def_id: DefId,
         args: ty::GenericArgsRef<'tcx>,
         declared: Ty<'tcx>,
-        held: Option<Ty<'tcx>>,
+        (held, boxed): (Option<Ty<'tcx>>, usize),
         read: &mut Vec<(Ty<'tcx>, Ty<'tcx>)>,
     ) -> Result<Option<ReadThrough>, Ty<'tcx>> {
         let tcx = self.tcx;
-        if let Some(param) = self.called_leaf(def_id, declared) {
-            let reads = self.held_reads(self.instantiated(declared, args));
+        let leaf = match self.called_leaf(def_id, declared) {
+            Some(param) => Some((param, self.held_reads(self.instantiated(declared, args)) + boxed)),
+            None => (boxed > 0)
+                .then(|| self.held_as_itself_leaf(def_id, declared))
+                .flatten()
+                .map(|param| (param, boxed)),
+        };
+        if let Some((param, reads)) = leaf {
             if reads == 0 {
                 return Ok(None);
             }
@@ -521,7 +571,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 None => Ok(Some(ReadThrough::Reads(reads))),
             };
         }
-        let each = |part: Ty<'tcx>, read: &mut Vec<_>| self.read_through(def_id, args, part, held, read);
+        let each = |part: Ty<'tcx>, read: &mut Vec<_>| self.read_through(def_id, args, part, (held, 0), read);
         match *declared.kind() {
             ty::Tuple(parts) if held.is_none() => {
                 let parts = (parts.iter())
@@ -541,15 +591,56 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             {
                 each(inner, read)
             }
+            // A struct of the crate's by value, of fields its JS keys by
+            // name or by index: each field read through, made anew (#2724).
+            // Not one that holds itself, `List<F>`'s `Option<Box<List<F>>>`,
+            // held otherwise, whose every link no shape says.
+            ty::Adt(adt, adt_args)
+                if held.is_none()
+                    && adt.is_struct()
+                    && !self.is_std(adt.did())
+                    && !self.holds_itself(adt.did())
+                    && let Some(keys) = self.struct_keys(self.instantiated(declared, args)) =>
+            {
+                let instantiated = self.instantiated(declared, args);
+                let mut fields = Vec::new();
+                for (at, field) in adt.non_enum_variant().fields.iter_enumerated() {
+                    let part = field.ty(tcx, adt_args).skip_normalization();
+                    fields.push(
+                        match self.field_boxed(def_id, (instantiated, field, part), rustc_abi::VariantIdx::ZERO, at) {
+                            FieldBox::Read(boxed) => self.read_through(def_id, args, part, (None, boxed), read)?,
+                            FieldBox::Own => None,
+                            FieldBox::Apart(param) => {
+                                read.push((param, part));
+                                return Err(declared);
+                            }
+                        },
+                    );
+                }
+                Ok(match fields.iter().any(Option::is_some) {
+                    false => None,
+                    true => Some(match keys {
+                        None => ReadThrough::Parts(fields),
+                        Some(keys) => ReadThrough::Fields(
+                            (keys.into_iter().zip(fields))
+                                .filter_map(|(key, field)| Some((key, field?)))
+                                .collect(),
+                        ),
+                    }),
+                })
+            }
             // Held otherwise: each `F` it holds, as it's held, and each a
             // type parameter's bound says its associated type is, the items
             // of an `impl IntoIterator<Item = F>`. Not one a `dyn`'s trait,
             // a projection or a function pointer names, of no value of it,
-            // a `dyn`'s entries #2706's (`dyn_given_back_through`).
+            // a `dyn`'s entries #2706's (`dyn_given_back_through`). And each
+            // a field of the crate's own type holds in its box, through its
+            // other fields (`fields_boxed`, #2724).
             _ => {
                 let held = held.or(Some(declared));
                 let env = tcx.param_env(def_id);
                 let mut walk = declared.walk();
+                let mut seen = IndexSet::default();
                 while let Some(part) = walk.next() {
                     let Some(part) = part.as_type() else {
                         continue;
@@ -564,9 +655,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     }
                     if part != declared && self.called_leaf(def_id, part).is_some() {
                         walk.skip_current_subtree();
-                        self.read_through(def_id, args, part, held, read)?;
+                        self.read_through(def_id, args, part, (held, 0), read)?;
                         continue;
                     }
+                    self.fields_boxed(def_id, args, part, held, &mut seen, read)?;
                     if !crate::generic_facts::is_type_parameter(part) {
                         continue;
                     }
@@ -576,13 +668,170 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                         .filter_map(|equal| equal.skip_binder().term.as_type());
                     for named in associated.flat_map(|term| term.walk().filter_map(|named| named.as_type())) {
                         if self.called_leaf(def_id, named).is_some() {
-                            self.read_through(def_id, args, named, held, read)?;
+                            self.read_through(def_id, args, named, (held, 0), read)?;
                         }
                     }
                 }
                 Ok(None)
             }
         }
+    }
+
+    /// Whether `adt`, a type of the crate's, holds a value of itself,
+    /// through its fields and the types of the crate's they hold, as a
+    /// list's link does, `Option<Box<List<F>>>` (`read_through`, #2724).
+    fn holds_itself(&self, adt: DefId) -> bool {
+        let tcx = self.tcx;
+        let mut work = vec![adt];
+        let mut seen: IndexSet<DefId> = IndexSet::default();
+        while let Some(id) = work.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let def = tcx.adt_def(id);
+            let identity = ty::GenericArgs::identity_for_item(tcx, id);
+            for field in def.all_fields() {
+                for part in (field.ty(tcx, identity).skip_normalization().walk()).filter_map(|part| part.as_type()) {
+                    if let ty::Adt(held, _) = *part.kind()
+                        && !self.is_std(held.did())
+                    {
+                        if held.did() == adt {
+                            return true;
+                        }
+                        work.push(held.did());
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The keys of `ty`'s fields, a struct's whose JS is an object, by
+    /// name, `Some` each; `None` of one whose JS is an array, by index.
+    /// `None` of one JS holds otherwise, or of a field keyed by a symbol,
+    /// which isn't read through (#2724).
+    fn struct_keys(&self, ty: Ty<'tcx>) -> Option<Option<Vec<String>>> {
+        match self.shape(ty) {
+            crate::Shape::Array(_) => Some(None),
+            crate::Shape::Object(fields) => (fields.iter())
+                .map(|(key, _)| key.name().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+                .map(Some),
+            crate::Shape::Other => None,
+        }
+    }
+
+    /// The boxes a field of `ty`, `field` of `variant` at `at`, `part` as
+    /// `def_id` has it, holds what its caller gives in, past those generic
+    /// code reads itself (`FieldBox`): one of a `&mut` to a closure or an
+    /// iterator in the box a field of a type parameter holds it in wherever
+    /// its type is, `$cellOf(c)` (`field_crossing`, #1405), which generic
+    /// code bound by a function trait or `Iterator` holds as the function
+    /// or the iterator itself (`in_generic_box`, ADRs 0061, 0099) (#2724).
+    fn field_boxed(
+        &self,
+        def_id: DefId,
+        (ty, field, part): (Ty<'tcx>, &ty::FieldDef, Ty<'tcx>),
+        variant: rustc_abi::VariantIdx,
+        at: rustc_abi::FieldIdx,
+    ) -> FieldBox<'tcx> {
+        let tcx = self.tcx;
+        let ty::Adt(adt, _) = *ty.kind() else {
+            return FieldBox::Read(0);
+        };
+        let mut seen = part;
+        while let ty::Ref(_, inner, Mutability::Not) = *seen.kind() {
+            seen = inner;
+        }
+        let declared = field
+            .ty(tcx, ty::GenericArgs::identity_for_item(tcx, adt.did()))
+            .skip_normalization();
+        if matches!(*seen.kind(), ty::Ref(_, _, Mutability::Mut))
+            && self.held_as_itself_leaf(def_id, seen).is_some()
+            && self.declares_box(adt.did(), declared)
+        {
+            return FieldBox::Own;
+        }
+        let Some((_, _, mut given)) = self.field_crossing(ty, variant, at) else {
+            return FieldBox::Read(0);
+        };
+        while let ty::Ref(_, inner, Mutability::Not) = *given.kind() {
+            given = inner;
+        }
+        match (self.in_generic_box(given), self.held_as_itself_leaf(def_id, part)) {
+            (false, _) => FieldBox::Read(1),
+            (true, Some(param)) => FieldBox::Apart(param),
+            (true, None) => FieldBox::Read(0),
+        }
+    }
+
+    /// Of `ty`, a part of a type `def_id`'s parameter holds otherwise,
+    /// `held`, a type of the crate's own: each of its fields' that holds a
+    /// function or an iterator generic code holds as the value in its box
+    /// (`field_boxed`), and so of each type of the crate's its fields hold,
+    /// `seen` once, `Err(held)` (`read_through`, #2724).
+    fn fields_boxed(
+        &self,
+        def_id: DefId,
+        args: ty::GenericArgsRef<'tcx>,
+        ty: Ty<'tcx>,
+        held: Option<Ty<'tcx>>,
+        seen: &mut IndexSet<Ty<'tcx>>,
+        read: &mut Vec<(Ty<'tcx>, Ty<'tcx>)>,
+    ) -> Result<(), Ty<'tcx>> {
+        let ty::Adt(adt, adt_args) = *ty.kind() else {
+            return Ok(());
+        };
+        // Of a type that holds a larger one of itself, `S<(T, T)>` in an
+        // `S<T>`, no more than so many.
+        if adt.is_union() || self.is_std(adt.did()) || seen.len() > 64 || !seen.insert(ty) {
+            return Ok(());
+        }
+        let instantiated = self.instantiated(ty, args);
+        for (variant, def) in adt.variants().iter_enumerated() {
+            for (at, field) in def.fields.iter_enumerated() {
+                let part = field.ty(self.tcx, adt_args).skip_normalization();
+                match self.field_boxed(def_id, (instantiated, field, part), variant, at) {
+                    FieldBox::Read(boxed @ 1..)
+                        if (self.called_leaf(def_id, part))
+                            .or_else(|| self.held_as_itself_leaf(def_id, part))
+                            .is_some() =>
+                    {
+                        self.read_through(def_id, args, part, (held, boxed), read)?;
+                    }
+                    FieldBox::Apart(param) => {
+                        read.push((param, part));
+                        return Err(held.unwrap_or(ty));
+                    }
+                    _ => {}
+                }
+                for inner in part.walk().filter_map(|inner| inner.as_type()) {
+                    self.fields_boxed(def_id, args, inner, held, seen, read)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The type parameter of `def_id`'s that `ty`, a part of one of its
+    /// parameters' types, is the value of where generic code holds it as
+    /// the value itself, not its box: `F`, `&F` or `&mut F` of an `F`
+    /// bound by a function trait, `Iterator` or `IntoIterator` (ADR 0061,
+    /// `is_generic_boxed`), a field's that its caller holds in a box
+    /// (`field_boxed`, #2724).
+    fn held_as_itself_leaf(&self, def_id: DefId, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let param = match *ty.kind() {
+            ty::Ref(_, param, _) => param,
+            _ => ty,
+        };
+        let tcx = self.tcx;
+        (crate::generic_facts::is_type_parameter(param)
+            && (self.declared_bounds(param, tcx.param_env(def_id)).into_iter()).any(|id| {
+                tcx.fn_trait_kind_from_def_id(id).is_some()
+                    || crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::Iterator)
+                    || crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::IntoIterator)
+            }))
+        .then_some(param)
     }
 
     /// The function-bound type parameter of `def_id`'s that `ty`, a part
@@ -598,8 +847,9 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     }
 
     /// Whether `def_id`'s code may call a value of one of `params`, type
-    /// parameters of its bound by function traits, as a function: its own
-    /// body or a closure's in it (#2721). It may where it calls one through
+    /// parameters of its bound by function traits, as a function, or step
+    /// one bound by `Iterator` (#2724): its own body or a closure's in it,
+    /// one it holds in a local or gives on as it makes it (#2721, #2724). It may where it calls one through
     /// its function trait, `f(2)`; where it makes a `dyn` of what names
     /// one; where it gives one, or what names one, to code that may rely
     /// on what it knows of it, a function whose bounds, as its call
@@ -674,8 +924,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 return true;
             }
             let body = tcx.optimized_mir(id);
-            // Each closure it makes, whose body may call one it captures.
-            for part in (body.local_decls.iter()).flat_map(|decl| decl.ty.walk().filter_map(|part| part.as_type())) {
+            // Each closure it makes, whose body may call one it captures: of
+            // its locals' types and its constants', a closure given as it's
+            // made, `map_or(0, |f| ..)`, of no local (#2724).
+            for part in (named_types(body).into_iter()).flat_map(|ty| ty.walk().filter_map(|part| part.as_type())) {
                 if let ty::Closure(closure, _) | ty::CoroutineClosure(closure, _) | ty::Coroutine(closure, _) =
                     *part.kind()
                 {
@@ -746,19 +998,23 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 /// How a value generic code takes is read through to the functions inside
 /// it it calls (`called_within`, #2721), as `$readThrough` takes it: a
 /// function through boxes read through so many of them, the parts of a
-/// tuple, each item of an array or a `Vec`, and what an `Option` holds.
+/// tuple, each item of an array or a `Vec`, and what an `Option` holds;
+/// and a struct's fields, of a function or an iterator its caller holds
+/// in a field's box (#2724).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadThrough {
     Reads(usize),
     Parts(Vec<Option<ReadThrough>>),
     Each(Box<ReadThrough>),
     Some(Box<ReadThrough>),
+    /// A struct's fields by name, each read through (#2724).
+    Fields(Vec<(String, ReadThrough)>),
 }
 
 impl ReadThrough {
     /// Its runtime code: the number of boxes read through, a list of a
-    /// tuple's parts, each `0` as it is, `{ each }` of the items and `{
-    /// some }` of what an `Option` holds.
+    /// tuple's parts, each `0` as it is, `{ each }` of the items, `{
+    /// some }` of what an `Option` holds and `{ fields }` of a struct's.
     fn code(&self) -> Expr {
         match self {
             ReadThrough::Reads(reads) => Expr::int(*reads as i128),
@@ -769,6 +1025,10 @@ impl ReadThrough {
             ),
             ReadThrough::Each(item) => Expr::object(vec![Prop::Field("each".into(), item.code())]),
             ReadThrough::Some(held) => Expr::object(vec![Prop::Field("some".into(), held.code())]),
+            ReadThrough::Fields(fields) => {
+                let fields = (fields.iter()).map(|(key, field)| Prop::Field(key.clone(), field.code()));
+                Expr::object(vec![Prop::Field("fields".into(), Expr::object(fields.collect()))])
+            }
         }
     }
 
@@ -776,6 +1036,36 @@ impl ReadThrough {
     pub fn given(&self, value: Expr) -> Expr {
         Expr::call_helper("$readThrough", vec![value, self.code()])
     }
+}
+
+/// What a field of a type of the crate's own holds what its caller gives
+/// in, as generic code has it (`field_boxed`, #2724).
+enum FieldBox<'tcx> {
+    /// So many boxes generic code doesn't read, each read through: `1` of
+    /// a closure's or an iterator's `$cellOf(c)` where generic code holds
+    /// the type parameter as the value itself.
+    Read(usize),
+    /// The box generic code reads itself, of a field it has as `&mut F`.
+    Own,
+    /// A box generic code holds as the value, `I` bound by `IntoIterator`,
+    /// of what's no value it holds so, a `&mut Vec<u32>`'s `$cellOf(v)`,
+    /// which no read through gives: refused where generic code may step it.
+    Apart(Ty<'tcx>),
+}
+
+/// Every type `body` names: its locals' and its constants', a function's
+/// a call names, `Option::map_or::<_, _, {closure}>`, among them (#2724).
+fn named_types<'tcx>(body: &rustc_middle::mir::Body<'tcx>) -> Vec<Ty<'tcx>> {
+    use rustc_middle::mir::visit::{TyContext, Visitor};
+    struct Named<'tcx>(Vec<Ty<'tcx>>);
+    impl<'tcx> Visitor<'tcx> for Named<'tcx> {
+        fn visit_ty(&mut self, ty: Ty<'tcx>, _: TyContext) {
+            self.0.push(ty);
+        }
+    }
+    let mut named = Named(Vec::new());
+    named.visit_body(body);
+    named.0
 }
 
 /// Whether trait `id` is `Sized`, `MetaSized` or `PointeeSized`, which a

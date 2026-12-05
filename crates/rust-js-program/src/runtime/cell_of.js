@@ -77,7 +77,9 @@ function $givingBack(dictionary, back) {
 // a function-bound `F` and its `&mut F` as the function: made anew with each
 // read through, as `shape` says, a number the boxes read through, a list a
 // tuple's parts, each `0` as it is, `{ each }` an array's items and `{ some }`
-// what an `Option` holds (#2721).
+// what an `Option` holds (#2721); `{ fields }` a struct's fields by name, the
+// rest as they are, of a closure or an iterator its caller holds in a field's
+// box, `$cellOf(c)` (#2724).
 function $readThrough(value, shape) {
   if (typeof shape === "number") {
     for (let i = 0; i < shape; i++) value = value.value;
@@ -85,6 +87,11 @@ function $readThrough(value, shape) {
   }
   if (Array.isArray(shape)) return shape.map((part, i) => $readThrough(value[i], part));
   if ("each" in shape) return value.map((item) => $readThrough(item, shape.each));
+  if ("fields" in shape) {
+    const made = Object.assign(Object.create(Object.getPrototypeOf(value)), value);
+    for (const [key, field] of Object.entries(shape.fields)) made[key] = $readThrough(value[key], field);
+    return made;
+  }
   return value == null ? value : $some($readThrough($someValue(value), shape.some));
 }
 

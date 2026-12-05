@@ -1,7 +1,7 @@
 // Mutations of crates/rust-js-lower/src/mut_refs/given.rs, what a type parameter is given
 // for a `&mut` to a function or an iterator (#992, #1909, #2698), what a
-// trait's entry gives back of one (#2706), and one inside another type of a
-// parameter (#2721).
+// trait's entry gives back of one (#2706), one inside another type of a
+// parameter (#2721), and one a generic struct's field holds in its box (#2724).
 import type { Mutation } from "../../../mutations";
 
 const file = "crates/rust-js-lower/src/mut_refs/given.rs";
@@ -13,6 +13,7 @@ const mutRefGivenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_to_a_generic
 const givenBack = ["test/corpus.test.ts", "-t", "^fn_box_lent_back_through_a_trait_entry.rs$"];
 const refusedCase = (name: string) => ["test/corpus.test.ts", "-t", `^${name}_refused.rs$`];
 const within = ["test/corpus.test.ts", "-t", "^fn_box_lent_inside_a_generic_parameter.rs$"];
+const inField = ["test/corpus.test.ts", "-t", "^closure_and_iterator_lent_in_a_generic_struct_field.rs$"];
 
 export const mutations: Mutation[] = [
   {
@@ -193,7 +194,7 @@ export const mutations: Mutation[] = [
   },
   {
     name: "fn-within-called-unrefused",
-    breaks: "a `&mut` to a boxed function given in a generic struct's field that generic code calls isn't refused, and is given as the place, which it calls: `h.f is not a function` (#2721)",
+    breaks: "a `&mut` to a boxed function given in a generic struct's field behind a `&mut` that generic code calls isn't refused, and is given as the place, which it calls: `f is not a function` (#2721)",
     file,
     find: "        if !self.may_call(def_id, &params) {\n",
     replace: "        if true {\n",
@@ -270,5 +271,117 @@ export const mutations: Mutation[] = [
     find: "                return given_one;\n",
     replace: "                return false;\n",
     tests: refusedCase("fn_box_lent_inside_a_parameter_given_to_a_sink"),
+  },
+  {
+    name: "fn-stepped-iterator-bound-refused",
+    breaks: "an `I: Iterator<Item = u32>` generic code steps is taken to be bound by another trait, so a `&mut` to an iterator in a generic struct's field, `Stepped<I>` by value, is refused where it's read through (#2724)",
+    file,
+    find: "                || stepped && crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::Iterator)\n",
+    replace: "                || false && stepped && crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::Iterator)\n",
+    tests: inField,
+  },
+  {
+    name: "fn-stepped-items-taken-for-it",
+    breaks: "an iterator's items in what generic code gives back, `Option<I::Item>`, are taken to give the iterator back, so a `&mut` to one in a generic struct's field is refused where it's read through (#2724)",
+    file,
+    find: "                    && alias.self_ty() == param\n",
+    replace: "                    && false && alias.self_ty() == param\n",
+    tests: inField,
+  },
+  {
+    name: "fn-within-struct-unread",
+    breaks: "a generic struct given by value is taken to hold its fields otherwise, so a `&mut` to a closure or an iterator in its field's box is refused where it's read through (#2724)",
+    file,
+    find: "                if held.is_none()\n                    && adt.is_struct()\n",
+    replace: "                if held.is_none()\n                    && false\n",
+    tests: inField,
+  },
+  {
+    name: "fn-within-tuple-struct-held-otherwise",
+    breaks: "a generic tuple struct given by value, `Pair(&mut d, 7)`, is taken to hold its fields otherwise, so a `&mut` to a closure in its field's box is refused where it's read through (#2724)",
+    file,
+    find: "            crate::Shape::Array(_) => Some(None),\n",
+    replace: "            crate::Shape::Array(_) => None,\n",
+    tests: inField,
+  },
+  {
+    name: "field-box-unread",
+    breaks: "a `&mut` to a closure or an iterator in a generic struct's field is given in the field's box, `$cellOf(c)`, which generic code calls or steps as it is: `h.f is not a function`, `it.next is not a function` (#2724)",
+    file,
+    find: "            (false, _) => FieldBox::Read(1),\n",
+    replace: "            (false, _) => FieldBox::Read(0),\n",
+    tests: inField,
+  },
+  {
+    name: "field-own-box-read-twice",
+    breaks: "a `&mut` to a closure in a field declared `&mut F`, whose box generic code reads itself, `l.f.value`, is read through before it's given too: `l.f.value is not a function` (#2724)",
+    file,
+    find: "            return FieldBox::Own;\n",
+    replace: "            return FieldBox::Read(1);\n",
+    tests: inField,
+  },
+  {
+    name: "field-box-of-a-collection-unrefused",
+    breaks: "a `&mut Vec` in a generic struct's field for an `I: IntoIterator`, which generic code holds as the value, is given in the field's box, which `into_iter()` throws of: `undefined is not a function` (#2724)",
+    file,
+    find: "            (true, Some(param)) => FieldBox::Apart(param),\n",
+    replace: "            (true, Some(_)) => FieldBox::Read(0),\n",
+    tests: refusedCase("collection_lent_in_a_generic_struct_for_an_into_iterator"),
+  },
+  {
+    name: "fields-boxed-unseen",
+    breaks: "a `&mut` to a closure in a generic struct's field behind a `&mut`, an impl's `&mut self` method, isn't seen, so it's given in the field's box, which generic code calls: `f is not a function` (#2724)",
+    file,
+    find: "                    self.fields_boxed(def_id, args, part, held, &mut seen, read)?;\n",
+    replace: "                    let _: &mut IndexSet<Ty<'tcx>> = &mut seen;\n",
+    tests: refusedCase("closure_lent_in_a_generic_struct_behind_a_reference"),
+  },
+  {
+    name: "fields-boxed-nested-unseen",
+    breaks: "a `&mut` to an iterator in a generic struct's field inside another behind a `&mut`, `&mut Outer<I>`, isn't seen, so it's given in the field's box, which generic code steps: `it.next is not a function` (#2724)",
+    file,
+    find: "                for inner in part.walk().filter_map(|inner| inner.as_type()) {\n",
+    replace: "                for inner in part.walk().filter_map(|inner| inner.as_type()).filter(|_| false) {\n",
+    tests: refusedCase("iterator_lent_in_a_generic_struct_behind_a_reference"),
+  },
+  {
+    name: "fields-boxed-apart-unrefused",
+    breaks: "a `&mut Vec` in a generic struct's field for an `I: IntoIterator` inside a `&mut Vec` isn't refused, and is given in the field's box, which `into_iter()` throws of (#2724)",
+    file,
+    find: "                        read.push((param, part));\n                        return Err(held.unwrap_or(ty));\n",
+    replace: "                        let _ = param;\n",
+    tests: refusedCase("collection_lent_in_a_generic_struct_behind_a_reference_for_an_into_iterator"),
+  },
+  {
+    name: "stepped-leaf-unseen",
+    breaks: "an `I: Iterator` generic code steps isn't taken to hold what its caller gives as the value, so a `&mut` to an iterator in a generic struct's field is given in the field's box, which it steps: `it.next is not a function` (#2724)",
+    file,
+    find: "                    || crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::Iterator)\n                    || crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::IntoIterator)\n",
+    replace: "                    || crate::recognition::is_std_def(tcx, id, crate::recognition::StdItem::IntoIterator)\n",
+    tests: inField,
+  },
+  {
+    name: "stepped-refusal-said-called",
+    breaks: "a refused `&mut` to an iterator generic code steps is said to be a function it calls (#2724)",
+    file,
+    find: "            false => (\"steps\", \"the iterator it steps\"),\n",
+    replace: "            false => (\"calls\", \"the function it calls\"),\n",
+    tests: refusedCase("iterator_lent_in_a_generic_struct_behind_a_reference"),
+  },
+  {
+    name: "fn-may-call-closures-given-on-unread",
+    breaks: "a closure generic code gives on as it makes it, `map_or(0, |mut f| f(1))`, of no local, isn't read for what it calls, so a `&mut` to a boxed function inside a `&mut Vec<F>` is given as the place the closure calls: `f is not a function` (#2724)",
+    file,
+    find: "    named.visit_body(body);\n",
+    replace: "    named.0.extend(body.local_decls.iter().map(|decl| decl.ty));\n",
+    tests: refusedCase("fn_box_lent_inside_a_mut_parameter_called_by_a_closure_given_on"),
+  },
+  {
+    name: "fn-within-struct-holding-itself-read",
+    breaks: "a generic struct given by value that holds itself, a list's `Option<Box<List<F>>>`, is read through field by field, which never ends: rustc's stack overflows (#2724)",
+    file,
+    find: "                    && !self.holds_itself(adt.did())\n",
+    replace: "",
+    tests: refusedCase("closure_lent_in_a_generic_list"),
   },
 ];

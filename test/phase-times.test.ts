@@ -86,8 +86,9 @@ test("a lowering forces no walk of every crate's modules, and a timed compile sa
   // its own, a counted `Rc` made a `dyn`, two `Rc`s compared, and an item's
   // built types ordered by their text where no two of one item tie (#2321),
   // and a function-bound `F` inside a parameter generic code keeps without
-  // calling it (#2721).
-  for (const name of ["as_ref_and_borrow_through_a_mut", "copy_mutation", "dyn_any_counted_rc", "rc_eq_by_address_first", "clone_from_generic_std_own", "fn_box_lent_inside_a_generic_parameter"]) {
+  // calling it (#2721), and a closure or an iterator in a generic struct's
+  // field read through or kept (#2724).
+  for (const name of ["as_ref_and_borrow_through_a_mut", "copy_mutation", "dyn_any_counted_rc", "rc_eq_by_address_first", "clone_from_generic_std_own", "fn_box_lent_inside_a_generic_parameter", "closure_and_iterator_lent_in_a_generic_struct_field"]) {
     expect([name, forced([join(root, "test/corpus", `${name}.rs`)], quiet)]).toEqual([name, [[]]]);
   }
   const sources = (at: string): string[] =>

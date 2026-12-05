@@ -116,4 +116,12 @@ export const mutations: Mutation[] = [
     replace: "  return value == null ? value : $readThrough($someValue(value), shape.some);\n",
     tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_inside_a_generic_parameter\\.rs$"],
   },
+  {
+    name: "read-through-fields-unread",
+    breaks: "a struct `$readThrough` is given keeps its fields as they are, a closure's or an iterator's box, `$cellOf(c)`, which generic code calls or steps: `h.f is not a function` (#2724)",
+    file: "crates/rust-js-program/src/runtime/cell_of.js",
+    find: "    for (const [key, field] of Object.entries(shape.fields)) made[key] = $readThrough(value[key], field);\n",
+    replace: "    for (const [key] of Object.entries(shape.fields)) made[key] = value[key];\n",
+    tests: ["test/corpus.test.ts", "-t", "^closure_and_iterator_lent_in_a_generic_struct_field\\.rs$"],
+  },
 ];

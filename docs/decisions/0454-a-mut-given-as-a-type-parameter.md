@@ -1385,3 +1385,68 @@ before (`fn_box_lent_inside_a_*_refused`, `fn_box_lent_as_an_iterators_items_ref
 impl is concrete code that holds what its caller holds, the nested case
 is refused too, conservatively: generic code can't tell it from a generic
 impl that calls each item. test/architecture-stopgaps.test.ts counts 54 stopgap refusals.
+
+## Amendment, 2026-12-05: a closure's or an iterator's `&mut` in a generic struct's field (#2724)
+
+#1405's field rule holds a field of a type parameter given a `&mut` to an
+object in generic code's box wherever the struct's type is, `{ f:
+$cellOf(c) }`, decided by the field's declared type, `F` of `Holder<F>`,
+which the struct leaves unbounded. Generic code bound by a function trait
+or `Iterator` holds that type parameter as the function or the iterator
+itself (ADRs 0061, 0099), decided by its own bounds, and called or stepped
+the field as it is: `h.f is not a function` and `it.next is not a
+function` where native prints `4`, `Some(1)`, `Some(2)`. Two rules gave
+one field two forms. The field's form stays #1405's, which every impl of
+the struct and the code that knows its type share; what crosses into
+generic code that holds it otherwise is converted where it's given, by
+#2721's owner (mut_refs/given.rs, `called_within`):
+
+- A struct of the crate's own given by value is read through as #2721's
+  tuples are, made anew with each field's box read (`$readThrough`'s `{
+  fields }`, a tuple struct's a list of its parts): one box of a field
+  generic code has as its type parameter `F` or `&F` whose caller's type
+  is a `&mut` to what generic code holds as the value itself, a closure,
+  a function, a `dyn`, an iterator (`field_boxed`, `in_generic_box`), and
+  the type parameter bound by a function trait, `Iterator` or
+  `IntoIterator` (`held_as_itself_leaf`). A field it has as `&mut F` it
+  reads through its box itself, `l.f.value`, of a closure's cell and a
+  boxed function's alike, and is given as it is. A `&mut Box<dyn FnMut>`
+  in a struct by value, refused by #2721, is read through so too.
+- It's read through only where generic code can only call or step it,
+  `only_called_param`: of an `I` not called, `Iterator` is its own trait
+  and `I::Item` isn't it. Where generic code never calls or steps it,
+  `may_call`, it's given as its caller holds it, `keep(h) -> Holder<F>`.
+- Else it's refused under `Crossing::BoxOnMir`, naming why: the struct
+  behind a reference, `&mut Holder<F>`, an impl's `&mut self` method
+  among them, or inside one, `&mut Outer<I>` (`fields_boxed`, each type of
+  the crate's its fields hold), an enum's variant, a struct that holds
+  itself, a list's `Option<Box<List<F>>>` (`holds_itself`), or the type parameter
+  also given back, in another parameter, or bound by another trait,
+  `IntoIterator` among them; and a `&mut Vec` in such a field for an
+  `I: IntoIterator`, which generic code holds as the value and no read of
+  its box gives (`FieldBox::Apart`). Each crashed before.
+
+Found beside it and fixed here as the same predicate: `may_call` read the
+closures a body holds in its locals, not one it gives on as it makes it,
+`map_or(0, |mut f| f(1))`, a constant operand of no local, so
+`call_last(&mut vec![&mut boxed])` of a `fn call_last<F: FnMut(u32) ->
+u32>(fs: &mut Vec<F>) -> u32` was given the place and threw `f is not a
+function`; it reads every type the body names (`named_types`), and it's
+refused as one held in a local is.
+
+Case (ADR 0262): results change, Rust's kept; D where one JS can't say.
+test/corpus/closure_and_iterator_lent_in_a_generic_struct_field.rs is new,
+against native in both builds; ten compile-fail cases beside it, each
+compiled before: `closure_lent_in_a_generic_struct_behind_a_reference_refused`,
+`iterator_lent_in_a_generic_struct_behind_a_reference_refused`,
+`closure_lent_in_a_generic_struct_given_back_refused`,
+`iterator_lent_in_a_generic_struct_given_back_refused`,
+`closure_lent_in_a_generic_enum_refused`,
+`closure_lent_in_a_generic_list_refused`,
+`iterator_lent_in_a_generic_struct_into_iterator_refused`,
+`collection_lent_in_a_generic_struct_for_an_into_iterator_refused`,
+`collection_lent_in_a_generic_struct_behind_a_reference_for_an_into_iterator_refused`,
+and `fn_box_lent_inside_a_mut_parameter_called_by_a_closure_given_on_refused`;
+`fn_box_lent_inside_a_generic_struct_refused`, whose struct by value now
+compiles, takes it behind a reference, `&mut Holder<F>`. No refusal site is new, so
+test/architecture-stopgaps.test.ts still counts 54.

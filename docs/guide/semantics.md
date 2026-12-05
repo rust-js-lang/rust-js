@@ -580,17 +580,26 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   an `F` inside another argument of the trait, `Lend<Option<F>>`, or a
   `dyn` held otherwise, `Box<dyn Lend<F>>`, it's refused (#2706).
   Given inside another type of what generic code takes by value, an
-  `Option<F>`, a tuple `(F, u32)`, a `Vec<F>`, an array or a `Box`, of an
-  `F` only called there, each `&mut` is read through where it's given,
-  made anew as nothing else holds it: `call_all(vec![&mut boxed])` is
-  `callAll($readThrough([..], { each: 1 }))` (#2721). Where generic code
-  may call it and it's held otherwise, behind a reference, `&mut Vec<F>`,
-  in a struct's field, `Holder<F>`, as an iterator's items, `impl
-  IntoIterator<Item = F>`, or `F` is also given back, in another
-  parameter, bound by another trait or another bound's associated type,
-  `S: Sink<Item = F>` (#2723), it's refused; where generic code never
-  calls it, `fn first<F: FnMut()>(v: Vec<F>) -> Option<F>`, it's given as
-  its caller holds it, the place, which its caller calls.
+  `Option<F>`, a tuple `(F, u32)`, a `Vec<F>`, an array, a `Box` or a
+  struct, of an `F` only called there, each `&mut` is read through where
+  it's given, made anew as nothing else holds it: `call_all(vec![&mut
+  boxed])` is `callAll($readThrough([..], { each: 1 }))` (#2721). So too a
+  `&mut` to a plain closure or an iterator in a generic struct's field,
+  `Holder<F>`, `Stepped<I>`, which the struct holds in its field's box
+  wherever its type is, `{ f: $cellOf(c) }` (#1405), where generic code
+  bound by a function trait or `Iterator` calls or steps the field as it
+  is: `run(Holder { f: &mut c, n: 3 })` is `run($readThrough({ f:
+  $cellOf(c), n: 3 }, { fields: { f: 1 } }))`; a field declared `&mut F`
+  generic code reads through its box itself (#2724). Where generic code
+  may call or step it and it's held otherwise, behind a reference, `&mut
+  Vec<F>`, `&mut Holder<F>`, an impl's `&mut self`, in an enum's
+  variant or a struct that holds itself, as an iterator's items, `impl IntoIterator<Item = F>`, or `F` is
+  also given back, in another parameter, bound by another trait or
+  another bound's associated type, `S: Sink<Item = F>` (#2723), it's
+  refused, as a `&mut Vec` in a struct's field for an `I: IntoIterator`
+  is (#2724); where generic code never calls it, `fn first<F: FnMut()>(v:
+  Vec<F>) -> Option<F>`, it's given as its caller holds it, the place,
+  which its caller calls.
   Given for a `T` no function trait bounds, `fn rearmed<T: Rearm>(slot:
   &mut T)`, it stays the place, which a write through replaces the box in.
   std's code rust-js writes itself, an iterator's `find` or `any`, a
