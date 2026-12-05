@@ -14,7 +14,7 @@ use crate::{Body, fn_def};
 use rust_js_program::collections::{IndexMap, IndexSet};
 use rustc_hir::def::DefKind;
 use rustc_middle::thir::{ExprId, ExprKind, Thir};
-use rustc_middle::ty::{self, Ty, TyCtxt, TypeVisitableExt};
+use rustc_middle::ty::{self, Ty, TyCtxt, TypeFoldable, TypeVisitableExt};
 use rustc_span::def_id::DefId;
 
 /// What an `Rc` points at, of those counted: each type, and every type that
@@ -151,7 +151,7 @@ impl<'tcx> Counted<'tcx> {
     /// an `F` its callers give functions, beside an `Rc<u8>` counted, the
     /// `Rc<dyn Fn>` they make of it uncounted too (#1227).
     pub fn counts(&self, tcx: TyCtxt<'tcx>, pointee: Ty<'tcx>) -> bool {
-        let pointee = tcx.erase_and_anonymize_regions(pointee);
+        let pointee = pointee_key(tcx, pointee);
         let counts = self.all
             || self.types.contains(&pointee)
             || !self.seen.contains(&pointee)
@@ -182,26 +182,25 @@ impl<'tcx> Counted<'tcx> {
     /// Is `owner`, a `Box`, an `Rc` or an `Arc` unsized to a `dyn Fn`, a
     /// function of its own, apart from every other's (`apart`, #1053)?
     pub fn own_function(&self, tcx: TyCtxt<'tcx>, owner: Ty<'tcx>) -> bool {
-        self.apart.contains(&tcx.erase_and_anonymize_regions(owner))
+        self.apart.contains(&pointee_key(tcx, owner))
     }
 
     /// Is `closure`, given `Rc::new` or `Arc::new`, a function of its own
     /// there (`rc_new_apart`, #1053)?
     pub fn own_function_given(&self, tcx: TyCtxt<'tcx>, closure: Ty<'tcx>) -> bool {
-        self.rc_new_apart.contains(&tcx.erase_and_anonymize_regions(closure))
+        self.rc_new_apart.contains(&pointee_key(tcx, closure))
     }
 
     /// Is `closure`, a closure's type, one whose copy is a place a pointer
     /// tells apart from the original (`lent_apart`, #1090)?
     pub fn copied_apart(&self, tcx: TyCtxt<'tcx>, closure: Ty<'tcx>) -> bool {
-        self.points_at_functions
-            && (self.lent_any || self.lent_apart.contains(&tcx.erase_and_anonymize_regions(closure)))
+        self.points_at_functions && (self.lent_any || self.lent_apart.contains(&pointee_key(tcx, closure)))
     }
 
     /// Is `owner`, an `Rc` or an `Arc` unsized to a `dyn Fn` a function of
     /// its own, one the crate may share before (`shared_apart`, #1053)?
     pub fn shared_before_apart(&self, tcx: TyCtxt<'tcx>, owner: Ty<'tcx>) -> bool {
-        self.shared_apart.contains(&tcx.erase_and_anonymize_regions(owner))
+        self.shared_apart.contains(&pointee_key(tcx, owner))
     }
 }
 
@@ -262,6 +261,35 @@ pub(crate) fn head<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Option<(Head, Vec<T
     }
 }
 
+/// What a type is recorded and asked by here, each `Rc`'s pointee and
+/// owner alike: its lifetimes erased, and each `impl Trait` it holds the
+/// type it hides, as rustc knows after type checking (ADR 0061). An `impl
+/// Trait` has no constructor of its own (`head`), so one kept would be
+/// every type to `counts` and none to the instances generic code's `Rc<T>`
+/// is settled by: `plain`'s `Rc<impl Fn>` counted made every `Rc<u32>`
+/// `main` makes counted, and the `Rc<T>` of the generic code it gave one
+/// to not, which formatted its cell (#2728). The one it hides is the
+/// closure's, whose `Rc` is the same.
+pub(crate) fn pointee_key<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Ty<'tcx> {
+    let ty = tcx.erase_and_anonymize_regions(ty);
+    if !ty.has_opaque_types() {
+        return ty;
+    }
+    let revealed = ty.fold_with(&mut ty::BottomUpFolder {
+        tcx,
+        ty_op: |t: Ty<'tcx>| match *t.kind() {
+            ty::Alias(_, alias) if let ty::Opaque { def_id } = alias.kind => {
+                let hidden = tcx.type_of(def_id).instantiate(tcx, alias.args).skip_normalization();
+                pointee_key(tcx, hidden)
+            }
+            _ => t,
+        },
+        lt_op: |r| r,
+        ct_op: |c| c,
+    });
+    tcx.erase_and_anonymize_regions(revealed)
+}
+
 /// May `a` and `b` be one type, a type parameter of either any type? Where
 /// either has none to compare, or both one constructor, each of what it's
 /// made of may be the other's. More than rustc's unification says may,
@@ -317,7 +345,7 @@ pub(super) fn counted_rcs<'tcx>(
     (params_may_drop, handed, drop_given): (bool, &[Ty<'tcx>], &DropGiven<'_, 'tcx>),
     runs: impl Fn(&Counted<'tcx>, Ty<'tcx>) -> bool,
 ) -> Counted<'tcx> {
-    let erased = |ty: Ty<'tcx>| tcx.erase_and_anonymize_regions(ty);
+    let erased = |ty: Ty<'tcx>| pointee_key(tcx, ty);
     let mut counted: IndexSet<Ty<'tcx>> = handed.iter().map(|&ty| erased(ty)).collect();
     // What each `Rc` and `Weak` the crate has points at.
     let mut pointees: IndexSet<Ty<'tcx>> = counted.clone();
@@ -711,10 +739,12 @@ pub(super) fn counted_rcs<'tcx>(
             let made = || {
                 let mut all = IndexSet::default();
                 for &owner in of {
-                    // Past what it can list, any type, as unseen (#2406).
-                    all.extend(
-                        instances_of(tcx, (callers, Fact::Counted { library }), pointee, owner?).listed_or_any()?,
-                    );
+                    // Past what it can list, any type, as unseen (#2406);
+                    // each keyed as what it may be is, an `impl Trait` a
+                    // caller gives the type it hides (#2728).
+                    let listed =
+                        instances_of(tcx, (callers, Fact::Counted { library }), pointee, owner?).listed_or_any()?;
+                    all.extend(listed.into_iter().map(erased));
                 }
                 Some(all)
             };
@@ -893,7 +923,7 @@ fn owned_dropping<'tcx>(
                 && pointee.has_non_region_param()
                 && owns_dropping_param(tcx, (env, &|index| given(index, pointee)), pointee)
             {
-                counted.insert(tcx.erase_and_anonymize_regions(pointee));
+                counted.insert(pointee_key(tcx, pointee));
             } else if let ty::Adt(adt, args) = *part.kind()
                 && !is_std_crate(tcx, adt.did())
             {

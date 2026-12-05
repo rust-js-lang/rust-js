@@ -121,7 +121,7 @@ export const mutations: Mutation[] = [
     breaks:
       "an `Rc` of a type parameter's value, in a crate with a destructor, isn't counted, and its drop is refused",
     file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
-    find: "                counted.insert(tcx.erase_and_anonymize_regions(pointee));\n",
+    find: "                counted.insert(pointee_key(tcx, pointee));\n",
     replace: "                let _ = pointee;\n",
     tests: [
       "test/corpus.test.ts",
@@ -606,5 +606,29 @@ export const mutations: Mutation[] = [
     find: "            || cloned.of_bare_params().any(|clone| {\n                of_mir_alone\n",
     replace: "            || cloned.of_bare_params().any(|clone| {\n                true || of_mir_alone\n",
     tests: ["test/corpus.test.ts", "-t", "^dyn_fn_address_beside_a_generic_clone.rs$"],
+  },
+  {
+    name: "rc-key-keeps-impl-trait",
+    breaks: "an `Rc<impl Fn>` counted is kept as its `impl Trait`, which has no constructor, so every `Rc` the crate makes is counted but generic code's `Rc<T>` whose callers are seen: `{:?}` of a `&Rc<u32>` there prints `[object Object]` (#2728)",
+    file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
+    find: "    if !ty.has_opaque_types() {\n        return ty;\n    }\n",
+    replace: "    if true {\n        return ty;\n    }\n",
+    tests: ["test/corpus.test.ts", "-t", "^rc_of_an_impl_trait_counted_beside_generic_formatting.rs$"],
+  },
+  {
+    name: "rc-key-reveals-one-level",
+    breaks: "an `impl Trait` is revealed one level only, so one whose hidden type holds another stays as itself, a type with no constructor, and every `Rc` beside it is counted (#2728)",
+    file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
+    find: "                pointee_key(tcx, hidden)\n",
+    replace: "                hidden\n",
+    tests: ["test/corpus.test.ts", "-t", "^rc_of_an_impl_trait_counted_beside_generic_formatting.rs$"],
+  },
+  {
+    name: "rc-instances-unkeyed",
+    breaks: "the instances a caller gives generic code's `Rc<C>` are kept as given, an `Rc<impl Debug>`'s its `impl Trait`, which counted makes every `Rc` counted but generic code's whose callers are seen (#2728)",
+    file: "crates/rust-js-lower/src/analysis/rc_counts.rs",
+    find: "                    all.extend(listed.into_iter().map(erased));\n",
+    replace: "                    all.extend(listed);\n",
+    tests: ["test/corpus.test.ts", "-t", "^rc_of_an_impl_trait_counted_beside_generic_formatting.rs$"],
   },
 ];

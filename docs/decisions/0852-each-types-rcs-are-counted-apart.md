@@ -546,3 +546,43 @@ Stack<State>`'s fields are a consumer's to make: refused there, its
 "a test build's Rc counted by ptr_eq counts no other type a field's
 parameter may be", run by Node's runner. Mutations `program-field-rc-any`
 and `library-private-field-rc-any` (`analysis/rc_counts.ts`), caught.
+
+## Amended (2026-12-05, #2728): an `impl Trait` is counted as the type it hides
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results changed, now
+Rust's. What's counted was recorded of a body's types as written, so a
+function's `Rc<impl Fn>`, counted where its closure holds a value with a
+destructor, put its `impl Trait` in `types`. That has no constructor
+(`head`), so `may_be` takes it for any type, and `counts` answered every
+`Rc` not of a pointee whose instances are seen counted: `main`'s
+`Rc::new(7u32)` was `{ value, strong, weak }`. But generic code's `Rc<T>`
+whose callers are seen (#1009, #1227) is settled by its instances, `u32`
+and the rest, none of them in `types`, so it was uncounted, and its `{:?}`
+handed `T`'s `Debug` the cell: `[object Object]` for `7`, `(undefined,
+undefined)` for `(1, 2)`, and a derived `Debug`'s `s is not iterable`. A
+generic `Rc<Slot<V>>` read its field `value` one level short. Found by
+the nightly's neighbour shuffle (47461891655), `rc_counted_where_callers_unseen.rs`
+beside `rc_of_impl_fn_returned.rs`.
+
+Every type `counted_rcs` records, and every type `Counted` is asked of, is
+now keyed by `pointee_key`: its lifetimes erased and each `impl Trait` in
+it the type it hides, `type_of` its opaque, revealed in turn where that
+hides another (`fn forwarded() -> Rc<impl Fn> { plain() }`), as rustc knows
+after type checking ([0061](0061-generic-iterators.md)). The instances a
+caller gives a generic pointee are keyed alike, so an `Rc<impl Debug>`
+given to generic code is its struct's, not a type that may be any. An
+`Rc<impl Fn>` is so one representation with the closure's `Rc` it's made
+of, counted as that is, and the crate's other `Rc`s are counted as their
+own types say. The queries are keyed too, so a lowering that asks of an
+`impl Trait` gets its hidden type's answer; no program was found where that
+side alone decides (a mutation of it survived and isn't listed).
+
+Held by `rc_of_an_impl_trait_counted_beside_generic_formatting.rs`, in both
+builds: the issue's rows, generic code's `{}` of an `Rc<D>`, `{:?}` of an
+`Rc<O>` by value, a `&&Rc<L>`, a `Vec<Rc<I>>`, an `Option<Rc<M>>`, an
+`Arc<A>`, a nested generic call, a `&dyn Debug` made of one and `{:#?}`,
+and a generic `Rc<Slot<V>>`'s field, each red before; a `Weak` upgraded,
+concrete `Rc`s, and `impl Trait`s counted and not, whose last clone drops
+what they hold where native does. Mutations `rc-key-keeps-impl-trait`,
+`rc-key-reveals-one-level` and `rc-instances-unkeyed`
+(`analysis/rc_counts.ts`), caught.
