@@ -231,3 +231,29 @@ mutations `op-assign-through-a-capture-rebound`,
 #396's `wrapping-op-assign-written-through`, #309's
 `wrapping-assigned-to-its-ref` and #1020's
 `op-assign-through-a-reference-unseen` retargeted.
+
+## Amendment (2026-12-06, #2711): an `op=` of what a call gives the `&mut` of
+
+`v[i] += Wrapping(6)` of a `Vec` was refused, "this assignment, from its
+MIR": MIR gives the `op=` `&mut *_5` of `_5 = IndexMut::index_mut(&mut
+v, i)`, a `&mut` written through (`Through`), whose JS, `$index(v, i,
+..)`, a call, was no fixed place, which the arm asked of what it writes;
+so were `*v.get_mut(i).unwrap() += ..`, a map's `*m.entry(k).or_insert(..)
++= ..`, a `VecDeque`'s and a nested `Vec`'s item, and of a part of one,
+`v[i].w += ..` (`Place`), `$index(v, i).w`. An array's `a[i]`, MIR's own
+place, and a `&mut` a variable holds were written already.
+
+What's written through a `&mut` is the object, however it's reached: it's
+read once, held where it isn't read the same twice, `const wrapping =
+$index(v, i, ..); $assign(wrapping, [..])`, before the right side runs,
+as MIR's call is. A part of one is what holds it held where it's reached,
+`fixed_place_of`, `const item = $index(v, i, ..); item.w = [..]`, as a
+number's `+=` through a call holds its place (`mir_assign_call`). A copy taken
+before keeps what it was: the analysis's #1020 rule takes `&mut *_5` as
+a `&mut *r`, written in place.
+
+Case C ([0262](0262-when-rust-and-js-disagree.md)): results change,
+Rust's kept. Held by `test/corpus/std_op_assign_through_index_mut.rs`,
+refused in both builds before and native-compared in both after, and the
+mutations `op-assign-through-a-call-refused` and
+`op-assign-of-a-part-through-a-call-refused` (`lower/mir/std_calls.ts`).

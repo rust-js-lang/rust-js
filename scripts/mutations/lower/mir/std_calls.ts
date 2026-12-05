@@ -29,6 +29,22 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^wrapping_assign_of_a_copy.rs$"],
   },
   {
+    name: "op-assign-of-a-part-through-a-call-refused",
+    breaks: "std's `op=` of a part of what a call gives the `&mut` of, `v[i].w += Wrapping(10)`'s `$index(v, i).w`, is refused, what holds it never held (#2711)",
+    file: "crates/rust-js-mir/src/std_calls.rs",
+    find: "                                        Some(place) if !fixed_place(&place) => {\n",
+    replace: "                                        Some(place) if false && !fixed_place(&place) => {\n",
+    tests: ["test/corpus.test.ts", "-t", "^std_op_assign_through_index_mut.rs$"],
+  },
+  {
+    name: "op-assign-through-a-call-refused",
+    breaks: "std's `op=` of what a call gives the `&mut` of, `v[i] += Wrapping(6)`'s `IndexMut::index_mut`, is refused as no place, though it's the object, written in place (#2711)",
+    file: "crates/rust-js-mir/src/std_calls.rs",
+    find: "                                        Some(place) => (place, true),\n",
+    replace: "                                        Some(place) if fixed_place(&place) => (place, true),\n                                        Some(_) => return Err(this.unsupported(span, \"this assignment, from its MIR\")),\n",
+    tests: ["test/corpus.test.ts", "-t", "^std_op_assign_through_index_mut.rs$"],
+  },
+  {
     name: "wrapping-assigned-to-its-ref",
     breaks:
       "a `Wrapping`'s `op=` through a `&mut` a variable holds assigns the variable, not what it points at: a caller's never changes, and MIR's borrow is a `const` assigned (#309); nor does a part a closure captured, `|| p.0 -= ..`, its variable for it given another value (#2712)",

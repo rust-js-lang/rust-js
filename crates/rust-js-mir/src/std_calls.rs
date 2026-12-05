@@ -1072,17 +1072,35 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                                 _ => None,
                             };
                             let place = match value {
-                                Value::Ref(place) | Value::Expr(place) if fixed_place(&place) => Some(place),
+                                Value::Ref(place) | Value::Expr(place) => Some(place),
                                 _ => None,
                             };
                             match super::queries::op_assigned(state, operand) {
                                 // MIR's own `&mut b0` of `b0 += ..`: the
                                 // variable, rebound (#396).
                                 super::queries::OpAssigned::Variable(of) => (Expr::var(&state.locals.names[of]), false),
-                                super::queries::OpAssigned::Place => match place {
-                                    Some(place) => (place, false),
-                                    None => return Err(this.unsupported(span, "this assignment, from its MIR")),
-                                },
+                                // A part reached through a call, `v[i].w +=
+                                // ..`'s `$index(v, i).w`: what holds it named
+                                // where it's reached, before what's given is,
+                                // as a number's `+=` holds it, so the call
+                                // runs once (#2711).
+                                super::queries::OpAssigned::Place => {
+                                    let place = match place {
+                                        Some(place) if !fixed_place(&place) => {
+                                            this.flush(state, out)?;
+                                            Some(this.fixed_place_of(place, out))
+                                        }
+                                        place => place,
+                                    };
+                                    match place {
+                                        Some(place) if fixed_place(&place) => (place, false),
+                                        _ => return Err(this.unsupported(span, "this assignment, from its MIR")),
+                                    }
+                                }
+                                // What a reference refers to, however it's
+                                // reached, `v[i] += ..`'s `$index(v, i)` of
+                                // `IndexMut`'s `&mut`: the object, held below
+                                // where it isn't read the same twice (#2711).
                                 super::queries::OpAssigned::Through => {
                                     if !this.mut_ref_form(arg_tys[0].peel_refs()).written_in_place() {
                                         return Err(this.unsupported(span, "assigning a whole value through a `&mut`"));
