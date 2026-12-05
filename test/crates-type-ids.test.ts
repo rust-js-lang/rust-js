@@ -11,14 +11,15 @@ import { buildCompiler, compiler, fixture, programFlags, run } from "./support";
 beforeAll(buildCompiler, 600_000);
 
 // A `TypeId`'s key carries the crate of each of its type's parts, one an
-// occurrence, in order, each crate's whole stable id (#2646): two crates
+// occurrence, in order, each crate's whole identity (#2646, #2616), a
+// function pointer's and a `dyn`'s parts and lifetimes too: two crates
 // named `sealed`, a program's two versions of one, each of whose `X`s
 // prints `sealed::X`. Its key listed each crate once, so `(v1::X, v2::X,
 // v1::X)` and `(v1::X, v2::X, v2::X)` were one type in JS, and natively
 // two.
 test("two types whose parts differ only in which of two crates of one name each is from have two TypeIds", () => {
   const dir = fixture("crates-type-ids-by-occurrence");
-  writeFileSync(join(dir, "sealed.rs"), "pub struct X;\n\npub struct Y;\n");
+  writeFileSync(join(dir, "sealed.rs"), "pub struct X;\n\npub struct Y;\n\npub trait T {}\n");
   writeFileSync(join(dir, "app.rs"), `use std::any::TypeId;
 
 fn same<A: 'static, B: 'static>() -> bool {
@@ -31,6 +32,9 @@ pub fn main() {
     println!("{}", same::<(v1::X, v2::Y, v1::Y), (v1::X, v2::Y, v2::Y)>());
     println!("{}", same::<Vec<(v1::X, v2::X, v1::X)>, Vec<(v1::X, v2::X, v2::X)>>());
     println!("{}", same::<(v1::X, v2::X, v1::X), (v1::X, v2::X, v1::X)>());
+    println!("{}", same::<fn(v1::X), fn(v2::X)>());
+    println!("{}", same::<Box<dyn v1::T>, Box<dyn v2::T>>());
+    println!("{}", same::<for<'a, 'b> fn(&'a v1::X, &'b v1::Y) -> &'a v1::X, for<'a, 'b> fn(&'a v1::X, &'b v1::Y) -> &'b v1::X>());
 }
 `);
   const versions = ["one", "two"];
@@ -47,7 +51,7 @@ pub fn main() {
   run(["rustc", ...programFlags("2024"), main, "-o", join(dir, "native", "program"), "--extern", `app=${join(dir, "native", "libapp.rlib")}`,
     ...versions.flatMap((version) => ["-L", `dependency=${join(dir, "native", version)}`])]);
   const native = run([join(dir, "native", "program")]);
-  expect(native).toBe("false\nfalse\nfalse\nfalse\ntrue\n");
+  expect(native).toBe("false\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\n");
   // In JS, each version a library of its own.
   const lib = (version: string) => join(dir, "js", version);
   for (const version of versions) {

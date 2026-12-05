@@ -12,7 +12,7 @@ function pointDebug_fmt(point) {
 }
 
 const pointComponent = {
-  Any: () => ({ typeId: () => "dyn_any::Point#8e24d768847e011a" }),
+  Any: () => ({ typeId: () => "dyn_any::Point#42b46803bd12b82c" }),
   name: pointComponent_name,
 };
 function pointComponent_name(point) {
@@ -27,9 +27,9 @@ function describe(value) {
   const s = value.impl.typeId() === "alloc::string::String" ? value.value : undefined;
   if (s != null) {
     return `string ${s}`;
-  } else if (value.impl.typeId() === "dyn_any::Point#8e24d768847e011a") {
+  } else if (value.impl.typeId() === "dyn_any::Point#42b46803bd12b82c") {
     const downcastRef =
-      value.impl.typeId() === "dyn_any::Point#8e24d768847e011a" ? value.value : undefined;
+      value.impl.typeId() === "dyn_any::Point#42b46803bd12b82c" ? value.value : undefined;
     return `point ${downcastRef == null ? "None" : `Some(${pointDebug_fmt(downcastRef)})`}`;
   } else {
     return "other";
@@ -53,7 +53,7 @@ function main() {
   const items = [
     { value: 5, impl: i32Any },
     { value: "s", impl: stringAny },
-    { value: { x: 1 }, impl: { typeId: () => "dyn_any::Point#8e24d768847e011a" } },
+    { value: { x: 1 }, impl: { typeId: () => "dyn_any::Point#42b46803bd12b82c" } },
     { value: 1.5, impl: { typeId: () => "f64" } },
   ];
   for (let i = 0; i < items.length; i++) {
@@ -91,7 +91,7 @@ function main() {
   }
   console.log(`${"i32" === key(3, i32Any)} ${key(3, u8Any) === "i32"}`);
   const seen = new Map();
-  seen.set("dyn_any::Point#8e24d768847e011a", "point");
+  seen.set("dyn_any::Point#42b46803bd12b82c", "point");
   seen.set("i64", "i64");
   const get = seen.get("i64");
   console.log(`${get == null ? "None" : `Some(${$debugStr(get)})`} ${seen.size}`);
@@ -101,8 +101,8 @@ function main() {
   const component = { value: { x: 2 }, impl: pointComponent };
   const any = { value: component.value, impl: component.impl.Any() };
   console.log(
-    `${component.impl.name(component.value)} ${((value) => (value == null ? "None" : `Some(${pointDebug_fmt(value)})`))(any.impl.typeId() === "dyn_any::Point#8e24d768847e011a" ? any.value : undefined)} Any { .. }`,
+    `${component.impl.name(component.value)} ${((value) => (value == null ? "None" : `Some(${pointDebug_fmt(value)})`))(any.impl.typeId() === "dyn_any::Point#42b46803bd12b82c" ? any.value : undefined)} Any { .. }`,
   );
-  console.log(`${component.impl.Any().typeId() === "dyn_any::Point#8e24d768847e011a"}`);
+  console.log(`${component.impl.Any().typeId() === "dyn_any::Point#42b46803bd12b82c"}`);
 }
 //# sourceMappingURL=case.js.map

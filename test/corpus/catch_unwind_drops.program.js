@@ -73,7 +73,7 @@ function main() {
     const result$2 = $catchUnwind(() => {
       throw $unwinding({
         value: ["payload"],
-        impl: { typeId: () => "catch_unwind_drops::Noisy#ea3a2341b3037c09", $drop: noisyDrop_drop },
+        impl: { typeId: () => "catch_unwind_drops::Noisy#bfa766d6f07e126e", $drop: noisyDrop_drop },
       });
     });
     console.log(`payload caught: ${result$2.TAG === "Err"}`);

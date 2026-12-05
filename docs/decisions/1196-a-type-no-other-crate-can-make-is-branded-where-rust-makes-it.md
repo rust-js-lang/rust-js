@@ -183,12 +183,12 @@ copies of one package could.
 
 Not changed, and listed: rustc's `StableCrateId` still keys a library's
 contract within a build (`Library::key`), which no output carries; a
-`TypeId`'s text (`std_types/any.rs`) is still of it and of rustc's type
-hash, and a Cargo build's import of a library's JS names Cargo's
-directory of it, `sealed-<-C metadata>/lib.js`: both machine-specific
-where a path dependency is outside the workspace (#2616); React's port's
-`rust-js build` names its packages, so its JS is the same in every
-directory.
+Cargo build's import of a library's JS names Cargo's directory of it,
+`sealed-<-C metadata>/lib.js`, machine-specific where a path dependency
+is outside the workspace (#2616); React's port's `rust-js build` names
+its packages, so its JS is the same in every directory. A `TypeId`'s
+text, of the `StableCrateId` and rustc's type hash until #2616, is of a
+crate's identity, as a brand's key is ([0331](0331-dyn-any.md), amended).
 
 Held by `test/cargo-workspace.test.ts`' "a brand's key is the same of
 every build of rust-js and every directory, and two versions' are two"

@@ -316,3 +316,59 @@ native Rust. Mutations `type-id-shaped-as-std-lays-it-out` and
 `unit-struct-object-like`, `rc-written-through-mut-changed-in-place`,
 `path-shape-object`, `number-shape-fields` and `never-falsy-duration`
 follow the lines beside theirs.
+
+## Amendment: a key is of no path, its crate's identity and its lifetimes (2026-12-06, #2616)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): no result changes; a
+key's text moves, the same now in every directory.
+
+An item's id carried its crate's `StableCrateId`, and a function
+pointer's, a `dyn`'s or a closure's type carried rustc's `type_id_hash`,
+itself of each item's `StableCrateId`. rustc makes that of Cargo's `-C
+metadata`, which hashes a path dependency outside the workspace by its
+directory, so the same files built in two checkouts keyed their types two
+ways: `sealed::Email#9758ad0d303e5a4f` in one, `#96d2aa04a0e60d1a` in the
+other. Not a wrong answer, each build agreeing with itself, but no output
+is to carry where its files were (ADR 1196, amended). **An item's id is
+now of its crate's identity, `recognition::crate_identity`, a brand's
+(ADR 1196, amended), in place of its `StableCrateId`, and a type that
+holds a function pointer or a `dyn` has one hash, `parts_hash`'s, of its
+items' ids, in order, and its lifetimes, in the order rustc's visitor
+meets them, its free ones erased and its bound ones numbered, as rustc's
+own hash has them: `fn(&'_ lib::Mine) -> usize#1a2b3c4d5e6f7a8b`.**
+Its name leaves those lifetimes out, `for<'a> fn(&'a str) -> &'a str` and
+`.. -> &'static str` printing alike, which is why rustc's hash was kept.
+`KeyedParts` now visits through a function pointer and a `dyn`, listing a
+`dyn`'s traits as items, its principal, its associated types and its auto
+traits, so `Box<dyn v1::T>` and `Box<dyn v2::T>`, of two crates of one
+name, are two, as `fn(v1::X)` and `fn(v2::X)` are; a type of neither
+keeps its key's form, `name#id-id`.
+
+Where keys are equal and where apart: a crate's identity is the same in
+every crate of one build that names it, the crate's own compile writing it
+in its contract and each consumer reading it there, so one type has one
+key in every crate of a program, `test/registry-crates.test.ts`' errs
+across a crate and an app among them. What an identity can't tell apart
+is two packages of one name, version and source kind with no other mark:
+two `path` packages of one name and version, or two vendored copies of
+one. Cargo refuses the first in one build, and a program that would hold
+two crates of one identity is refused, naming both
+(`recognition::refuse_shared_identities`), so no program rust-js compiles
+gives two types one key. Two such crates in two programs share keys, which
+no program sees. A crate rustc alone built is still keyed by its
+`StableCrateId`, of no path for a registry's crate, the only crates rust-js
+leaves to rustc.
+
+`test/cargo-workspace.test.ts`' "a brand's key is the same of every build
+of rust-js and every directory" gives its libraries a `TypeId` of a type of
+theirs, of a function pointer and of a `dyn` of it, built from two
+directories: red before (each key's hash moved), byte for byte the same
+after. `test/crates-type-ids.test.ts`' two `sealed`s gain `fn(v1::X)`
+against `fn(v2::X)`, `Box<dyn v1::T>` against `Box<dyn v2::T>`, and
+`for<'a, 'b> fn(&'a X, &'b Y) -> &'a X` against `.. -> &'b X`, which print
+alike, against native. 28 corpus
+cases' snapshots and the guide's example move, their keys' text alone,
+every case running as before. Mutations `type-id-item-key-of-stable-crate-id`,
+`type-id-lifetimes-unread`, `type-id-fn-pointer-parts-unvisited` and
+`type-id-dyn-traits-unkeyed` are new; `higher-ranked-by-name` and
+`type-id-key-crate-once` are retargeted.

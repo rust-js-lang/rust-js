@@ -12,12 +12,8 @@ function id(_, TAny) {
 $main(main);
 
 function main() {
-  const any$1 = {
-    typeId: () => "closure_type_ids::main::{{closure}}#9699b0789b8286accc27bdacf8206482",
-  };
-  const any = {
-    typeId: () => "closure_type_ids::main::{{closure}}#92de93ee795ad8fcba05e69791ccef26",
-  };
+  const any$1 = { typeId: () => "closure_type_ids::main::{{closure}}#52bb6c471248a844" };
+  const any = { typeId: () => "closure_type_ids::main::{{closure}}#3655195a67c950e0" };
   const a = (x) => (x + 1) >>> 0;
   const b = (x) => (x + 1) >>> 0;
   console.log(`${id(a, any) === id(b, any$1)}`);

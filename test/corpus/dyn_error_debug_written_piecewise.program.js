@@ -112,7 +112,7 @@ export const mineError = {
   Debug: () => mineDebug,
   Display: () => mineDisplay,
   source: $mineError_source,
-  typeId: () => "dyn_error_debug_written_piecewise::Mine#2f0b2e01081d46a9",
+  typeId: () => "dyn_error_debug_written_piecewise::Mine#77aac6be162ca7f6",
   description: () => "description() is deprecated; use Display",
   cause: $mineError_source,
 };
@@ -159,7 +159,7 @@ export const wrapperError = {
   Debug: () => wrapperDebug,
   Display: () => wrapperDisplay,
   source: $wrapperError_source,
-  typeId: () => "dyn_error_debug_written_piecewise::Wrapper#a5c17f3e7aa93e82",
+  typeId: () => "dyn_error_debug_written_piecewise::Wrapper#aa30f561144c1afb",
   description: () => "description() is deprecated; use Display",
   cause: $wrapperError_source,
 };

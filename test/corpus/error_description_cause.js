@@ -19,7 +19,7 @@ export const innerError = {
   Debug: () => innerDebug,
   Display: () => innerDisplay,
   source: $innerError_source,
-  typeId: () => "error_description_cause::Inner#7d65019341ca25a8",
+  typeId: () => "error_description_cause::Inner#4e103a4fd17c77a6",
   description: () => "description() is deprecated; use Display",
   cause: $innerError_source,
 };
@@ -37,7 +37,7 @@ export const outerError = {
   Debug: () => outerDebug,
   Display: () => outerDisplay,
   source: outerError_source,
-  typeId: () => "error_description_cause::Outer#020f393197c2cdcb",
+  typeId: () => "error_description_cause::Outer#ff87581250b8371d",
   description: () => "description() is deprecated; use Display",
   cause: outerError_source,
 };
@@ -58,7 +58,7 @@ export const oldError = {
   Debug: () => oldDebug,
   Display: () => oldDisplay,
   source: () => undefined,
-  typeId: () => "error_description_cause::Old#f8cd4ddaf3cc13a7",
+  typeId: () => "error_description_cause::Old#c962b55d71c39d09",
   description: oldError_description,
   cause: oldError_cause,
 };

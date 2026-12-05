@@ -281,33 +281,41 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     }
 
     /// The key a `TypeId` is, the same in every crate rust-js compiles,
-    /// whatever else each links (ADR 0331, amended, #2353, #2646, #2648):
-    /// rustc's name for the type, and of each of its parts an item of a
-    /// crate but std's names, one an occurrence, in the order rustc's
-    /// visitor finds them, the item's own id, `item_key`'s,
-    /// `lib::Pair<lib::A, lib::B>#1a2b3c4d5e6f7a8b-..-..`, as two items
-    /// may print one name: a crate linked at two versions has one path for
-    /// two types, and in one crate a struct in each of two blocks of a
-    /// function has one too. A type whose name doesn't tell it apart has
-    /// rustc's hash of it instead, which each crate agrees on as well: a
-    /// function pointer's or a `dyn`'s, and so a closure's, `{{closure}}`,
-    /// whose type holds its signature, a function pointer.
+    /// whatever else each links, and wherever its files are (ADR 0331,
+    /// amended, #2353, #2646, #2648, #2616): rustc's name for the type, and
+    /// of each of its parts an item of a crate but std's names, one an
+    /// occurrence, in the order rustc's visitor finds them, the item's own
+    /// id, `item_key`'s, `lib::Pair<lib::A, lib::B>#1a2b3c4d5e6f7a8b-..-..`,
+    /// as two items may print one name: a crate linked at two versions has
+    /// one path for two types, and in one crate a struct in each of two
+    /// blocks of a function has one too. A type that holds a function
+    /// pointer or a `dyn`, and so a closure's, `{{closure}}`, whose type
+    /// holds its signature, has one hash instead, of its items' ids and its
+    /// lifetimes, which its name leaves out: `for<'a> fn(&'a str) -> &'a
+    /// str` and `.. -> &'static str` print alike. Never rustc's
+    /// `type_id_hash`, of each item's crate's `StableCrateId`, which Cargo
+    /// makes of where a path dependency is.
     pub(crate) fn type_id_key(&self, of: Ty<'tcx>) -> String {
         let name = rustc_const_eval::util::type_name(self.tcx, of);
         let mut parts = KeyedParts {
             tcx: self.tcx,
             items: Vec::new(),
+            lifetimes: Vec::new(),
+            bound: false,
         };
-        // A name leaves out lifetimes, which tell a function pointer's or a
-        // `dyn`'s types apart, `for<'a> fn(&'a str) -> &'a str` from `..
-        // -> &'static str`.
-        if of.visit_with(&mut parts).is_break() {
-            return format!("{name}#{:x}", self.tcx.type_id_hash(of).as_u128());
+        // Its lifetimes as rustc's own hash of it has them, free ones erased
+        // and bound ones numbered, never named by where they're written.
+        let _ = self.tcx.erase_and_anonymize_regions(of).visit_with(&mut parts);
+        let ids = (parts.items.iter()).map(|&item| item_key(self.tcx, item));
+        if parts.bound {
+            let hashed: Vec<String> = ids.chain(parts.lifetimes).collect();
+            let hash = rust_js_program::stable_hash::parts_hash(hashed.iter().map(String::as_str));
+            return format!("{name}#{hash:016x}");
         }
-        if parts.items.is_empty() {
+        let ids: Vec<String> = ids.collect();
+        if ids.is_empty() {
             return name;
         }
-        let ids: Vec<String> = (parts.items.iter()).map(|&item| item_key(self.tcx, item)).collect();
         format!("{name}#{}", ids.join("-"))
     }
 
@@ -322,17 +330,18 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 }
 
 /// The id a `TypeId`'s key carries of an item a part of its type names
-/// (#2648): a hash, `parts_hash`'s, of its crate's stable id and each part
+/// (#2648): a hash, `parts_hash`'s, of its crate's identity and each part
 /// of its path within the crate, which kind of part it is, its name and its
 /// disambiguator, as rustc's `Debug` writes them. Its name alone isn't
 /// enough, and neither is the crate: `type_name` prints neither which kind
 /// a part is, `mod f` or `fn f`, nor its disambiguator, which tells a
 /// struct in one block of a function from one of its name in another, or
 /// each `const _`'s apart. Each crate that sees the item reads its path and
-/// crate alike. The crate's part is rustc's `StableCrateId`, which Cargo
-/// makes of a path dependency's path, until #2616 (#2647).
+/// crate alike. The crate's part is its identity, `crate_identity`'s, a
+/// brand's (ADR 1196, amended), never rustc's `StableCrateId`, which Cargo
+/// makes of a path dependency's path (#2616).
 fn item_key(tcx: ty::TyCtxt<'_>, item: rustc_span::def_id::DefId) -> String {
-    let krate = format!("{:016x}", tcx.stable_crate_id(item.krate).as_u64());
+    let krate = crate::recognition::crate_identity(tcx, item.krate);
     let path: Vec<String> = (tcx.def_path(item).data.iter())
         .map(|part| format!("{part:?}"))
         .collect();
@@ -344,26 +353,46 @@ fn item_key(tcx: ty::TyCtxt<'_>, item: rustc_span::def_id::DefId) -> String {
 /// naming an item of a crate `keyed_crate` keys, one an occurrence, a part
 /// repeated once each time (#2646): `Ty::walk` visits a repeated part once,
 /// so `(v1::X, v2::X, v1::X)` listed `v1` and `v2`, as `(v1::X, v2::X,
-/// v2::X)` did. Breaks at a function pointer or a `dyn`, whose key is
-/// rustc's hash of the whole.
+/// v2::X)` did. A `dyn`'s traits are items too, its principal's, its
+/// associated types' and its auto traits'. And its lifetimes, in order,
+/// which tell a function pointer's or a `dyn`'s types apart, `bound` where
+/// it holds one (#2616).
 struct KeyedParts<'tcx> {
     tcx: ty::TyCtxt<'tcx>,
     items: Vec<rustc_span::def_id::DefId>,
+    lifetimes: Vec<String>,
+    bound: bool,
 }
 
 impl<'tcx> TypeVisitor<ty::TyCtxt<'tcx>> for KeyedParts<'tcx> {
     type Result = ControlFlow<()>;
 
     fn visit_ty(&mut self, t: Ty<'tcx>) -> ControlFlow<()> {
-        let item = match t.kind() {
-            ty::FnPtr(..) | ty::Dynamic(..) => return ControlFlow::Break(()),
-            ty::Adt(adt, _) => Some(adt.did()),
-            ty::Foreign(id) | ty::FnDef(id, _) | ty::Closure(id, _) | ty::Coroutine(id, _) => Some(*id),
-            _ => None,
+        let items: Vec<rustc_span::def_id::DefId> = match t.kind() {
+            ty::FnPtr(..) => {
+                self.bound = true;
+                Vec::new()
+            }
+            ty::Dynamic(predicates, ..) => {
+                self.bound = true;
+                (predicates.iter())
+                    .map(|predicate| match predicate.skip_binder() {
+                        ty::ExistentialPredicate::Trait(t) => t.def_id,
+                        ty::ExistentialPredicate::Projection(p) => p.def_id,
+                        ty::ExistentialPredicate::AutoTrait(id) => id,
+                    })
+                    .collect()
+            }
+            ty::Adt(adt, _) => vec![adt.did()],
+            ty::Foreign(id) | ty::FnDef(id, _) | ty::Closure(id, _) | ty::Coroutine(id, _) => vec![*id],
+            _ => Vec::new(),
         };
-        if let Some(item) = item.filter(|&id| keyed_crate(self.tcx, id).is_some()) {
-            self.items.push(item);
-        }
+        (self.items).extend(items.into_iter().filter(|&id| keyed_crate(self.tcx, id).is_some()));
         t.super_visit_with(self)
+    }
+
+    fn visit_region(&mut self, r: ty::Region<'tcx>) -> ControlFlow<()> {
+        self.lifetimes.push(format!("{r:?}"));
+        ControlFlow::Continue(())
     }
 }

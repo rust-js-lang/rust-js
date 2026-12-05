@@ -710,8 +710,9 @@ fn bound_map_item(tcx: TyCtxt<'_>, id: DefId) -> Option<&'static str> {
     }
 }
 
-/// The crate whose stable id a `TypeId`'s key of an item of `id` carries,
-/// which every crate that sees it reads alike (ADR 0331, amended, #2353):
+/// The crate whose identity a `TypeId`'s key of an item of `id` carries,
+/// which every crate that sees it reads alike (ADR 0331, amended, #2353,
+/// #2616):
 /// any crate's but std's, whose paths are theirs alone in every program, as
 /// `@rust-js/std` reads a `String`'s (ADR 1054). A crate named as one of
 /// std's is, a workspace's `core` beside std's, carries its own. Whether

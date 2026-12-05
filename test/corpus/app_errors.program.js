@@ -42,7 +42,7 @@ export const appErrorError = {
   Debug: () => appErrorDebug,
   Display: () => appErrorDisplay,
   source: $appErrorError_source,
-  typeId: () => "app_errors::AppError#92fcd0519128f899",
+  typeId: () => "app_errors::AppError#2069460d48425f7d",
   description: () => "description() is deprecated; use Display",
   cause: $appErrorError_source,
 };

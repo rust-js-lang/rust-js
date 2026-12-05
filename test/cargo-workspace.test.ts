@@ -235,7 +235,9 @@ test("a brand's key is the same of every build of rust-js and every directory, a
   // The app the workspace's, the two versions path dependencies of it
   // outside the workspace, as Cargo takes no two members of one name: the
   // same files in two directories.
-  const sealed = "pub struct Email(String);\n\npub fn make(text: &str) -> Email {\n    Email(text.to_string())\n}\n\npub fn domain(email: &Email) -> usize {\n    email.0.len()\n}\n";
+  // Its `TypeId`s too, of its own type, in a function pointer and in a
+  // `dyn` (#2616).
+  const sealed = "use std::any::TypeId;\n\npub struct Email(String);\n\npub fn make(text: &str) -> Email {\n    Email(text.to_string())\n}\n\npub fn domain(email: &Email) -> usize {\n    email.0.len()\n}\n\npub fn ids() -> [TypeId; 3] {\n    [TypeId::of::<Email>(), TypeId::of::<fn(&Email) -> usize>(), TypeId::of::<Box<dyn Fn(&Email)>>()]\n}\n";
   const laid = (dir: string) => {
     mkdirSync(join(dir, "ws", "app", "src"), { recursive: true });
     writeFileSync(join(dir, "ws", "Cargo.toml"), '[workspace]\nmembers = ["app"]\nresolver = "2"\n');
@@ -276,9 +278,9 @@ test("a brand's key is the same of every build of rust-js and every directory, a
   writeFileSync(here.module, `${readFileSync(here.module, "utf8")}// another build's\n`);
   expect(await built(here)).toEqual(before);
   // The same files in another directory: each library's JS the same, byte
-  // for byte, its brands' keys too. Not yet the app's, whose imports name
-  // Cargo's directory of each library, `sealed-<its -C metadata>`, and are
-  // named in that order (#2616).
+  // for byte, its brands' keys and its `TypeId`s too (#2616). Not yet the
+  // app's, whose imports name Cargo's directory of each library,
+  // `sealed-<its -C metadata>`, and are named in that order (#2616).
   const elsewhere = await built(laid(fixture("cargo-brand-keys-elsewhere")));
   for (const version of ["sealed@0.1.0", "sealed@0.2.0"]) expect(elsewhere[version]).toBe(before[version]);
 }, 600_000);

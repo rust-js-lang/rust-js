@@ -80,7 +80,7 @@ export const readErrorError = {
   Debug: () => readErrorDebug,
   Display: () => readErrorDisplay,
   source: $readErrorError_source,
-  typeId: () => "io_error_written_piecewise::ReadError#c540a02c237b9bd3",
+  typeId: () => "io_error_written_piecewise::ReadError#08be772110202deb",
   description: () => "description() is deprecated; use Display",
   cause: $readErrorError_source,
 };

@@ -86,23 +86,20 @@ function main() {
   );
   const f = {
     value: first,
-    impl: {
-      typeId: () => "fn(&'_ alloc::string::String) -> &'_ str#ed1c8cde466dbccb8d507baa915fd230",
-    },
+    impl: { typeId: () => "fn(&'_ alloc::string::String) -> &'_ str#39a3f620e5314b25" },
   };
   console.log(
-    `${f.impl.typeId() === "fn(&'_ alloc::string::String) -> &'_ str#ed1c8cde466dbccb8d507baa915fd230"} ${f.impl.typeId() === "fn(&'_ alloc::string::String) -> &str#ea2e3c819ce8b8667695f442ee51b16e"}`,
+    `${f.impl.typeId() === "fn(&'_ alloc::string::String) -> &'_ str#39a3f620e5314b25"} ${f.impl.typeId() === "fn(&'_ alloc::string::String) -> &str#2a3dc15c4833368f"}`,
   );
   console.log(`${(made(), "Any { .. }")}`);
   const held = {
     value: { value: "h", impl: stringAsStr },
     impl: {
-      typeId: () =>
-        "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#12a6c0df11cd4999d1a7d69a30069e48",
+      typeId: () => "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#1a4b0130fbedc5f5",
     },
   };
   console.log(
-    `${held.impl.typeId() === "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#12a6c0df11cd4999d1a7d69a30069e48"} ${held.impl.typeId() === "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#d32a4afc0801b8854b276983e2ebe688"}`,
+    `${held.impl.typeId() === "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#1a4b0130fbedc5f5"} ${held.impl.typeId() === "alloc::boxed::Box<dyn dyn_any_generic::AsStr<'_, '_>>#3cfe3621a7273fb7"}`,
   );
 }
 //# sourceMappingURL=case.js.map

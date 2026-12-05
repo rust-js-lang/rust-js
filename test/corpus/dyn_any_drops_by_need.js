@@ -45,7 +45,7 @@ $main(main);
 
 function main() {
   const noisyAny = {
-    typeId: () => "dyn_any_drops_by_need::Noisy#967fcc47b603f0b2",
+    typeId: () => "dyn_any_drops_by_need::Noisy#7996be4067169721",
     $drop: noisyDrop_drop,
   };
   const _guard = ["guard"];
@@ -54,7 +54,7 @@ function main() {
     const any = boxed(["boxed"], noisyAny);
     try {
       console.log(
-        `is noisy: ${any.impl.typeId() === "dyn_any_drops_by_need::Noisy#967fcc47b603f0b2"}`,
+        `is noisy: ${any.impl.typeId() === "dyn_any_drops_by_need::Noisy#7996be4067169721"}`,
       );
     } catch (error) {
       $cleanup(() => {

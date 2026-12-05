@@ -6,17 +6,17 @@ export function entry() {
 
 const ID_ISIZE = "isize";
 
-const IDS = ["usize", "&str", "type_id_statics::A#d67bf0d9d5f3a679"];
+const IDS = ["usize", "&str", "type_id_statics::A#e0bec9f1b5d6a0ee"];
 
 function main() {
   console.log(`${ID_ISIZE === "isize"}`);
   console.log(`${ID_ISIZE === "usize"}`);
   console.log(
-    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#d67bf0d9d5f3a679"}`,
+    `${IDS[0] !== IDS[1]} ${IDS[0] === "usize"} ${IDS[2] === "type_id_statics::A#e0bec9f1b5d6a0ee"}`,
   );
   const F = [
-    "fn(fn(type_id_statics::A) -> type_id_statics::A) -> type_id_statics::A#5e8d9f4db175ed855b9894adfaa2cbb5",
-    "fn(fn() -> type_id_statics::A, type_id_statics::A) -> type_id_statics::A#559331524091399da5dcace8e2c0ab8b",
+    "fn(fn(type_id_statics::A) -> type_id_statics::A) -> type_id_statics::A#21b6d42d0d802a48",
+    "fn(fn() -> type_id_statics::A, type_id_statics::A) -> type_id_statics::A#21b6d42d0d802a48",
   ];
   console.log(`${F[0] !== F[1]}`);
 }

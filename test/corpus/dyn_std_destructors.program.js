@@ -24,7 +24,7 @@ export const dError = {
   Debug: () => dDebug,
   Display: () => dDisplay,
   source: $dError_source,
-  typeId: () => "dyn_std_destructors::D#0a0f633bb14c7b4a",
+  typeId: () => "dyn_std_destructors::D#b4a23c76f80aa0b9",
   description: () => "description() is deprecated; use Display",
   cause: $dError_source,
   $drop: dDrop_drop,
@@ -33,10 +33,10 @@ function fail(n) {
   return n > 1 ? { TAG: "Err", _0: { value: [n], impl: dError } } : { TAG: "Ok", _0: n };
 }
 function main() {
-  const dAny = { typeId: () => "dyn_std_destructors::D#0a0f633bb14c7b4a", $drop: dDrop_drop };
+  const dAny = { typeId: () => "dyn_std_destructors::D#b4a23c76f80aa0b9", $drop: dDrop_drop };
   const a = { value: [1], impl: dAny };
   try {
-    console.log(`${a.impl.typeId() === "dyn_std_destructors::D#0a0f633bb14c7b4a"}`);
+    console.log(`${a.impl.typeId() === "dyn_std_destructors::D#b4a23c76f80aa0b9"}`);
   } catch (error) {
     $cleanup(() => {
       a.impl.$drop?.(a.value);

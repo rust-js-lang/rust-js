@@ -85,19 +85,55 @@ export const mutations: Mutation[] = [
   {
     name: "higher-ranked-by-name",
     breaks:
-      "`dyn for<'a> T<'a, 'a>` and `.. T<'a, 'static>` share a `TypeId`, their name",
+      "`dyn for<'a> T<'a, 'a>` and `.. T<'a, 'static>` share a `TypeId`, their name and their items' ids, not their lifetimes too",
     file: "crates/rust-js-lower/src/std_types/any.rs",
-    find: "            ty::FnPtr(..) | ty::Dynamic(..) => return ControlFlow::Break(()),\n",
-    replace: "            ty::FnPtr(..) | ty::Dynamic(..) => None,\n",
+    find: "        if parts.bound {\n",
+    replace: "        if false {\n",
     tests: ["test/corpus.test.ts", "-t", "dyn_any_generic"],
+  },
+  {
+    name: "type-id-lifetimes-unread",
+    breaks:
+      "a function pointer's or a `dyn`'s `TypeId` is of its items' ids alone, so `for<'a, 'b> fn(&'a X, &'b Y) -> &'a X` and `.. -> &'b X`, which print alike, are one type (#2616)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "        self.lifetimes.push(format!(\"{r:?}\"));\n",
+    replace: "",
+    tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
+  },
+  {
+    name: "type-id-fn-pointer-parts-unvisited",
+    breaks:
+      "a function pointer's `TypeId` is of no part of it, so `fn(v1::X)` and `fn(v2::X)`, of two crates of one name, are one type, as rustc's own hash of it told apart (#2616)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "                self.bound = true;\n                Vec::new()\n",
+    replace: "                self.bound = true;\n                return ControlFlow::Continue(());\n",
+    tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
+  },
+  {
+    name: "type-id-dyn-traits-unkeyed",
+    breaks:
+      "a `dyn`'s `TypeId` carries no id of its traits, so `Box<dyn v1::T>` and `Box<dyn v2::T>`, of two crates of one name, are one type (#2616)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "                        ty::ExistentialPredicate::AutoTrait(id) => id,\n                    })\n                    .collect()\n",
+    replace: "                        ty::ExistentialPredicate::AutoTrait(id) => id,\n                    })\n                    .take(0)\n                    .collect()\n",
+    tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
+  },
+  {
+    name: "type-id-item-key-of-stable-crate-id",
+    breaks:
+      "an item's id in a `TypeId`'s key is of its crate's `StableCrateId`, of Cargo's `-C metadata`, which hashes where a path dependency is, so the same files built in two directories key their types two ways (#2616)",
+    file: "crates/rust-js-lower/src/std_types/any.rs",
+    find: "    let krate = crate::recognition::crate_identity(tcx, item.krate);\n",
+    replace: "    let krate = format!(\"{:016x}\", tcx.stable_crate_id(item.krate).as_u64());\n",
+    tests: ["test/cargo-workspace.test.ts", "-t", "a brand's key is the same of every build"],
   },
   {
     name: "type-id-key-crate-once",
     breaks:
       "a `TypeId`'s key lists each crate once, not each item once an occurrence, so `(v1::X, v2::X, v1::X)` and `(v1::X, v2::X, v2::X)`, of two crates of one name, are one type (#2646)",
     file: "crates/rust-js-lower/src/std_types/any.rs",
-    find: "        if let Some(item) = item.filter(|&id| keyed_crate(self.tcx, id).is_some()) {\n",
-    replace: "        if let Some(item) = item.filter(|&id| keyed_crate(self.tcx, id).is_some())\n            && !self.items.iter().any(|seen| seen.krate == item.krate)\n        {\n",
+    find: "        (self.items).extend(items.into_iter().filter(|&id| keyed_crate(self.tcx, id).is_some()));\n",
+    replace: "        for item in items.into_iter().filter(|&id| keyed_crate(self.tcx, id).is_some()) {\n            if !self.items.iter().any(|seen| seen.krate == item.krate) {\n                self.items.push(item);\n            }\n        }\n",
     tests: ["test/crates-type-ids.test.ts", "-t", "two crates of one name each is from"],
   },
   {

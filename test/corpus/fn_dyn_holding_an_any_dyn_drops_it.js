@@ -29,7 +29,7 @@ $main(main);
 
 function main() {
   const loudAny = {
-    typeId: () => "fn_dyn_holding_an_any_dyn_drops_it::Loud#bc0504174a462d72",
+    typeId: () => "fn_dyn_holding_an_any_dyn_drops_it::Loud#bb05294cb7673cf4",
     $drop: loudDrop_drop,
   };
   const held = { value: ["a"], impl: loudAny };
@@ -91,7 +91,7 @@ function main() {
     const value = $dropping(
       () => {
         console.log(
-          `is loud ${held.impl.typeId() === "fn_dyn_holding_an_any_dyn_drops_it::Loud#bc0504174a462d72"}`,
+          `is loud ${held.impl.typeId() === "fn_dyn_holding_an_any_dyn_drops_it::Loud#bb05294cb7673cf4"}`,
         );
       },
       () => {

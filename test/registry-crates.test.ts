@@ -157,7 +157,7 @@ test("a getrandom that isn't crates.io's is refused, naming the qualified versio
 // A `TypeId`'s key is the same in every crate, whatever else each links
 // (#2353): errs 0.1's `E`, boxed as a `dyn Error` by mid, which links one
 // errs, is downcast by an app that links errs 0.1 and 0.2, whose two `E`s
-// share a path. Its key carries its crate's stable id, which both read
+// share a path. Its key carries its crate's identity, which both read
 // alike, where it carried a hash only where the compile at hand linked two
 // crates of its name, and mid's box was found to be no `E` at all.
 test("a type boxed in one crate is found by a downcast in another that links its crate at two versions", () => {

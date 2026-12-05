@@ -12,10 +12,10 @@ const _ = undefined;
 
 const Shapes = {
   first() {
-    return "type_ids_of_items_printed_alike::_::T#1c3f145a75f0ceaa";
+    return "type_ids_of_items_printed_alike::_::T#99606b015ba9f26c";
   },
   second() {
-    return "type_ids_of_items_printed_alike::_::T#3a700226f0afef7d";
+    return "type_ids_of_items_printed_alike::_::T#86fbf7fb283f5937";
   },
 };
 
@@ -23,14 +23,14 @@ const _$1 = undefined;
 
 function f() {
   return [
-    "type_ids_of_items_printed_alike::f::S#a84918b58a22ede8",
+    "type_ids_of_items_printed_alike::f::S#e286693cc137ba7e",
     "type_ids_of_items_printed_alike::f::S",
   ];
 }
 
 function blocks() {
-  const first = "type_ids_of_items_printed_alike::blocks::S#309120a39ace4c6b";
-  const second = "type_ids_of_items_printed_alike::blocks::S#393a49a39fb5bfc0";
+  const first = "type_ids_of_items_printed_alike::blocks::S#00747d77d42b9249";
+  const second = "type_ids_of_items_printed_alike::blocks::S#091ea677d914b89e";
   return [first, second];
 }
 
@@ -42,7 +42,7 @@ function main() {
   console.log(`const _: ${Shapes.first() === Shapes.second()}`);
   const [inFn, name] = f();
   console.log(
-    `${name} and type_ids_of_items_printed_alike::f::S: ${inFn === "type_ids_of_items_printed_alike::f::S#bd25ed9db9df80be"}`,
+    `${name} and type_ids_of_items_printed_alike::f::S: ${inFn === "type_ids_of_items_printed_alike::f::S#74a0f5bbe009757c"}`,
   );
   console.log("itself: true");
 }
