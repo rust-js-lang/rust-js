@@ -368,3 +368,39 @@ the crate before it, two budgets, where on 11-23 it came 11 s after.
   scripts/crater.ts.
 
 `asking` is 17.
+
+## Amendment: both runs bound quickcheck's tries a property (#2713)
+
+On 2 nightlies of 8 (46610535678, 47380804861) itertools'
+specializations.rs ran past its 1,200 s as JS, and three or four of its
+properties, `combinations`, `combinations_with_replacement`,
+`permutations` and `iproduct`, were still running at 120 s when run
+again alone: `timed out`, each counted a wrong answer. Nothing had
+changed. quickcheck (0.9's and 1.0's `quicktest`) tries cases until
+`QUICKCHECK_TESTS` of them pass or it has tried `QUICKCHECK_MAX_TESTS`,
+10,000 unset, the cases a property discards counted too. Each `Vec`'s
+length and each unsigned integer is drawn below the generator's size,
+100, so `combinations(a: Vec<u8>, n: u8)`, which discards unless `n <= 3
+&& a.len() <= 8`, keeps 0.36% of its cases: its 20 took about 5,556
+tries, each a fresh `Vec` of about 50 random bytes. Natively that is
+0.1 s. As JS, run alone on a quiet 15-core M-series Mac (2026-12-06,
+three runs each), it was 62, 95 and 71 s for `combinations`, 66, 61 and
+60 s for `combinations_with_replacement`, 66, 42 and 41 s for
+`permutations` (the tries are random) and 18 to 23 s for `iproduct`
+(3.3% kept); the whole file took 233 s. A GitHub runner has 4 cores, each
+slower, and runs a crate's reruns `atOnce("test")` at a time beside
+another crate's build, so 120 s was within reach of an ordinary night.
+
+- **Both runs try at most 2,000 cases a property** (`bothRuns`,
+  `QUICKCHECK_MAX_TESTS`), a fifth of quickcheck's 10,000, as 20 cases
+  are a fifth of its 100. A property that discards little runs as it
+  did; one that discards nearly all passes fewer cases, `combinations`
+  about 7, in both runs alike, so native and JS still run one program.
+  The same Mac ran each of the three in 20 to 21 s, nine runs, and the
+  whole file in 142 s. The generator's size is left at 100: a smaller one
+  would change every property's inputs, not only the tries of the few
+  that discard; and a longer budget for a test run again alone, or the
+  reruns one at a time, would only make room for work the comparison
+  doesn't need, and leave the file's own 1,200 s as near.
+
+`asking` is 18.

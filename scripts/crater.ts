@@ -83,8 +83,15 @@ const pastBudget = "rust-js's Crater: timed out after";
  * JS runs far slower than native does. itertools' quick.rs and
  * specializations.rs, whose properties ran for real once getrandom did
  * (f19e64f17), each ran past its 1,200 s as JS on CI, none of their
- * tests said (#2460). Read by both through `std::env::var`. */
-export const bothRuns: Record<string, string> = { QUICKCHECK_TESTS: "20" };
+ * tests said (#2460). Read by both through `std::env::var`. And its
+ * tries a property, a fifth of its 10,000 as 20 is of its 100: it tries
+ * cases until that many pass or it has tried `QUICKCHECK_MAX_TESTS`, those
+ * it discards too, each drawn anew. specializations.rs' `combinations`
+ * keeps 0.36% of its cases (`n <= 3 && a.len() <= 8`, each drawn below
+ * 100), so its 20 were about 5,556 tries, 62 to 95 s as JS alone on a
+ * 15-core Mac where native takes 0.1 s, 20 s at 2,000, and past the 120 s
+ * of a test run again alone on a loaded runner, 2 nights of 8 (#2713). */
+export const bothRuns: Record<string, string> = { QUICKCHECK_TESTS: "20", QUICKCHECK_MAX_TESTS: "2000" };
 
 /** What a crate's tests did: natively, and as JS, each test cut from its
  * build with why; and each test that passed natively and, not cut, didn't
@@ -391,8 +398,9 @@ async function source(crate: Crate): Promise<string | { problem: string }> {
  * before said with that function's reason (#1420). 17: quickcheck's
  * cases a property the same, fewer, in both runs (`bothRuns`), and a JS run
  * past its budget each unsaid test run again alone, one past its own
- * timed out (`afterTimeout`, #2460). */
-const asking = 17;
+ * timed out (`afterTimeout`, #2460). 18: quickcheck's tries a property
+ * bounded in both runs, 2,000, those it discards too (#2713). */
+const asking = 18;
 
 /** What a crate's kept verdict is of, beside its release and the
  * compiler's build: the features its row names, how the Crater asks, and

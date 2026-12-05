@@ -466,11 +466,30 @@ test("a run past its budget runs each test it didn't say again alone, one past i
 test("q::spins", () => { for (;;) {} });
 test("q::slow", () => { const end = Date.now() + 300; while (Date.now() < end) {} });
 test("q::said", () => {});
-test("q::cases", () => { const { QUICKCHECK_TESTS: cases } = process.env; if (cases !== ${JSON.stringify(bothRuns.QUICKCHECK_TESTS)}) throw new Error("no"); });
+test("q::cases", () => { if (Object.entries(${JSON.stringify(bothRuns)}).some(([name, value]) => process.env[name] !== value)) throw new Error("no"); });
 `);
   const outcomes = await afterTimeout({ "q::said": "ok" }, join(dir, "target"), since, dir, 3);
   expect(outcomes).toEqual({ "q::said": "ok", "q::spins": "timed out: after 3 s, run alone", "q::slow": "ok", "q::cases": "ok" });
   rmSync(dir, { recursive: true, force: true });
+});
+
+// quickcheck tries a property's cases until it has passed QUICKCHECK_TESTS
+// of them or tried QUICKCHECK_MAX_TESTS, those it discards too, the larger
+// of the two (`quicktest`; 100 and 10,000 where unset). itertools'
+// specializations.rs keeps 0.36% of `combinations`' cases, `n <= 3 &&
+// a.len() <= 8`, each drawn below the generator's size, 100: its 20 cases
+// were about 5,556 tries, 62 to 95 s as JS run alone on a 15-core Mac,
+// 0.1 s natively, and on a loaded runner past the 120 s a test run again
+// alone is given, said a wrong answer on 2 nights of 8 (#2713). Both runs
+// try at most a fifth of quickcheck's 10,000, as 20 cases are a fifth of
+// its 100; a property that discards none tries as many as before.
+test("both runs bound quickcheck's tries a property, those it discards too, a fifth of its own as its cases are", () => {
+  const cases = Number(bothRuns.QUICKCHECK_TESTS ?? 100);
+  const most = Math.max(cases, Number(bothRuns.QUICKCHECK_MAX_TESTS ?? 10_000));
+  const tries = (kept: number) => Math.min(most, Math.ceil(cases / kept));
+  expect(cases).toBe(20);
+  expect(tries((4 / 100) * (9 / 100))).toBe(2000);
+  expect(tries(1)).toBe(20);
 });
 
 // libtest says a `#[should_panic]` test's note after its name: still a

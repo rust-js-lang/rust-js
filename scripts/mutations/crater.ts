@@ -20,6 +20,14 @@ export const mutations: Mutation[] = [
     tests: ["test/crater.test.ts", "-t", "a run past its budget runs each test it didn't say again alone"],
   },
   {
+    name: "crater-tries-unbounded",
+    breaks: "both runs leave quickcheck's tries a property at its own 10,000, so a property that discards nearly every case, itertools' `combinations`, tries 5,556 to pass its 20 and runs past a test's 120 s as JS on a loaded runner (#2713)",
+    file: "scripts/crater.ts",
+    find: "{ QUICKCHECK_TESTS: \"20\", QUICKCHECK_MAX_TESTS: \"2000\" }",
+    replace: "{ QUICKCHECK_TESTS: \"20\" }",
+    tests: ["test/crater.test.ts", "-t", "both runs bound quickcheck's tries a property"],
+  },
+  {
     name: "crater-held-listed",
     breaks: "the prune lists the Crater's work a run is using, its native target or a crate's copy, so the stores' prune beside a check's jobs removes it under the run, as it removed a crate corpus's project (#2562)",
     file: "scripts/crater.ts",
