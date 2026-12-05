@@ -698,14 +698,19 @@ test("check:fast's Cargo jobs say their waits, and the crates for WASI build in 
 
 // Cargo's own words as it waits on its build directory's lock, the WASI
 // job's command as the check runs it, its directory's lock held: what
-// `lockWaits` reads and `lockOf` names (#2719).
+// `lockWaits` reads and `lockOf` names (#2719). The lock is held until the
+// test lets it go, or 600 s, longer than its limit at any load: Cargo takes
+// the package cache's lock first, which another test's Cargo may hold, and
+// a holder that slept 60 s let the lock go while a runner's load, ×3, had
+// the test wait 90 s, so Cargo, given the cache after it, took the build
+// directory without a wait to say (nightly 47542442358).
 test("Cargo says its wait on a build directory's lock as the check's job runs it", async () => {
   const dir = fixture("cargo-lock-said");
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "debug"), { recursive: true });
   const held = join(dir, "held");
   const holder = Bun.spawn(
-    ["perl", "-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; open(H, ">", $ARGV[1]) or die; close(H); sleep 60', join(dir, "debug", ".cargo-lock"), held],
+    ["perl", "-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; open(H, ">", $ARGV[1]) or die; close(H); sleep 600', join(dir, "debug", ".cargo-lock"), held],
     { stdout: "ignore", stderr: "inherit" },
   );
   const deadline = Date.now() + underLoad(30_000);
@@ -727,6 +732,6 @@ test("Cargo says its wait on a build directory's lock as the check's job runs it
   p.kill("SIGKILL");
   holder.kill("SIGKILL");
   await Promise.all([p.exited, holder.exited]);
-  expect(blocked?.[1], said).toMatch(/director/);
+  expect(blocked?.[1] ?? `no wait on a build directory; Cargo said: ${JSON.stringify(said)}`).toMatch(/director/);
   expect(lockOf(blocked![1]!, dir)).toContain(join(relative(root, dir), "debug", ".cargo-lock"));
 }, underLoad(60_000));
