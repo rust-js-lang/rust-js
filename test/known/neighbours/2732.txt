@@ -1,0 +1,2 @@
+#2732 P2 (neighbours): generic code's filter().next_back() of a type parameter is refused (#2653's guard) beside a crate iterator that writes its own rfind, never given to it
+refused /a call of std's `<std::iter::Filter<I, P> as std::iter::DoubleEndedIterator>::next_back` of /

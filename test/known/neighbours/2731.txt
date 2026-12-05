@@ -1,0 +1,2 @@
+#2731 P2 (neighbours): a closure that holds a value with a destructor, given back by another closure, is refused (an Rc a neighbour counts)
+refused /a closure that holds a value with a destructor, made here/

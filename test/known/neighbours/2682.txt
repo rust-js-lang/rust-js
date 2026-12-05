@@ -1,0 +1,2 @@
+#2682 P2 (neighbours): a Take/Skip of a vec::IntoIter as a DoubleEndedIterator, and an exported thread_local shadowed by its handle, refused beside a neighbour
+refused /a `std::iter::(Take|Skip)<std::vec::IntoIter<.*>>` as a `DoubleEndedIterator`, which rust-js can't step from its back/
