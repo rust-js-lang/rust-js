@@ -47,6 +47,11 @@ export function watched(done, child, command, args, say = (line) => process.stde
   return done.finally(() => clearTimeout(timer));
 }
 
+/** A line `watched` says, and only one: a test that holds a run's stderr
+ * to nothing but its notices reads them by this, as a slow command isn't
+ * a failure (#2739). */
+export const commandNotice = /^rust-js: `.*` \(pid \d+\) unfinished after \d+ ms: (?:still running|it exited \(\w+\) and its `close` hasn't come)$/;
+
 /** How `child` ended, `{ code, signal }`, once it has: at its `exit`, or,
  * where that never comes, once its exit code or signal is known. Bun's
  * `node:child_process` sets a child's `exitCode` and, now and then under

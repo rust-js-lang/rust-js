@@ -703,7 +703,11 @@ test("check:fast's Cargo jobs say their waits, and the crates for WASI build in 
 // the package cache's lock first, which another test's Cargo may hold, and
 // a holder that slept 60 s let the lock go while a runner's load, ×3, had
 // the test wait 90 s, so Cargo, given the cache after it, took the build
-// directory without a wait to say (nightly 47542442358).
+// directory without a wait to say (nightly 47542442358). Cargo's wait has
+// a deadline of its own, started once the holder holds the lock, long
+// enough for the package cache's lock and resolution under load: one
+// deadline shared with the holder's start ran out on a busy runner before
+// Cargo said anything (#2739).
 test("Cargo says its wait on a build directory's lock as the check's job runs it", async () => {
   const dir = fixture("cargo-lock-said");
   rmSync(dir, { recursive: true, force: true });
@@ -713,25 +717,34 @@ test("Cargo says its wait on a build directory's lock as the check's job runs it
     ["perl", "-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; open(H, ">", $ARGV[1]) or die; close(H); sleep 600', join(dir, "debug", ".cargo-lock"), held],
     { stdout: "ignore", stderr: "inherit" },
   );
-  const deadline = Date.now() + underLoad(30_000);
-  while (!existsSync(held) && Date.now() < deadline) await Bun.sleep(20);
-  const wasi = jobs({ all: true, changed: [], branch: [], extra: [], cores: 4 }).jobs.find((job) => job.name === "the crates for WASI")!;
-  const p = Bun.spawn(wasi.cmd, { cwd: root, env: { ...process.env, ...wasi.env, CARGO_TARGET_DIR: dir }, stdout: "ignore", stderr: "pipe" });
-  const reader = p.stderr.getReader();
   let said = "";
   let blocked: RegExpMatchArray | undefined;
-  let reading = reader.read();
-  while (blocked === undefined && Date.now() < deadline) {
-    const next = await Promise.race([reading, Bun.sleep(500).then(() => undefined)]);
-    if (next === undefined) continue;
-    if (next.done) break;
-    said += new TextDecoder().decode(next.value);
-    reading = reader.read();
-    blocked = said.split("\n").map((line) => line.match(cargoBlocked)).find((m): m is RegExpMatchArray => m !== null && /director/.test(m[1]!));
+  try {
+    const holding = Date.now() + underLoad(30_000);
+    while (!existsSync(held) && Date.now() < holding) await Bun.sleep(20);
+    expect(existsSync(held), "the holder never held the build directory's lock").toBe(true);
+    const deadline = Date.now() + underLoad(90_000);
+    const wasi = jobs({ all: true, changed: [], branch: [], extra: [], cores: 4 }).jobs.find((job) => job.name === "the crates for WASI")!;
+    const p = Bun.spawn(wasi.cmd, { cwd: root, env: { ...process.env, ...wasi.env, CARGO_TARGET_DIR: dir }, stdout: "ignore", stderr: "pipe" });
+    try {
+      const reader = p.stderr.getReader();
+      let reading = reader.read();
+      while (blocked === undefined && Date.now() < deadline) {
+        const next = await Promise.race([reading, Bun.sleep(500).then(() => undefined)]);
+        if (next === undefined) continue;
+        if (next.done) break;
+        said += new TextDecoder().decode(next.value);
+        reading = reader.read();
+        blocked = said.split("\n").map((line) => line.match(cargoBlocked)).find((m): m is RegExpMatchArray => m !== null && /director/.test(m[1]!));
+      }
+    } finally {
+      p.kill("SIGKILL");
+      await p.exited;
+    }
+  } finally {
+    holder.kill("SIGKILL");
+    await holder.exited;
   }
-  p.kill("SIGKILL");
-  holder.kill("SIGKILL");
-  await Promise.all([p.exited, holder.exited]);
-  expect(blocked?.[1] ?? `no wait on a build directory; Cargo said: ${JSON.stringify(said)}`).toMatch(/director/);
+  expect(blocked, `no wait on a build directory; Cargo said: ${JSON.stringify(said)}`).toBeDefined();
   expect(lockOf(blocked![1]!, dir)).toContain(join(relative(root, dir), "debug", ".cargo-lock"));
-}, underLoad(60_000));
+}, underLoad(150_000));

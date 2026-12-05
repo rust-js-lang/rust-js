@@ -12,11 +12,20 @@ import { runSync } from "./child";
 import { compileJs, compileJsLibrary, node, runJs } from "./programs";
 import { buildCompiler, compiler, fixture, root, run, stdDir } from "./support";
 import { withoutBoundary } from "./without-boundary";
+import { commandNotice } from "../tooling/cargo.js";
 
 beforeAll(buildCompiler, 600_000);
 
 const cli = join(root, "tooling", "cli.js");
-const build = (dir: string, ...args: string[]) => runSync([process.execPath, cli, "build", ...args], dir, 300_000, { RUST_JS_COMPILER: compiler });
+// `rust-js build`'s run, its stderr without the notices of a slow command
+// the suite asks for (`commandNotice`, test/setup.ts): a build is judged by
+// its exit and what it made, and a notice says nothing failed. A busy
+// runner's `cargo metadata` past 30 s said one, and a build that succeeded
+// read as failed (#2739). Anything else it says is judged as before.
+const build = (dir: string, ...args: string[]) => {
+  const built = runSync([process.execPath, cli, "build", ...args], dir, 300_000, { RUST_JS_COMPILER: compiler });
+  return { ...built, stderr: built.stderr.split("\n").filter((line) => !commandNotice.test(line)).join("\n") };
+};
 
 /** The library as its author has it, built by `rust-js build` and ready to pack, its `package.json` with `exports` if given, and `more` Rust. */
 function library(exports?: Record<string, string>, more = "") {

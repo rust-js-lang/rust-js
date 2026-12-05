@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cargoEnv, cargoSaid, exitOf, rustcShim, watched } from "../tooling/cargo.js";
+import { cargoEnv, cargoSaid, commandNotice, exitOf, rustcShim, watched } from "../tooling/cargo.js";
 import { createNativeBuilder } from "../tooling/build.js";
 import { compatCrates, writePatch } from "../tooling/patch.js";
 import { cargoApp } from "./cargo-app";
@@ -73,8 +73,15 @@ test("a command past its notice says which it is, and whether it exited", async 
     }
     return said;
   };
-  expect(await notices({ pid: 7, exitCode: null, signalCode: null }, true)).toEqual(["rust-js: `cargo metadata --manifest-path a/Cargo.toml` (pid 7) unfinished after 20 ms: still running"]);
-  expect(await notices({ pid: 8, exitCode: 0, signalCode: null }, false)).toEqual(["rust-js: `cargo metadata --manifest-path a/Cargo.toml` (pid 8) unfinished after 20 ms: it exited (0) and its `close` hasn't come"]);
+  const running = await notices({ pid: 7, exitCode: null, signalCode: null }, true);
+  const exited = await notices({ pid: 8, exitCode: 0, signalCode: null }, false);
+  const killed = await notices({ pid: 9, exitCode: null, signalCode: "SIGKILL" }, false);
+  expect(running).toEqual(["rust-js: `cargo metadata --manifest-path a/Cargo.toml` (pid 7) unfinished after 20 ms: still running"]);
+  expect(exited).toEqual(["rust-js: `cargo metadata --manifest-path a/Cargo.toml` (pid 8) unfinished after 20 ms: it exited (0) and its `close` hasn't come"]);
+  // Each is a notice by `commandNotice`, which a test reads them by; what
+  // else a run says isn't, nor a notice with more on its line (#2739).
+  for (const line of [...running, ...exited, ...killed]) expect(line).toMatch(commandNotice);
+  for (const line of ["rust-js: the app's Prettier, which `node` looks for, can't be run", "error: could not compile `app`", `${running[0]} error: could not compile`, `warning: ${exited[0]}`]) expect(line).not.toMatch(commandNotice);
   // Unset, none.
   const unset: string[] = [];
   let end = () => {};
