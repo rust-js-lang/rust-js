@@ -374,11 +374,34 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         let statement = |helper: &'static str, args: Vec<Expr>| {
             js::StmtKind::Expr(Expr::call(Expr::helper(helper), args)).at(js::Span::NONE)
         };
+        // Its type parameters' names, which its fields' checks read
+        // (`Contract::Param`), given while they're made and taken back
+        // however it ends: a frame left would name them to the next
+        // function's parameter of a type parameter, read where nothing
+        // declares them (#2645).
         self.dependencies.borrow_mut().checker_params.push(type_params.clone());
-        let body = match self.shape(ty) {
+        let checked = match self.shape(ty) {
             Shape::Object(fields) => {
                 let mut checks = Vec::new();
                 self.field_checks((ty, fields), &[], &mut checks);
+                Some(Ok(checks))
+            }
+            // A tuple struct, an array of its fields, checked as a tuple is,
+            // by its own checker, as one may hold itself; none where a
+            // field's isn't checked yet, a `PhantomData`'s.
+            Shape::Array(items) => (items.iter())
+                .map(|&item| self.checker(item))
+                .collect::<Option<Vec<_>>>()
+                .map(Err),
+            Shape::Other => None,
+        };
+        self.dependencies.borrow_mut().checker_params.pop();
+        let Some(checked) = checked else {
+            self.dependencies.borrow_mut().checkers.shift_remove(&did);
+            return None;
+        };
+        let body = match checked {
+            Ok(checks) => {
                 // Of its fields alone, each by its name: its table (#2403,
                 // the lead's (B)), a constant its module makes once.
                 if type_params.is_empty() && checks.iter().all(|(key, ..)| key.is_ok()) {
@@ -386,7 +409,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                         let name = super::brands::with_article(self.tcx.item_name(did).as_str());
                         (key, name)
                     });
-                    self.dependencies.borrow_mut().checker_params.pop();
                     let shape = shape_of(name, checks, brand);
                     (self.dependencies.borrow_mut().checkers).insert(did, Some(crate::Checker::Shape(shape)));
                     return Some(reference);
@@ -403,16 +425,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 }
                 body
             }
-            // A tuple struct, an array of its fields, checked as a tuple is,
-            // by its own checker, as one may hold itself.
-            Shape::Array(items) => {
-                let checkers = (items.iter())
-                    .map(|&item| self.checker(item))
-                    .collect::<Option<Vec<_>>>();
-                let Some(checkers) = checkers else {
-                    self.dependencies.borrow_mut().checkers.shift_remove(&did);
-                    return None;
-                };
+            Err(checkers) => {
                 let args = vec![
                     Expr::var(&value),
                     Expr::js_undefined(),
@@ -420,11 +433,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     Expr::array(checkers),
                 ];
                 vec![statement("$checkTuple", args)]
-            }
-            Shape::Other => {
-                self.dependencies.borrow_mut().checker_params.pop();
-                self.dependencies.borrow_mut().checkers.shift_remove(&did);
-                return None;
             }
         };
         // A type no other crate can make: one Rust made, its brand's, first,
@@ -442,7 +450,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             ];
             body.insert(0, statement("$checkBrand", args));
         }
-        self.dependencies.borrow_mut().checker_params.pop();
         let params = std::iter::once(value).chain(type_params.into_iter().map(|(_, name)| name));
         let function = js::Function {
             name,

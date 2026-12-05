@@ -132,4 +132,12 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/boundary-deep.test.ts", "-t", "two types of one name"],
   },
+  {
+    name: "checker-params-kept-of-an-unchecked-tuple-struct",
+    breaks: "a tuple struct no checker is made of, a `PhantomData` field's, leaves its type parameters' names to the next function's check, so `LiteMap.insertAt`'s `value: V` reads a `V` nothing declares and the compile crashes (#2645)",
+    file,
+    find: "        self.dependencies.borrow_mut().checker_params.pop();\n        let Some(checked) = checked else {",
+    replace: "        if checked.is_some() {\n            self.dependencies.borrow_mut().checker_params.pop();\n        }\n        let Some(checked) = checked else {",
+    tests: ["test/corpus.test.ts", "-t", "^tuple_struct_store_over_phantom_types.rs$"],
+  },
 ];

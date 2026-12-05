@@ -173,3 +173,16 @@ nothing reads it, as the tooling net's tree-shaking test shows of an unused expo
 checker, given its type arguments' checkers, an enum's and a tuple struct's stay functions. A library's
 struct a consumer's function takes is checked by the consumer's own checker, `checkManifest`, named apart
 from its own types by the namer (`Contract::Library`, which had none).
+
+## Amendment: a checker's type parameters are given back however it ends (#2645, 2026-12-06)
+
+A generic struct's checker names its type parameters while its fields' checks are made
+(`checker_params`, read by `Contract::Param`). A tuple struct with a field no check is of yet, a
+`PhantomData`'s, gave up without taking them back, so the next function's parameter of a type
+parameter, `LiteMap.insertAt`'s `value: V` in the `tuple-struct` rewrite of `store_get_mut.rs`, was
+checked by the leftover name `V`, read where nothing declares it: the module's check (ADR 1143) refused
+the compile. `struct_checker` now takes them back in one place, after its fields' checks, whether a
+checker is made or not; a function's own type parameter is any value, unchecked, as the named-field
+form's always was. Case (ADR 0262): a compile that crashed runs as Rust does; no other result changes. Held by
+`test/corpus/tuple_struct_store_over_phantom_types.rs` and the mutation
+`checker-params-kept-of-an-unchecked-tuple-struct`.
