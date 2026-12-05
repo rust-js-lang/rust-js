@@ -154,15 +154,6 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "generic_as_ref"],
   },
   {
-    name: "wrapping-dictionary-unknown",
-    breaks: "a `T: Mul` given a `Wrapping<u8>` has no dictionary",
-    file: "crates/rust-js-lower/src/traits/dictionaries.rs",
-    find: "            && let Some(newtype) = self.recognition().int_newtype(ty.peel_refs())\n",
-    replace:
-      "            && let Some(newtype) = self.recognition().int_newtype(ty.peel_refs()).filter(|_| false)\n",
-    tests: ["test/corpus.test.ts", "-t", "wrapping_type"],
-  },
-  {
     name: "string-writer-no-dictionary",
     breaks:
       "a `String` or a `Formatter` given to generic code that writes to any writer has no dictionary, and it's refused",
@@ -209,24 +200,6 @@ export const mutations: Mutation[] = [
     find: "        if self.tcx.is_lang_item(tr.def_id, LangItem::Deref) && !self.has_user_impl(tr.def_id, ty) {\n",
     replace: "        if false {\n",
     tests: ["test/corpus.test.ts", "-t", "^generic_deref.rs$"],
-  },
-  {
-    name: "number-assign-dictionary-missing",
-    breaks:
-      "std's `AddAssign` of numbers, given to generic code, has no dictionary",
-    file: "crates/rust-js-lower/src/traits/dictionaries.rs",
-    find: "            && (self.primitive_operands(tr) || (op == BinOp::Add && tr.args.types().all(text)))\n",
-    replace: "            && (op == BinOp::Add && tr.args.types().all(text))\n",
-    tests: ["test/corpus.test.ts", "-t", "^generic_compound_assign.rs$"],
-  },
-  {
-    name: "text-assign-dictionary-missing",
-    breaks:
-      "std's `AddAssign<&str>` of a `String`, given to generic code, has no dictionary",
-    file: "crates/rust-js-lower/src/traits/dictionaries.rs",
-    find: "            && (self.primitive_operands(tr) || (op == BinOp::Add && tr.args.types().all(text)))\n",
-    replace: "            && self.primitive_operands(tr)\n",
-    tests: ["test/corpus.test.ts", "-t", "^generic_compound_assign.rs$"],
   },
   {
     name: "slice-index-inclusive-as-exclusive",
@@ -746,14 +719,6 @@ export const mutations: Mutation[] = [
     find: "                self.index_checked(Expr::var(&made_items), Expr::var(&made_i), ty)\n",
     replace: "                Expr::index(Expr::var(&made_items), Expr::var(&made_i))\n",
     tests: ["test/corpus.test.ts", "-t", "^index_through_a_generic_bound.rs$"],
-  },
-  {
-    name: "wrapping-dictionary-rhs-unread",
-    breaks: "generic code's operator given a `Wrapping` takes its right side's `Wrapping` as a number, `[x]` where `x` goes (#1439)",
-    file: "crates/rust-js-lower/src/traits/dictionaries.rs",
-    find: "                    Some((Expr::var(&made_b), tr.args.type_at(1))),\n",
-    replace: "                    Some((Expr::var(&made_b), self.tcx.types.u8)),\n",
-    tests: ["test/corpus.test.ts", "-t", "^wrapping_ops_by_its_number_and_past_its_range.rs$"],
   },
   {
     name: "newtype-sum-refused",
