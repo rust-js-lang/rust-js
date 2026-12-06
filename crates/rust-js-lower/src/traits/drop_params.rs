@@ -576,7 +576,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             // of it, what it was made of (#978).
             let iterated = !as_it_is && self.item_made_js_iterator(item, item_ty);
             if self.drops(item_ty) == Drops::Runs
-                && let Some(drop) = self.held_drop_function(item_ty, iterated, span)?
+                && let Some(drop) = self.held_drop_function(item_ty, crate::drops::Held::iterated(iterated), span)?
             {
                 props.push(Prop::Field(item_drop_key(self.tcx, item), drop));
             }

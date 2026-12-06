@@ -66,7 +66,10 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             && (is_std_def(self.tcx, trait_id, StdItem::Iterator) || self.recognition().rfolds_what_it_consumes(def_id))
             && self.dropped_after(def_id, (receiver_ty, arg_tys), output, values.first(), span)?
         {
-            let held = self.spill(Role::Iter, values.remove(0), made);
+            // Of one stepped in a place of its own, that place, which its
+            // steps step and its drop after reads (#2741).
+            let given = self.own_steps_place(values.remove(0), receiver_ty);
+            let held = self.spill(Role::Iter, given, made);
             values.insert(0, held.clone());
             let method = |cx: &mut Self, call: &mut Vec<Stmt>| {
                 cx.mir_iter_method(def_id, (trait_id, arg_tys), values, output, span, call)
@@ -539,6 +542,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             return Ok(None);
         }
         self.flush(state, out)?;
+        // Of one stepped in a place of its own, that place (#2741).
+        let given = self.own_steps_place(given, consumed);
         let held = match given.reads_same() {
             true => given,
             false => self.spill(Role::Iter, given, out),
@@ -671,11 +676,14 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 None => None,
             },
         };
+        // What its place holds, of one stepped in a place of its own, what
+        // its steps left there (#2741).
+        let value = self.own_place_value(held, receiver);
         let Some(unfolded) = taken else {
-            return self.drop_value(held, receiver, span, made);
+            return self.drop_value(value, receiver, span, made);
         };
         let mut dropped = Vec::new();
-        self.drop_value(held, receiver, span, &mut dropped)?;
+        self.drop_value(value, receiver, span, &mut dropped)?;
         if !dropped.is_empty() {
             made.push(StmtKind::If(unfolded, dropped, None).at(self.js_span(span)));
         }

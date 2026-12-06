@@ -865,4 +865,12 @@ export const mutations: Mutation[] = [
     replace: "                let place = receiver;\n",
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
   },
+  {
+    name: "sorted-rest-self-unplaced",
+    breaks: "`is_sorted()` of a fieldless enum's iterator whose own `all` it runs is given, as `self`, what it was made of, not the place its steps step, so its drop after is of `On`, where native drops `Off` (#2741)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "                values[0] = Value::Expr(place.clone());\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
 ];

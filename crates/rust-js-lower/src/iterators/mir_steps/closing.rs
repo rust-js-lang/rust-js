@@ -211,7 +211,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             // 0514).
             true => {
                 let stepped = self.is_user_iterator(ty) || self.iterator_given_as_it_is(ty);
-                self.held_drop_function(ty, stepped, span)
+                self.held_drop_function(ty, crate::drops::Held::iterated(stepped), span)
             }
             false => Ok(None),
         }

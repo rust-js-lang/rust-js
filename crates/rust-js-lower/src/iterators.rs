@@ -1189,11 +1189,13 @@ pub fn made_in_place(e: &Expr) -> bool {
 
 /// Of `facts`, a value's, what's known of the value that what holds it
 /// keeps on its name: its form's marks (`its_facts`), whether it's made in
-/// place (`made_in_place`), and whether a binding made it, JS's own
+/// place (`made_in_place`), whether a binding made it, JS's own
 /// iterator (`binding_made`), so `let modules = graph.modules(chunk);
-/// modules.collect()` asks no hint, as upstream React's `Array.from(chunkModules)`.
+/// modules.collect()` asks no hint, as upstream React's `Array.from(chunkModules)`,
+/// and whether it's a place an iterator is stepped in (`own_steps_place`,
+/// #2741), so the variable is that place, never placed again.
 pub(crate) fn held_marks(facts: js::Facts) -> js::Facts {
-    [js::Known::InPlace, js::Known::BindingIterator]
+    [js::Known::InPlace, js::Known::BindingIterator, js::Known::IterPlaced]
         .into_iter()
         .filter(|&fact| facts.has(fact))
         .fold(its_facts(facts), js::Facts::with)
