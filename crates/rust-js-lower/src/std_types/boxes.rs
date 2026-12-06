@@ -202,11 +202,14 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
 
     /// Refused where a `Box` held apart crosses to another crate's JS, a
     /// library's export the crate is, or one a library exports that it
-    /// calls (#2717): `def_id`'s signature, of `args`, names one. Each
-    /// crate decides by its own raw pointers, so the other may hold it as
-    /// its value. Not `@rust-js/std`'s, whose call may be lowered as std's
-    /// own, `iter().map(f)` a JS iterator's `map`, which crosses to none:
-    /// `check_std_box_crossing`, once that's known (#2750).
+    /// calls (#2717): `def_id`'s signature, of `args`, names one anywhere in
+    /// it. Each crate decides by its own raw pointers, so the other may hold
+    /// it as its value. Not `@rust-js/std`'s, whose call may be lowered as
+    /// std's own, `iter().map(f)` a JS iterator's `map`, which crosses to
+    /// none (#2750); and a body it compiled declares no `Box`, which
+    /// test/compiled-std.test.ts holds, so one reached through its type
+    /// parameter is that parameter's value to it, the crate's form
+    /// throughout (#2751).
     pub fn check_box_crossing(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<()> {
         let crosses = match def_id.as_local() {
             Some(_) => self.krate.library && crate::library::reachable(self.tcx, def_id),
@@ -216,35 +219,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     && self.krate.foreign.is_library(def_id.krate)
             }
         };
-        self.refuse_box_crossing(crosses, (def_id, args), Named::Anywhere, span)
-    }
-
-    /// `check_box_crossing` of a call of `@rust-js/std`'s `def_id` that
-    /// runs the body it compiled, which its dispatch knows: not one lowered
-    /// as std's own (#2750). Only a `Box` its declared signature names
-    /// crosses, one the body makes or reads as std's `Box`, its value: one
-    /// reached only through a type parameter, `Map<IterMut<'_,
-    /// Option<Box<u8>>>, F>`'s, is that parameter's value to the body, which
-    /// moves it and gives it to what the caller gives, its closures and its
-    /// impls' dictionaries, the crate's form of it throughout (#2751).
-    pub fn check_std_box_crossing(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<()> {
-        let crosses = self.krate.foreign.compiled_by_rust_js(def_id)
-            && !def_id.is_local()
-            && !self.krate.fns.contains_key(&def_id)
-            && !self.krate.foreign.is_library(def_id.krate);
-        self.refuse_box_crossing(crosses, (def_id, args), Named::Declared, span)
-    }
-
-    /// Refused where it `crosses` to `whose` JS and `def_id`'s signature,
-    /// of `args`, names a `Box` held apart: a library's anywhere in it, std's
-    /// where it's declared (`Named`).
-    fn refuse_box_crossing(
-        &self,
-        crosses: bool,
-        (def_id, args): (DefId, ty::GenericArgsRef<'tcx>),
-        named: Named,
-        span: Span,
-    ) -> R<()> {
         if !crosses
             || !matches!(
                 self.tcx.def_kind(def_id),
@@ -253,50 +227,19 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         {
             return Ok(());
         }
-        let parts = |sig: ty::FnSig<'tcx>| {
-            (sig.inputs_and_output.iter())
-                .flat_map(|ty| ty.walk().filter_map(|part| part.as_type()).collect::<Vec<_>>())
-                .collect::<Vec<_>>()
-        };
-        let apart = match named {
-            Named::Anywhere => {
-                let sig = self.tcx.fn_sig(def_id).instantiate(self.tcx, args).skip_normalization();
-                parts(self.tcx.instantiate_bound_regions_with_erased(sig))
-                    .into_iter()
-                    .find(|&part| self.boxed_apart(part).is_some())
-            }
-            Named::Declared => {
-                let sig = self.tcx.fn_sig(def_id).instantiate_identity().skip_normalization();
-                parts(self.tcx.instantiate_bound_regions_with_erased(sig))
-                    .into_iter()
-                    .filter(|part| part.is_box())
-                    .map(|part| self.instantiated(part, args))
-                    .find(|&part| self.boxed_apart(part).is_some())
-            }
-        };
-        let whose = match named {
-            Named::Anywhere => "a library's export",
-            Named::Declared => "std's body `@rust-js/std` compiled",
-        };
+        let sig = self.tcx.fn_sig(def_id).instantiate(self.tcx, args).skip_normalization();
+        let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
+        let apart = (sig.inputs_and_output.iter())
+            .flat_map(|ty| ty.walk().filter_map(|part| part.as_type()).collect::<Vec<_>>())
+            .find(|&part| self.boxed_apart(part).is_some());
         match apart {
             Some(boxed) => Err(self.unsupported(
                 span,
                 &format!(
-                    "a `{boxed}` crossing to another crate's JS, {whose}: it holds what it points at apart, `{{ value }}`, as a raw pointer the crate has may point at it, where the other crate may hold it as the value (#2717)"
+                    "a `{boxed}` crossing to another crate's JS, a library's export: it holds what it points at apart, `{{ value }}`, as a raw pointer the crate has may point at it, where the other crate may hold it as the value (#2717)"
                 ),
             )),
             None => Ok(()),
         }
     }
-}
-
-/// Where in a signature a `Box` held apart crosses to another crate's JS
-/// (`refuse_box_crossing`): a library's anywhere in its instantiation, as
-/// it holds its own boxes as its own raw pointers decide (#2717); std's
-/// only where its declared signature names a `Box`, the parts its body
-/// reads as std's own (#2751).
-#[derive(Clone, Copy)]
-enum Named {
-    Anywhere,
-    Declared,
 }

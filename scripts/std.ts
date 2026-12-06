@@ -183,6 +183,29 @@ export function catalogueBuild(compiler: string, out: string): { code: number; s
   }
 }
 
+/** Each function of std's bodies `@rust-js/std` compiles, of every group,
+ * with its declared signature, a line each, `path<TAB>signature`, as
+ * `compiler` walks std's MIR, written to `out` (`--std-signatures`, #2750):
+ * of an empty crate, as `catalogueBuild`'s. */
+export function signaturesBuild(compiler: string, out: string): { code: number; stderr: string } {
+  const dir = mkdtempSync(join(tmpdir(), "rust-js-signatures-"));
+  try {
+    writeFileSync(join(dir, "lib.rs"), "pub fn main() {}\n");
+    const p = spawnSync(compiler, [join(dir, "lib.rs"), "-o", join(dir, "lib.js"), "--std-signatures", out, "--", "--edition=2024"], { encoding: "utf8" });
+    return { code: p.status ?? 1, stderr: p.stderr };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Each line of `signatures`, `signaturesBuild`'s, whose declared
+ * signature names a `Box`, `alloc::boxed::Box<..>` as the compiler writes
+ * its path, anywhere in it: a parameter's, the output's, or `Self`'s of a
+ * method of an impl for one (#2750). */
+export function boxesDeclared(signatures: string): string[] {
+  return signatures.split("\n").filter((line) => /\bboxed::Box</.test(line.split("\t")[1] ?? ""));
+}
+
 /** The package's entry, of its manifest's modules: the helpers and each
  * module of std's bodies, re-exported. */
 export function stdEntry(manifest: { modules: { file: string }[] }): string {

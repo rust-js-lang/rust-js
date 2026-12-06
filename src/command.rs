@@ -94,6 +94,11 @@ pub(crate) struct Build {
     /// and every compile reads embedded (#2305): dev-only, std's build's,
     /// as `--std-coverage` is.
     pub std_catalogue: Option<PathBuf>,
+    /// `--std-signatures <file>`: where to write each function of std's
+    /// bodies `@rust-js/std` compiles with its declared signature, which
+    /// test/compiled-std.test.ts reads (#2750): dev-only, as
+    /// `--std-catalogue` is.
+    pub std_signatures: Option<PathBuf>,
     /// `--std-raised <file>`: where to write where each std function the
     /// hook names std's own line of raises its panics, from its MIR, which
     /// `bun run std` keeps in the catalogue (#2292): dev-only, std's build's.
@@ -297,6 +302,7 @@ pub(crate) fn parse(args: Vec<String>) -> Result<Command, String> {
     let manifest = valued(&mut ours, "--manifest", "a path")?.map(PathBuf::from);
     let std_coverage = valued(&mut ours, "--std-coverage", "a path")?.map(PathBuf::from);
     let std_catalogue = valued(&mut ours, "--std-catalogue", "a path")?.map(PathBuf::from);
+    let std_signatures = valued(&mut ours, "--std-signatures", "a path")?.map(PathBuf::from);
     let std_raised = valued(&mut ours, "--std-raised", "a path")?.map(PathBuf::from);
     let tidy_until = valued(&mut ours, "--tidy-until", "a pass, `stage/pass`")?;
     if let Some(pass) = &tidy_until
@@ -376,6 +382,7 @@ pub(crate) fn parse(args: Vec<String>) -> Result<Command, String> {
         manifest,
         std_coverage,
         std_catalogue,
+        std_signatures,
         std_raised,
         std_bodies,
         tidy_until,

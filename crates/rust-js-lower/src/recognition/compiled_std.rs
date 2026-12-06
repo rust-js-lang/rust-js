@@ -14,7 +14,7 @@ mod walk;
 pub(crate) use cloned_at::{ClonedBy, call_key, cloned_by};
 pub(crate) use raised::raised_catalogue;
 pub(crate) use rows::Rows;
-pub(crate) use stored::catalogue;
+pub(crate) use stored::{catalogue, declared_signatures};
 use walk::walk;
 
 /// What a catalog row's methods are of: std's struct at its path, or each

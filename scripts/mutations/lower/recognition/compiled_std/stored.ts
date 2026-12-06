@@ -29,4 +29,12 @@ export const mutations: Mutation[] = [
     replace: "                named(&mut added.iter().copied().filter(|_| false)),\n",
     tests: ["test/compiled-std.test.ts"],
   },
+  {
+    name: "declared-signatures-of-the-base-alone",
+    breaks: "the signatures std's bodies declare are the base group's alone, so a body an adapter's group adds, `Cloned`'s, may declare a `Box` no test sees, which no crossing of std's refuses (#2750)",
+    file: "crates/rust-js-lower/src/recognition/compiled_std/stored.rs",
+    find: "    for &adapter in MEANING_ONLY {\n        ids.extend(group(tcx, Some(adapter)));\n",
+    replace: "    for &adapter in MEANING_ONLY.iter().filter(|_| false) {\n        ids.extend(group(tcx, Some(adapter)));\n",
+    tests: ["test/compiled-std.test.ts", "-t", "no body std compiles declares a Box"],
+  },
 ];

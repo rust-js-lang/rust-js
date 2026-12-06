@@ -1296,6 +1296,12 @@ pub fn compiled_std_catalogue(tcx: TyCtxt<'_>) -> String {
     recognition::catalogue(tcx)
 }
 
+/// Each function std's bodies `@rust-js/std` compiles are, of every group,
+/// with its declared signature (`--std-signatures`, #2750).
+pub fn compiled_std_signatures(tcx: TyCtxt<'_>) -> String {
+    recognition::declared_signatures(tcx)
+}
+
 /// Where each std function std's hook names its own line of raises its
 /// panics, from its MIR, which `bun run std` keeps (`--std-raised`, #2292):
 /// `Err` naming one whose sites aren't there.

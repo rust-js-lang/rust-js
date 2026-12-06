@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { catalogueBuild } from "../scripts/std";
+import { boxesDeclared, catalogueBuild, signaturesBuild } from "../scripts/std";
 import { stdDir } from "./packages-of";
 import { compiler } from "./support";
 
@@ -46,6 +46,47 @@ test("the catalogue built again, the same, is left as it is", () => {
     expect(again.code).toBe(0);
     const second = statSync(out, { bigint: true });
     expect([second.ino, second.mtimeNs]).toEqual([first.ino, first.mtimeNs]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// No body `@rust-js/std` compiles declares a `Box` (#2750, ADR 1219): a
+// crate's `Box` held apart, `{ value }` where a raw pointer the crate has
+// may point at what it holds, is refused only as it crosses to a library's
+// JS. A body std compiled takes one through a type parameter alone, which
+// it moves and gives to what the crate gives, the crate's form throughout,
+// as generic code does. One whose declared signature named a `Box` would
+// make or read it as std's, its value: std's half of the crossing,
+// `check_std_box_crossing`, deleted as no body reached it, must come back
+// before such a body is compiled. Of every group, the adapters each build
+// compiles.
+test("no body std compiles declares a Box, which no crossing of std's refuses", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rust-js-signatures-"));
+  try {
+    const out = join(dir, "signatures.txt");
+    const built = signaturesBuild(compiler, out);
+    expect(built.stderr).toBe("");
+    expect(built.code).toBe(0);
+    const signatures = readFileSync(out, "utf8");
+    // Each group's: the base's `Peekable`, `Map`, which the build of std's
+    // iterator structs runs (ADR 0908), and `io`'s readers, and an adapter
+    // kept for its meaning alone, `Cloned`, its group's (#2252).
+    for (const path of [
+      "<core::iter::adapters::peekable::Peekable<I> as core::iter::traits::iterator::Iterator>::next\t",
+      "<core::iter::adapters::map::Map<I, F> as core::iter::traits::iterator::Iterator>::next\t",
+      "<core::iter::adapters::cloned::Cloned<I> as core::iter::traits::iterator::Iterator>::next\t",
+      "<alloc::io::util::Lines<B> as core::iter::traits::iterator::Iterator>::next\t",
+    ]) {
+      expect(signatures).toContain(path);
+    }
+    // A `Box` as the compiler writes `Box::new`'s, found.
+    const boxNew = "alloc::boxed::Box::<T>::new\tfn(T) -> alloc::boxed::Box<T>";
+    expect(boxesDeclared(`${boxNew}\n`)).toEqual([boxNew]);
+    expect(
+      boxesDeclared(signatures),
+      "a body @rust-js/std compiles declares a Box: a crate's Box held apart (ADR 1219) would cross to it unrefused, as std's half of the crossing, check_std_box_crossing, was deleted where no body reached it (#2750); bring that refusal back before std compiles such a body",
+    ).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

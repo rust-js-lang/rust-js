@@ -75,6 +75,28 @@ pub(crate) fn catalogue(tcx: TyCtxt<'_>) -> String {
     )
 }
 
+/// Each function of every group, with its declared signature, a line
+/// each, `path<TAB>signature`, in the walk's order (`--std-signatures`,
+/// #2750): what test/compiled-std.test.ts reads to hold that no body
+/// `@rust-js/std` compiles declares a `Box`, as a crate's `Box` held apart
+/// (ADR 1219) is checked as it crosses to a library's JS alone.
+pub(crate) fn declared_signatures(tcx: TyCtxt<'_>) -> String {
+    let mut ids = group(tcx, None);
+    for &adapter in MEANING_ONLY {
+        ids.extend(group(tcx, Some(adapter)));
+    }
+    (ids.into_iter())
+        .filter(|&id| matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn))
+        .map(|id| {
+            let sig = tcx.fn_sig(id).instantiate_identity().skip_normalization();
+            ty::print::with_no_trimmed_paths!(ty::print::with_no_visible_paths!(format!(
+                "{}\t{sig}\n",
+                tcx.def_path_str(id)
+            )))
+        })
+        .collect()
+}
+
 /// The catalogue kept, of a build that calls the adapters `called` says:
 /// the base and each called `MEANING_ONLY` adapter's group; `None` where a
 /// crate its ids are of isn't this compile's, by its name and hash, or an

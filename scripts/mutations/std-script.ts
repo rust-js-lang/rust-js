@@ -36,4 +36,13 @@ export const mutations: Mutation[] = [
     replace: "\"manifest.json\", ...manifest",
     tests: ["test/push.test.ts", "-t", "std/ made again holds what it writes alone"],
   },
+  // What std's bodies declare, no `Box` (#2750).
+  {
+    name: "boxes-declared-read-of-the-path",
+    breaks: "a `Box` std's body declares is looked for in its path, not its signature, so a body that takes or gives one, as `Box::new` does, is never found, and a crate's `Box` held apart would cross to it unrefused (#2750)",
+    file: "scripts/std.ts",
+    find: "/\\bboxed::Box</.test(line.split(\"\\t\")[1] ?? \"\")",
+    replace: "/\\bboxed::Box</.test(line.split(\"\\t\")[0] ?? \"\")",
+    tests: ["test/compiled-std.test.ts", "-t", "no body std compiles declares a Box"],
+  },
 ];

@@ -116,6 +116,9 @@ struct RustJs {
     /// `--std-catalogue <file>`: where to write the catalogue of std's
     /// bodies `@rust-js/std` compiles, which `bun run std` keeps (#2305).
     std_catalogue: Option<PathBuf>,
+    /// `--std-signatures <file>`: where to write each function of std's
+    /// bodies `@rust-js/std` compiles with its declared signature (#2750).
+    std_signatures: Option<PathBuf>,
     /// `--std-raised <file>`: where to write where std's functions raise the
     /// panics std's hook names their own line of (#2292).
     std_raised: Option<PathBuf>,
@@ -368,6 +371,12 @@ impl Callbacks for RustJs {
         if let Some(path) = &self.std_catalogue
             && let Err(error) =
                 rust_js_emit::publish::publish_file(path, rust_js_lower::compiled_std_catalogue(tcx).into_bytes())
+        {
+            tcx.dcx().err(format!("rust-js: writing {}: {error}", path.display()));
+        }
+        if let Some(path) = &self.std_signatures
+            && let Err(error) =
+                rust_js_emit::publish::publish_file(path, rust_js_lower::compiled_std_signatures(tcx).into_bytes())
         {
             tcx.dcx().err(format!("rust-js: writing {}: {error}", path.display()));
         }
@@ -866,6 +875,7 @@ fn prepare_build(build: command::Build) -> Result<Prepared, String> {
         manifest,
         std_coverage,
         std_catalogue,
+        std_signatures,
         std_raised,
         std_bodies,
         tidy_until,
@@ -930,6 +940,7 @@ fn prepare_build(build: command::Build) -> Result<Prepared, String> {
         &tidy_fired,
         &shadow.as_ref().map(|(_, path)| path.clone()),
         &std_catalogue,
+        &std_signatures,
         &std_raised,
     ]
     .into_iter()
@@ -950,6 +961,7 @@ fn prepare_build(build: command::Build) -> Result<Prepared, String> {
         lowered: None,
         std_coverage,
         std_catalogue,
+        std_signatures,
         std_raised,
         std_bodies,
         tidy_until,

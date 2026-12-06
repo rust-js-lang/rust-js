@@ -270,3 +270,36 @@ held apart; refused before in both builds, as native after in both, as is
 `std-box-crossing-through-a-type-parameter` (`std_types/boxes.ts`) is new.
 Found beside it: `Rc::from` and `Arc::from` of a box held apart hold the box
 as their value, `[object Object]`, a wrong answer on main, filed as #2753.
+
+## Amendment: std's half is deleted, and a test holds that std's bodies declare no `Box` (#2750)
+
+The amendment before kept `check_std_box_crossing` as the rule's edge,
+should std compile a body whose declared signature names a `Box`, though no
+program reached it; its mutations `std-box-crossing-unrefused` and
+`std-box-crossing-unasked` were retired as surviving, which kept a
+survivor by its code being unreachable, not by a test. The half is deleted
+now, with its call in `mir_call_values_undispatched` and `Named`: the
+crossing is a library's alone, `check_box_crossing`, which walks the whole
+instantiated signature as before.
+
+- **What the half refused is held where it can be seen.** The compiler
+  writes each function of every group of std's bodies, the base and each
+  `MEANING_ONLY` adapter's, with its declared signature (`--std-signatures`,
+  `declared_signatures` in `recognition/compiled_std/stored.rs`), and
+  test/compiled-std.test.ts' "no body std compiles declares a Box, which no
+  crossing of std's refuses" finds none that names a `Box`, a parameter's,
+  the output's or `Self`'s (`boxesDeclared`, scripts/std.ts), of any `T`, as
+  a held-apart type can't be named without a crate. A body that did would
+  make or read the box as std's, its value: the test's message says the
+  crossing refusal must come back before std compiles such a body. Shown
+  red by a `Box::new` added to the walk's functions, as the compiler writes
+  it, which the test's own control reads too.
+- **The retirements are of code gone.** `std-box-crossing-unrefused` and
+  `std-box-crossing-unasked` mutated code that no longer exists, as does
+  `std-box-crossing-through-a-type-parameter`, removed with it.
+  `std-box-crossing-as-a-librarys` and `box-crossing-unrefused`, of the
+  library's half, stay, caught.
+
+Mutations `declared-signatures-of-the-base-alone`
+(`recognition/compiled_std/stored.ts`) and
+`boxes-declared-read-of-the-path` (`std-script.ts`) are new, caught.

@@ -819,11 +819,6 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         let std = self.is_std_call(def_id, generic_args)?
             || (self.tcx.trait_of_assoc(def_id).is_some()
                 && self.std_iterator_call(def_id, generic_args, &values, span)?);
-        // A `Box` held apart crossing to `@rust-js/std`'s JS, where the
-        // call runs it, not where it's lowered as std's own (#2750).
-        if !std {
-            self.check_std_box_crossing(def_id, generic_args, span)?;
-        }
         // Std's `is_sorted_by` whose body's `all` past its first item runs
         // an impl's own: that call, of `self` held, which `$isSortedBy`
         // makes (`sorted_by_own_all`, #2738).
