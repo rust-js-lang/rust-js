@@ -297,4 +297,29 @@ export const mutations: Mutation[] = [
     replace: "            reached_as_place = state.facts.place_reference(place.local);\n",
     tests: ["test/corpus.test.ts", "-t", "^closure_written_whole_through_a_fields_borrow_refused.rs$"],
   },
+  {
+    name: "mir-whole-assign-through-mut",
+    breaks:
+      "MIR's `*f = g` of a closure through a `&mut` only gives the parameter another",
+    file: "crates/rust-js-mir/src/places.rs",
+    find: "        if its_place {\n            return true;\n        }\n",
+    replace: "        if true {\n            return true;\n        }\n",
+    tests: [
+      "test/lowering.test.ts",
+      "-t",
+      "MIR refuses a new closure assigned",
+    ],
+  },
+  {
+    name: "whole-write-through-values-unrefused",
+    breaks: "a function written whole through a `&mut` reached past a variable's own is unrefused: `**rr = make(100)` of an `rr: &mut &mut` to a closure gives `r` the new function, and `*h.f = make(100)` a field's `$cellOf(c)` cell, each closure keeping the old one (#2704, #2740)",
+    file: "crates/rust-js-mir/src/places.rs",
+    find: "        let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection() else {\n",
+    replace: "        let (1, Some((base, PlaceElem::Deref))) = (place.projection.len(), place.as_ref().last_projection()) else {\n",
+    tests: [
+      "test/corpus.test.ts",
+      "-t",
+      "^(closure|fn)_written_whole_through_a_(mut_ref_of_a_mut_ref|fields_mut_ref|nested_fields_mut_ref|tuples_mut_ref)_refused.rs$",
+    ],
+  },
 ];

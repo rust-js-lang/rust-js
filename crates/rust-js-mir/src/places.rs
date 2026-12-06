@@ -60,6 +60,31 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         Ok((e, reached))
     }
 
+    /// Whether a write of the whole of `place` is kept where JS reaches it,
+    /// `its_place` whether the `&mut` its last `Deref` goes through is read
+    /// as the place it's to (`mir_place_reached`): not through a `&mut`
+    /// read as a value of a form a whole write has no place in, a
+    /// function's or a guard's (`written_whole_has_no_place`), which would
+    /// only give what holds the `&mut` another (#2740). The one answer of
+    /// `*r = v` and of a `&mut` to a function given as a box of its place
+    /// (`boxed_as_its_place`, #2743).
+    pub(super) fn written_whole_has_its_place(
+        &self,
+        state: &State<'_, 'tcx>,
+        place: Place<'tcx>,
+        its_place: bool,
+    ) -> bool {
+        if its_place {
+            return true;
+        }
+        let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection() else {
+            return true;
+        };
+        let through = Place::ty_from(base.local, base.projection, state.body, self.tcx).ty;
+        !matches!(*through.kind(), ty::Ref(_, pointee, ty::Mutability::Mut)
+            if self.mut_ref_form(pointee).written_whole_has_no_place())
+    }
+
     fn place_expr(
         &mut self,
         state: &mut State<'_, 'tcx>,

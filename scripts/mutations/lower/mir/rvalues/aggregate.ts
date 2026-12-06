@@ -187,4 +187,12 @@ export const mutations: Mutation[] = [
     replace: "                    let given = vec![value, Expr::member(of.clone(), \"$steps\")];\n",
     tests: ["test/std-package.test.ts", "-t", "the committed @rust-js/std is std's bodies"],
   },
+  {
+    name: "fn-mut-ref-field-made-its-cell",
+    breaks: "a generic struct's field made of a `&mut` to a function, `Holder { f: &mut c }`, holds an in-place cell of it, `$cellOf(c)`, whose write in generic code, `*h.f = g`, changes nothing: `c` the old closure, `1` where Rust prints `100` (#2743)",
+    file: "crates/rust-js-mir/src/rvalues/aggregate.rs",
+    find: "                        exprs.push(self.handle_on(place));\n                        continue;\n",
+    replace: "                        let _ = place;\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
 ];

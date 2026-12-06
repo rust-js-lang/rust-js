@@ -988,9 +988,14 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             false => (target, value),
         };
         // A field held as generic code's box, written whole: the object's
-        // in-place cell, `slot.at = $cellOf(other)` (#1405).
+        // in-place cell, `slot.at = $cellOf(other)` (#1405); of a `&mut` to
+        // a function, a handle on its place, as where the field's made
+        // (`boxed_as_its_place`, #2743).
         let value = match self.boxed_field(state, place.as_ref()) {
-            Some(crossing) => self.form_given(Form::Box, crossing, value, span)?,
+            Some(crossing) => match self.function_place_written(state, span)? {
+                Some(lent) => self.handle_on(lent),
+                None => self.form_given(Form::Box, crossing, value, span)?,
+            },
             None => value,
         };
         self.flush(state, out)?;
@@ -1049,12 +1054,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         // where the `&mut` is read as the place it's to, `its_place`, an
         // alias `r` names `c` by, `*outer = ..`, a closure's capture of its
         // variable's place, written as that place (#2740).
-        if !its_place
-            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()
-            && let ty::Ref(_, pointee, ty::Mutability::Mut) =
-                Place::ty_from(base.local, base.projection, decls, self.tcx).ty.kind()
-            && self.mut_ref_form(*pointee).written_whole_has_no_place()
-        {
+        if !self.written_whole_has_its_place(state, place, its_place) {
             return Err(self.unsupported(span, "assigning a whole value through a `&mut`"));
         }
         // What an `Option`'s box holds, `$someValue(o)` read through

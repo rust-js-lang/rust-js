@@ -429,4 +429,20 @@ export const mutations: Mutation[] = [
     replace: ";\n",
     tests: ["test/corpus.test.ts", "-t", "^write_result_through_a_dictionary\\.rs$"],
   },
+  {
+    name: "fn-mut-ref-boxed-as-its-cell",
+    breaks: "a `&mut` to a function given where generic code has a box of its unbound type parameter is given an in-place cell of the function, `$cellOf(c)`, whose write changes nothing: `set(&mut c, make(100))` leaves `c` the old closure, `1` where Rust prints `100` (#2743)",
+    file: "crates/rust-js-lower/src/generic_facts.rs",
+    find: "        self.is_callable(referent)\n            && self.mut_ref_form(referent).is_the_value()\n",
+    replace: "        false && self.is_callable(referent)\n            && self.mut_ref_form(referent).is_the_value()\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-of-a-dyn-boxed-as-its-place",
+    breaks: "a `&mut dyn FnMut`, which no write replaces whole, is taken for a function's `&mut` whose place generic code's box needs, and given beside another `dyn FnMut`, `peek(lent, &c4)`, it's refused (#2743)",
+    file: "crates/rust-js-lower/src/generic_facts.rs",
+    find: "            && referent.is_sized(self.tcx, self.typing_env)\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
 ];

@@ -997,6 +997,22 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             .then_some(referent)
     }
 
+    /// Whether the caller's `&mut` to a `referent`, given where generic code
+    /// has its box (`Form::Box`), is given a box of its place, as a number's
+    /// is, copied back once the call returns (ADR 0074), or a handle on the
+    /// place where it's kept, a field's: a function's, whose `&mut` is the
+    /// function itself (ADR 0099), never an in-place cell of it, `$cellOf`,
+    /// whose write, `$assign`, changes no function, so generic code's whole
+    /// write, `*r = v`, would be lost (#2743). Where the `&mut` is read as a
+    /// value, with no place, it's refused where generic code may write it
+    /// whole (`refuse_function_written_whole`); else it's that cell, which
+    /// reads and calls it. Not a `dyn Fn`'s, which no write replaces whole.
+    pub fn boxed_as_its_place(&self, referent: Ty<'tcx>) -> bool {
+        self.is_callable(referent)
+            && self.mut_ref_form(referent).is_the_value()
+            && referent.is_sized(self.tcx, self.typing_env)
+    }
+
     /// `value`, the caller's, given where generic code's `declared` type
     /// goes, `instantiated` the caller's type for it: in generic code's
     /// form. A slice's pointer, the array, given for a `*mut T` is a handle

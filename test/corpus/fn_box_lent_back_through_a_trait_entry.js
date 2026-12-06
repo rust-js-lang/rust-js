@@ -14,7 +14,7 @@
 // method; a trait's generic method's own bound, called through a
 // dictionary; and generic code that gives the `dyn` on.
 
-import { $cellOf, $givingBack, $main } from "@rust-js/std";
+import { $givingBack, $main } from "@rust-js/std";
 
 const tLendT = { lend: tLendT_lend };
 function tLendT_lend(self) {
@@ -119,7 +119,7 @@ $main(main);
 
 function main() {
   // The issue's rows.
-  const closure = (x) => (x + 1) >>> 0;
+  let closure = (x) => (x + 1) >>> 0;
   console.log(`closure ${call({ value: closure, impl: tLendT })}`);
   let boxed = (x) => (x * 10) >>> 0;
   console.log(
@@ -180,7 +180,10 @@ function main() {
       $givingBack(tLendT, { lend: (given) => ({ value: given.value.value }) }),
     )}`,
   );
-  console.log(`closure impl ${callImpl($cellOf(closure), tLendT)}`);
+  const f = { value: closure };
+  const value = callImpl(f, tLendT);
+  closure = f.value;
+  console.log(`closure impl ${value}`);
   const function$ = tenfold;
   console.log(`function ${call({ value: function$, impl: tLendT })}`);
   console.log(

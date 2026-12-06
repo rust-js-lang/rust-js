@@ -65,5 +65,20 @@ export const mutations: Mutation[] = [
       "            if let Some(held) = Some(self.instantiated(declared, args)).filter(|&given| self.tagged_where(declared, given)) {\n",
     tests: ["test/corpus.test.ts", "-t", "^tagged_items_below_the_top\\.rs$"],
   },
-
+  {
+    name: "fn-mut-ref-read-as-a-value-written-whole-unrefused",
+    breaks: "generic code's own `f: &mut F`, read as a value, given to generic code's `&mut T` with another `F`, `set(f, g)`, compiles to `set($cellOf(f), g)`, whose write changes nothing: the caller's closure is the old one, `1` where Rust prints `100` (#2743)",
+    file: "crates/rust-js-lower/src/generic_facts/refusals.rs",
+    find: "            && self.held_by_another(self.tcx.erase_and_anonymize_regions(function), &mut others)\n",
+    replace: "            && false\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code_refused\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-read-as-a-value-refused-without-another",
+    breaks: "generic code's own `f: &mut F` given to generic code's `&mut T` with no other `F`, `touch(f)`, which can't write it whole, is refused (#2743)",
+    file: "crates/rust-js-lower/src/generic_facts/refusals.rs",
+    find: "            && self.held_by_another(self.tcx.erase_and_anonymize_regions(function), &mut others)\n",
+    replace: "            && true\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
 ];

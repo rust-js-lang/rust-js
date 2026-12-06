@@ -40,14 +40,44 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             && let ty::Ref(_, guard, Mutability::Mut) = *instantiated.kind()
             && crate::recognition::is_cell_guard(self.tcx, guard)
             && let guard = self.tcx.erase_and_anonymize_regions(guard)
-            && others.any(|other| {
-                (self.tcx.erase_and_anonymize_regions(other).walk()).any(|part| part.as_type() == Some(guard))
-            })
+            && self.held_by_another(guard, &mut others)
         {
             return Err(self.unconverted(span, crate::refusal::Crossing::GuardArgument, &format!("a `RefCell` guard's `&mut`, `&mut {guard}`, given to generic code's `{declared}`, which may write the guard whole, giving its variable another cell's (#2475)"),
             ));
         }
         Ok(())
+    }
+
+    /// A `&mut` to a function read as a value, with no place a box of it
+    /// could be written back to (`boxed_as_its_place`), the caller's
+    /// `instantiated`, refused where generic code's `declared` `&mut T` may
+    /// write it whole (`writes_through_its_box`), given another of its type,
+    /// one of the call's `others` holding one, `set(f, g)`'s `g`: its box
+    /// is an in-place cell of the function, `$cellOf(f)`, whose write
+    /// changes no function, so the caller's would keep the old one (#2743).
+    /// Generic code given no other, `f.rearm()`'s, which calls it, has none
+    /// to write, as a guard's (`refuse_guard_written_whole`); one given a
+    /// place's, `&mut c`, writes a box of the place, copied back.
+    pub fn refuse_function_written_whole(
+        &self,
+        (declared, instantiated): (Ty<'tcx>, Ty<'tcx>),
+        mut others: impl Iterator<Item = Ty<'tcx>>,
+        span: Span,
+    ) -> R<()> {
+        if writes_through_its_box(declared)
+            && let ty::Ref(_, function, Mutability::Mut) = *instantiated.kind()
+            && self.boxed_as_its_place(function)
+            && self.held_by_another(self.tcx.erase_and_anonymize_regions(function), &mut others)
+        {
+            return Err(self.unsupported(span, &format!("a `&mut` to a function, `&mut {function}`, read as a value, given to generic code's `{declared}` with another of its type, which it may write whole, where JS's function has no place to keep it (#2743)")));
+        }
+        Ok(())
+    }
+
+    /// Whether one of `others`, the types of a call's other values, holds
+    /// a `ty`, its regions erased: what generic code may write it whole by.
+    fn held_by_another(&self, ty: Ty<'tcx>, others: &mut impl Iterator<Item = Ty<'tcx>>) -> bool {
+        others.any(|other| (self.tcx.erase_and_anonymize_regions(other).walk()).any(|part| part.as_type() == Some(ty)))
     }
 
     /// A call of generic code `id`, its instance of `args`, refused where

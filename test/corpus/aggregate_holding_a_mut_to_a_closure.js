@@ -5,10 +5,19 @@
 // struct's parameter is given is only called is asked of a function alone,
 // a struct having no signature, which rustc's `fn_sig` crashed on (#2061).
 
-import { $cellOf, $main } from "@rust-js/std";
+import { $main } from "@rust-js/std";
 
 function applied(f) {
-  const held = [$cellOf(f)];
+  const held = [
+    {
+      get value() {
+        return f;
+      },
+      set value(value) {
+        f = value;
+      },
+    },
+  ];
   return (held[0].value(1) + held[0].value(2)) >>> 0;
 }
 

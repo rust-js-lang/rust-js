@@ -393,19 +393,6 @@ export const mutations: Mutation[] = [
     tests: ["test/lowering-iterators.test.ts", "-t", "next_back of a map"],
   },
   {
-    name: "mir-whole-assign-through-mut",
-    breaks:
-      "MIR's `*f = g` of a closure through a `&mut` only gives the parameter another",
-    file: "crates/rust-js-mir/src/assign.rs",
-    find: "        if !its_place\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
-    replace: "        if false\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
-    tests: [
-      "test/lowering.test.ts",
-      "-t",
-      "MIR refuses a new closure assigned",
-    ],
-  },
-  {
     name: "mir-store-span-lost",
     breaks: "MIR's values map to no Rust in the source map",
     file: "crates/rust-js-mir/src/assign.rs",
@@ -975,8 +962,8 @@ export const mutations: Mutation[] = [
     name: "boxed-field-written-whole-as-object",
     breaks: "a struct's field held as generic code's box, written whole, `slot.at = &mut b`, holds the object, which its generic methods read as a box (#1405)",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "            Some(crossing) => self.form_given(Form::Box, crossing, value, span)?,\n",
-    replace: "            Some(_) => value,\n",
+    find: "                None => self.form_given(Form::Box, crossing, value, span)?,\n",
+    replace: "                None => value,\n",
     tests: ["test/corpus.test.ts", "-t", "^mut_ref_fields_of_a_type_parameter.rs$"],
   },
   {
@@ -1054,15 +1041,11 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^flattened_state_lent_through_what_holds_it.rs$"],
   },
   {
-    name: "whole-write-through-values-unrefused",
-    breaks: "a function written whole through a `&mut` reached past a variable's own is unrefused: `**rr = make(100)` of an `rr: &mut &mut` to a closure gives `r` the new function, and `*h.f = make(100)` a field's `$cellOf(c)` cell, each closure keeping the old one (#2704, #2740)",
+    name: "fn-mut-ref-field-set-again-its-cell",
+    breaks: "a generic struct's field set again to a `&mut` to a function, `held.f = &mut c2`, holds an in-place cell of it, `$cellOf(c2)`, whose write in generic code changes nothing: `c2` the old closure (#2743)",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "        if !its_place\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
-    replace: "        if !its_place\n            && place.projection.len() == 1\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
-    tests: [
-      "test/corpus.test.ts",
-      "-t",
-      "^(closure|fn)_written_whole_through_a_(mut_ref_of_a_mut_ref|fields_mut_ref|nested_fields_mut_ref|tuples_mut_ref)_refused.rs$",
-    ],
+    find: "                Some(lent) => self.handle_on(lent),\n",
+    replace: "                Some(_) => self.form_given(Form::Box, crossing, value, span)?,\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
   },
 ];

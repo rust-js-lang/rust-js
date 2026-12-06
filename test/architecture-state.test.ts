@@ -167,7 +167,7 @@ test("each owner's rule of a function's state finds what its owner has", () => {
 const mirState: Record<string, string[]> = {
   "crates/rust-js-mir/src/bounds.rs": ["at", "body"],
   "crates/rust-js-mir/src/assign.rs": ["binding_var", "body", "branches", "builders", "commented", "cuts", "in_place", "iter_locals", "locals", "named", "parts", "pending", "places", "refs", "writer"],
-  "crates/rust-js-mir/src/assign/boxed_args.rs": ["copy_backs"],
+  "crates/rust-js-mir/src/assign/boxed_args.rs": ["at", "body", "copy_backs"],
   "crates/rust-js-mir/src/assign/let_rest.rs": ["body", "locals"],
   "crates/rust-js-mir/src/assign/rewritten.rs": ["body"],
   "crates/rust-js-mir/src/given_arguments.rs": ["at", "body"],

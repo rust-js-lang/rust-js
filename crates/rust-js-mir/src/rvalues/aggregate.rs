@@ -141,12 +141,22 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 // What MIR proved of each field, `null` or a value, its
                 // literal's layout says (`with_nulled`).
                 let nulled: Vec<bool> = operands.iter().map(|o| self.nulled(state, o)).collect();
-                let exprs = (values.into_iter())
-                    .map(|v| self.value_expr(v, span))
-                    .collect::<R<Vec<_>>>()?;
-                let exprs: Vec<Expr> = (exprs.into_iter().enumerate())
-                    .map(|(i, e)| self.given_boxed_field(ty, *variant_index, i, e, span))
-                    .collect::<R<Vec<_>>>()?;
+                let mut exprs = Vec::with_capacity(values.len());
+                for (i, v) in values.into_iter().enumerate() {
+                    // A `&mut` to a function in a field held as generic code's
+                    // box: a handle on its place, which a whole write there
+                    // writes (`boxed_as_its_place`, #2743).
+                    if self
+                        .field_crossing(ty, *variant_index, FieldIdx::from_usize(i))
+                        .is_some()
+                        && let Some(place) = self.function_place_given(state, operands[i], span)?
+                    {
+                        exprs.push(self.handle_on(place));
+                        continue;
+                    }
+                    let e = self.value_expr(v, span)?;
+                    exprs.push(self.given_boxed_field(ty, *variant_index, i, e, span)?);
+                }
                 // A nested field's, held as its payload (#470).
                 let exprs = match self.tcx.adt_def(*did).is_struct() {
                     true => {

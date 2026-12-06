@@ -69,8 +69,8 @@ export const mutations: Mutation[] = [
     breaks:
       "an object given where a generic `&mut T` goes isn't boxed, so the callee reads `value` of it",
     file: "crates/rust-js-mir/src/assign/boxed_args.rs",
-    find: "                if self.form_differs(Form::Box, crossing) {\n",
-    replace: "                if false && self.form_differs(Form::Box, crossing) {\n",
+    find: "                } else if self.form_differs(Form::Box, crossing) {\n",
+    replace: "                } else if false && self.form_differs(Form::Box, crossing) {\n",
     tests: [
       "test/corpus.test.ts",
       "-t",
@@ -237,5 +237,29 @@ export const mutations: Mutation[] = [
     find: "                exprs.push(within.given(value));\n",
     replace: "                exprs.push(value);\n",
     tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_inside_a_generic_parameter\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-place-given-as-its-value",
+    breaks: "a `&mut` to a function whose place is found is given as the function, read as a value, never a box of its place: `set(&mut c, make(100))` is `set(c, ..)`, whose `r.value = v` writes a property of the function, `c` the old closure (#2743)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                    value = Value::Ref(place);\n",
+    replace: "                    let _ = place;\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-place-not-through-reborrows",
+    breaks: "the place of a `&mut` to a function is looked for no further than MIR's reborrow, `&mut *_4`, so `set(&mut c, make(100))` finds none and, given another closure, is refused (#2743)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "        while let [PlaceElem::Deref] = place.projection.as_slice()\n",
+    replace: "        while let [PlaceElem::Deref, PlaceElem::Deref] = place.projection.as_slice()\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-place-read-as-a-value-kept",
+    breaks: "a `&mut` to a function read as a value, generic code's own `f: &mut F` reborrowed, `&mut *f`, is taken as a place, its box copied back into the parameter `f`, which only gives it another function: the caller's closure is the old one, `1` where Rust prints `100` (#2743)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "            (reached.is_empty() && fixed_place(&target) && self.written_whole_has_its_place(state, place, its_place))\n",
+    replace: "            (reached.is_empty() && fixed_place(&target) && (its_place || true))\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code_refused\\.rs$"],
   },
 ];

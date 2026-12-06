@@ -1452,3 +1452,60 @@ and `fn_box_lent_inside_a_mut_parameter_called_by_a_closure_given_on_refused`;
 `fn_box_lent_inside_a_generic_struct_refused`, whose struct by value now
 compiles, takes it behind a reference, `&mut Holder<F>`. No refusal site is new, so
 test/architecture-stopgaps.test.ts still counts 54.
+
+## Amendment, 2026-12-06: a function's `&mut` is given a box of its place (#2743)
+
+Generic code of an unbound `T` given a `&mut` to a function, `fn set<T>(r:
+&mut T, v: T) { *r = v }` of `set(&mut c, make(100))`, was given an
+in-place cell of it, `$cellOf(c)`, as an object's `&mut` is; but a
+function's `&mut` is the function itself (ADR 0099), and the cell's write,
+`$assign`, changes no function: `c` kept the old closure, `1` where Rust
+prints `100`, in both builds. So did a generic struct's field, `Holder {
+f: &mut c }` given to `fn set<F>(h: Holder<'_, F>, g: F) { *h.f = g }`,
+and a `fn` pointer's.
+
+Of the three ways the issue named, a box of its place copied back, as a
+number's is (ADR 0074), a cell of the variable, or a refusal where generic
+code may write it whole, the first two are one rule, chosen as it keeps
+Rust's results (case C, ADR 0262) with no new form: where the caller's
+`&mut` to a function has a place JS names, its variable, a field, a
+tuple's part or an array's item at a fixed index, generic code's box is of
+that place, `boxed_as_its_place` (generic_facts.rs), the one answer:
+
+- given at a call, a box copied back once it returns, `const r = { value:
+  c }; set(r, make(100)); c = r.value;`, the variable a `let`, or a handle
+  on the place, `{ get value() { return c; }, set value(value) { c =
+  value; } }`, where the call may keep the borrow, as a number's is
+  (`boxed_args`);
+- held in a generic struct's field, made or set again, a handle on the
+  place, as a number's `&mut` in a field is (`mir_aggregate`, `mir_store`).
+
+Its place is MIR's, through each reborrow MIR makes, `&mut *_4` of `_4 =
+&mut c` (`function_place_given`), and only where a whole write of it is
+kept where JS reaches it, the one answer of `*r = v`
+(`written_whole_has_its_place`, places.rs, #2740): a `&mut` read as a
+value, generic code's own `f: &mut F` reborrowed, `&mut *f`, has none, its
+box copied back only into the parameter.
+
+Such a `&mut` read as a value is refused where generic code may write it
+whole: given to generic code's `&mut T` or a `T` with another value of its
+type among the call's others, `set(f, g)`
+(`refuse_function_written_whole`, generic_facts/refusals.rs), as a guard's
+`&mut` is (#2475); case D, as JS's function has no place to keep it. Given
+none, `touch(f)`, `f.rearm()`, generic code can only read or call it, and
+it's the function's cell, `$cellOf(f)`, as before: a write of it would
+need another of its type, which a closure's type has no constructor of
+(no `Default`); a clone written back, `*r = r.clone()`, is the same
+function and state. A `&mut dyn Fn` is not a function's `&mut` here, as
+no write replaces it whole.
+
+What's kept: calls through the box read the place, the function it holds
+now. What changes: a generic struct's field of a closure's `&mut`, called
+in generic code, `run(Holder { f: &mut c, n: 3 })`, holds a handle on the
+variable where it held `$cellOf(c)`, longer to read, and the variable is
+a `let`; five snapshots move so. Left as they were: a field made of a
+`&mut` read as a value, generic code's `Holder { f: g }` of its own `g:
+&mut G`, is the function's cell, with no place to give, and a write of it
+by generic code given another `G` would be lost (#2745); a `Vec`'s item,
+`set(&mut v[0], g)`, reached through `index_mut`, has no MIR place and is
+refused where another is given (#2746).

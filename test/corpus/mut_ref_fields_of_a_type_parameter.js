@@ -257,11 +257,18 @@ function main() {
     `[${first.map((item) => $debugStr(item)).join(", ")}] ${counted.count} ${arg == null ? "None" : `Some(${$debugStr(arg)})`}`,
   );
   let total = 0;
-  function add(x) {
+  let add = (x) => {
     total = (total + x) | 0;
     return total;
-  }
-  const f = $cellOf(add);
+  };
+  const f = {
+    get value() {
+      return add;
+    },
+    set value(value) {
+      add = value;
+    },
+  };
 
   function call(x) {
     return f.value(x);

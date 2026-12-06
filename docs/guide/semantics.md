@@ -556,6 +556,14 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   a call, a `fn` pointer and a function value alike
   ([0454](../decisions/0454-a-mut-given-as-a-type-parameter.md), amended;
   [1115](../decisions/1115-what-generic-code-needs-of-its-type-parameters-has-one-catalogue.md)).
+  A `&mut` to a function, which is the function, is given a box of its
+  place, as a number's is, so a write of the whole there is the caller's:
+  `set(&mut c, make(100))` is `const r = { value: c }; set(r, make(100));
+  c = r.value;`, and a generic struct's field holds a handle on the place,
+  `{ f: { get value() { return c; }, set value(value) { c = value; } } }`;
+  one read as a value, generic code's own `f: &mut F`, given with another
+  of its type that generic code may write it whole with, `set(f, g)`, is
+  refused (#2743).
   A generic function given as a value takes its callers' forms, so it can
   be given to std's code, `rows.iter_mut().map(view)`: that's its `fn`
   pointer, `const viewVecU8Fn = (r) => view($cellOf(r))`. Generic
@@ -589,10 +597,11 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   boxed])` is `callAll($readThrough([..], { each: 1 }))` (#2721). So too a
   `&mut` to a plain closure or an iterator in a generic struct's field,
   `Holder<F>`, `Stepped<I>`, which the struct holds in its field's box
-  wherever its type is, `{ f: $cellOf(c) }` (#1405), where generic code
-  bound by a function trait or `Iterator` calls or steps the field as it
-  is: `run(Holder { f: &mut c, n: 3 })` is `run($readThrough({ f:
-  $cellOf(c), n: 3 }, { fields: { f: 1 } }))`; a field declared `&mut F`
+  wherever its type is, `{ it: $cellOf(v) }` (#1405), a closure's a handle
+  on its place (#2743), where generic code bound by a function trait or
+  `Iterator` calls or steps the field as it is: `step(Stepped { it: &mut v
+  })` is `step($readThrough({ it: $cellOf(v) }, { fields: { it: 1 } }),
+  ..)`; a field declared `&mut F`
   generic code reads through its box itself (#2724). Where generic code
   may call or step it and it's held otherwise, behind a reference, `&mut
   Vec<F>`, `&mut Holder<F>`, an impl's `&mut self`, in an enum's

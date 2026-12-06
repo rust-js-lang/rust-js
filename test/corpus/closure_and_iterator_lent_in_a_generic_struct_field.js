@@ -109,8 +109,25 @@ $main(main);
 
 function main() {
   // The issue's rows.
-  const c = (x) => (x + 1) >>> 0;
-  console.log(`${run($readThrough({ f: $cellOf(c), n: 3 }, { fields: { f: 1 } }))}`);
+  let c = (x) => (x + 1) >>> 0;
+  console.log(
+    `${run(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return c;
+            },
+            set value(value) {
+              c = value;
+            },
+          },
+          n: 3,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
   const v = $iter([1, 2]);
   const value = step($readThrough({ it: $cellOf(v) }, { fields: { it: 1 } }), {
     next: $next,
@@ -122,12 +139,46 @@ function main() {
 
   // A `FnMut` with state, seen after.
   let count = 0;
-  function counted(x) {
+  let counted = (x) => {
     count = (count + 1) | 0;
     return (x * 10) >>> 0;
-  }
-  console.log(`${run($readThrough({ f: $cellOf(counted), n: 4 }, { fields: { f: 1 } }))}`);
-  console.log(`${run($readThrough({ f: $cellOf(counted), n: 5 }, { fields: { f: 1 } }))}`);
+  };
+  console.log(
+    `${run(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return counted;
+            },
+            set value(value) {
+              counted = value;
+            },
+          },
+          n: 4,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
+  console.log(
+    `${run(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return counted;
+            },
+            set value(value) {
+              counted = value;
+            },
+          },
+          n: 5,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
 
   // An iterator stepped by generic code, then by its caller.
   const r = { start: 10, end: 15 };
@@ -155,47 +206,169 @@ function main() {
 
   // A field declared `&mut F`.
   const seen = [];
-  function pushes(x) {
+  let pushes = (x) => {
     seen.push(x);
     return x;
-  }
-  console.log(`${runLent({ f: $cellOf(pushes) })}`);
+  };
+  console.log(
+    `${runLent({
+      f: {
+        get value() {
+          return pushes;
+        },
+        set value(value) {
+          pushes = value;
+        },
+      },
+    })}`,
+  );
   console.log(`[${seen.join(", ")}]`);
 
   // A tuple struct, a struct in a struct, an `Option`, a `Vec`, a `Box`.
-  const d = (x) => (x * 3) >>> 0;
-  console.log(`${runPair($readThrough([$cellOf(d), 7], [1, 0]))}`);
+  let d = (x) => (x * 3) >>> 0;
+  console.log(
+    `${runPair(
+      $readThrough(
+        [
+          {
+            get value() {
+              return d;
+            },
+            set value(value) {
+              d = value;
+            },
+          },
+          7,
+        ],
+        [1, 0],
+      ),
+    )}`,
+  );
   console.log(
     `${runOuter(
       $readThrough(
-        { inner: { f: $cellOf(d), n: 2 }, k: 100 },
+        {
+          inner: {
+            f: {
+              get value() {
+                return d;
+              },
+              set value(value) {
+                d = value;
+              },
+            },
+            n: 2,
+          },
+          k: 100,
+        },
         { fields: { inner: { fields: { f: 1 } } } },
       ),
     )}`,
   );
-  console.log(`${runOpt($readThrough({ f: $cellOf(d), n: 3 }, { some: { fields: { f: 1 } } }))}`);
-  console.log(`${runOpt($readThrough(undefined, { some: { fields: { f: 1 } } }))}`);
-  const e = (x) => (x + 50) >>> 0;
   console.log(
-    `${runEach($readThrough([{ f: $cellOf(e), n: 1 }], { each: { fields: { f: 1 } } }))}`,
+    `${runOpt(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return d;
+            },
+            set value(value) {
+              d = value;
+            },
+          },
+          n: 3,
+        },
+        { some: { fields: { f: 1 } } },
+      ),
+    )}`,
   );
-  console.log(`${runBoxed($readThrough({ f: $cellOf(d), n: 4 }, { fields: { f: 1 } }))}`);
+  console.log(`${runOpt($readThrough(undefined, { some: { fields: { f: 1 } } }))}`);
+  let e = (x) => (x + 50) >>> 0;
+  console.log(
+    `${runEach(
+      $readThrough(
+        [
+          {
+            f: {
+              get value() {
+                return e;
+              },
+              set value(value) {
+                e = value;
+              },
+            },
+            n: 1,
+          },
+        ],
+        { each: { fields: { f: 1 } } },
+      ),
+    )}`,
+  );
+  console.log(
+    `${runBoxed(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return d;
+            },
+            set value(value) {
+              d = value;
+            },
+          },
+          n: 4,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
 
   // A method of an impl bound by a function trait.
-  console.log(`${Holder.call($readThrough({ f: $cellOf(c), n: 20 }, { fields: { f: 1 } }))}`);
+  console.log(
+    `${Holder.call(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return c;
+            },
+            set value(value) {
+              c = value;
+            },
+          },
+          n: 20,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
 
   // A function and an iterator in one struct.
   let add = 0;
-  function adds(x) {
+  let adds = (x) => {
     add = (add + x) >>> 0;
     return add;
-  }
+  };
   const it = $iter([1, 2, 3]);
   console.log(
-    `${both($readThrough({ f: $cellOf(adds), it: $cellOf(it) }, { fields: { f: 1, it: 1 } }), {
-      next: $next,
-      lent: ["lent"],
-    })}`,
+    `${both(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return adds;
+            },
+            set value(value) {
+              adds = value;
+            },
+          },
+          it: $cellOf(it),
+        },
+        { fields: { f: 1, it: 1 } },
+      ),
+      { next: $next, lent: ["lent"] },
+    )}`,
   );
   console.log(`add ${add}`);
 
@@ -242,11 +415,38 @@ function main() {
   );
 
   // Given on, by generic code, and by a generic caller.
-  console.log(`${on($readThrough({ f: $cellOf(c), n: 30 }, { fields: { f: 1 } }))}`);
+  console.log(
+    `${on(
+      $readThrough(
+        {
+          f: {
+            get value() {
+              return c;
+            },
+            set value(value) {
+              c = value;
+            },
+          },
+          n: 30,
+        },
+        { fields: { f: 1 } },
+      ),
+    )}`,
+  );
   console.log(`${outerGeneric(c)}`);
 
   // Kept without being called or stepped, given back.
-  const kept = keep({ f: $cellOf(counted), n: 6 });
+  const kept = keep({
+    f: {
+      get value() {
+        return counted;
+      },
+      set value(value) {
+        counted = value;
+      },
+    },
+    n: 6,
+  });
   console.log(`${kept.f.value(kept.n)}`);
   const fresh = $iter([30, 31]);
   let held = keepStepped({ it: $cellOf(fresh) });

@@ -31,12 +31,35 @@ $main(main);
 
 function main() {
   // Called through a generic struct's field, its state seen after.
-  const c = counter();
-  const h = { f: $cellOf(c) };
+  let c = counter();
+  const h = {
+    f: {
+      get value() {
+        return c;
+      },
+      set value(value) {
+        c = value;
+      },
+    },
+  };
   console.log(`field: ${h.f.value(10)} ${h.f.value(10)}`);
   console.log(`after: ${c(10)}`);
   // In generic code.
-  console.log(`generic: ${callThrough({ f: $cellOf(c) }, 100)}`);
+  console.log(
+    `generic: ${callThrough(
+      {
+        f: {
+          get value() {
+            return c;
+          },
+          set value(value) {
+            c = value;
+          },
+        },
+      },
+      100,
+    )}`,
+  );
   console.log(`after generic: ${c(0)}`);
   // A `&mut dyn FnMut` field.
   const d = counter();

@@ -83,6 +83,66 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         values.into_iter().map(|v| self.value_expr(v, span)).collect()
     }
 
+    /// The place of a `&mut` to a function, `operand`, given where generic
+    /// code has its box (`boxed_as_its_place`, #2743), as JS reaches it, a
+    /// variable, a field: `c` of `&mut c`, so the box is of it and written
+    /// back, or a handle on it. `None` where the `&mut` is read as a value,
+    /// a parameter's `f` of `&mut *f`, whose whole write has no place
+    /// (`written_whole_has_its_place`), or the place isn't fixed.
+    pub(crate) fn function_place_given(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        operand: &Operand<'tcx>,
+        span: Span,
+    ) -> R<Option<Expr>> {
+        let Some(mut place) = self.borrowed(state, operand) else {
+            return Ok(None);
+        };
+        // Through each reborrow MIR makes, `&mut *_4` of `_4 = &mut c`.
+        while let [PlaceElem::Deref] = place.projection.as_slice()
+            && let Some(lent) = self.borrowed(state, &Operand::Copy(Place::from(place.local)))
+        {
+            place = lent;
+        }
+        let ty::Ref(_, referent, ty::Mutability::Mut) = *operand.ty(state.body, self.tcx).kind() else {
+            return Ok(None);
+        };
+        if !self.boxed_as_its_place(referent) {
+            return Ok(None);
+        }
+        let mut reached = Vec::new();
+        let (target, its_place) = self.mir_place_reached(state, place, span, &mut reached)?;
+        Ok(
+            (reached.is_empty() && fixed_place(&target) && self.written_whole_has_its_place(state, place, its_place))
+                .then_some(target),
+        )
+    }
+
+    /// `function_place_given` of what the assignment being lowered writes,
+    /// `h.f = &mut c2`'s `&mut c2`.
+    pub(crate) fn function_place_written(&mut self, state: &mut State<'_, 'tcx>, span: Span) -> R<Option<Expr>> {
+        let operand = match state.body.stmt_at(state.location()) {
+            rustc_data_structures::either::Either::Left(mir::Statement {
+                kind: StatementKind::Assign(assign),
+                ..
+            }) => match &assign.1 {
+                Rvalue::Use(operand, _) => operand.clone(),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        self.function_place_given(state, &operand, span)
+    }
+
+    /// The operand the call being lowered gives as its `at`th argument, of
+    /// `count`: `None` where MIR's call gives another number of them.
+    fn call_operand(&self, state: &State<'_, 'tcx>, at: usize, count: usize) -> Option<Operand<'tcx>> {
+        match &state.body[state.at].terminator().kind {
+            mir::TerminatorKind::Call { args, .. } if args.len() == count => Some(args[at].node.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn boxed_args(
         &mut self,
         state: &mut State<'_, 'tcx>,
@@ -101,7 +161,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             self.refuse_unconverted_call(called, span)?;
         }
         let mut exprs: Vec<Expr> = Vec::new();
-        for (i, value) in values.into_iter().enumerate() {
+        let count = values.len();
+        for (i, mut value) in values.into_iter().enumerate() {
             // A reference given as the pointer to its place, made so where
             // it's made (`Pointed::lent_as_pointers`), and in generic
             // code's form, a slice's `$ptrTo(array)` (ADR 1114).
@@ -166,7 +227,32 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                     exprs.push(self.form_given(Form::Placed, crossing, iterator, span)?);
                     continue;
                 }
-                if self.form_differs(Form::Box, crossing) {
+                // A `&mut` to a function: a box of its place, copied back as
+                // a number's is below, or a handle on it where it's kept
+                // (`boxed_as_its_place`, #2743); read as a value, with no
+                // place, refused where generic code may write it whole
+                // (`refuse_function_written_whole`).
+                let function_place = match self.form_differs(Form::Box, crossing) {
+                    true => match self.call_operand(state, i, count) {
+                        Some(operand)
+                            if arg_tys.get(i).is_some_and(|&given| {
+                                self.tcx.erase_and_anonymize_regions(operand.ty(state.body, self.tcx))
+                                    == self.tcx.erase_and_anonymize_regions(given)
+                            }) =>
+                        {
+                            self.function_place_given(state, &operand, span)?
+                        }
+                        _ => None,
+                    },
+                    false => None,
+                };
+                if let Some(place) = function_place {
+                    value = Value::Ref(place);
+                } else if self.form_differs(Form::Box, crossing) {
+                    let others = (arg_tys.iter().enumerate())
+                        .filter(|&(at, _)| at != i)
+                        .map(|(_, &ty)| ty);
+                    self.refuse_function_written_whole((crossing.1, crossing.2), others, span)?;
                     let object = self.value_expr(value, span)?;
                     exprs.push(self.form_given(Form::Box, crossing, object, span)?);
                     continue;
