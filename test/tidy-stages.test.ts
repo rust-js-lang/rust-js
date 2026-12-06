@@ -103,9 +103,15 @@ const few = [
   // guards its cleanups wherever it stops (#847).
   "unwinding_drop_aborts_locals.rs",
   // A `while let` of a `by_ref()`'s steps: what isn't known to be a JS
-  // iterator is taken for an array, so `Known::Iterator` is a form, never
-  // forgotten (ADR 1127).
+  // iterator is taken for an array (ADR 1127). Its `$lent(..)` is one by
+  // its helper's own source too (#2229), so forgetting `Known::Iterator`
+  // leaves it as it is, and the case below shows the fact is a form.
   "by_ref_steps.rs",
+  // A held `take_while` a `step_by` of a call steps: without
+  // `Known::Iterator` it's made a JS iterator again, `Iterator.from(..)`,
+  // which drops what's left as it's done, before the line that prints it,
+  // so the fact is a form, never forgotten (ADR 1127, #2749).
+  "step_by_of_a_call_holds_its_items.rs",
   // A `finally` the lowering wrote of what never throws, which tidy's
   // contract takes for guarded by `Known::NeverThrows`: forgotten, the
   // contract still reads it (ADR 1127).

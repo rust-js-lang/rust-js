@@ -14,11 +14,11 @@ export const mutations: Mutation[] = [
   {
     name: "item-drop-of-made-iterator-itself",
     breaks:
-      "an associated type's drop, of the crate's iterator generic code has as the JS iterator its dictionary made, drops that JS iterator as the struct: `drop at undefined` (#978)",
+      "an associated type's drop, a trait method's `impl Iterator`'s, of the crate's iterator generic code has as the JS iterator its dictionary made, drops that JS iterator as the struct: `drop at undefined` (#978)",
     file: "crates/rust-js-lower/src/traits/drop_params.rs",
     find: "            let iterated = !as_it_is && self.item_made_js_iterator(item, item_ty);\n",
     replace: "            let iterated = false;\n",
-    tests: ["test/corpus.test.ts", "-t", "^associated_iterator_dropped.rs$"],
+    tests: ["test/corpus.test.ts", "-t", "^impl_iterator_of_a_trait_method_dropped.rs$"],
   },
   {
     name: "library-params-never-drop",

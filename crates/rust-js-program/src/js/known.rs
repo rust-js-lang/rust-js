@@ -417,7 +417,8 @@ impl Known {
             Known::Else | Known::Guard | Known::Written | Known::Valued | Known::Indexed => Role::AsWritten,
             Known::Getter | Known::Setter | Known::LocalRead | Known::Live | Known::Evidence => Role::Warns,
             // `Iterator` among them: what isn't known to be one is taken
-            // for an array, not for either (by_ref_steps, ADR 1127).
+            // for an array, not for either (step_by_of_a_call_holds_its_items,
+            // ADR 1127).
             Known::InPlace
             | Known::Iterator
             | Known::ClosesWhatItSteps
