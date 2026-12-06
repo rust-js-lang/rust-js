@@ -33,6 +33,7 @@ use rust_js_program::js::{self, Expr, Stmt, StmtKind};
 pub mod call_once;
 mod facts;
 mod functions;
+pub(crate) use functions::Held;
 mod glue;
 mod inlined;
 mod parts;

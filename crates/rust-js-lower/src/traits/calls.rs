@@ -326,10 +326,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 }
                 Slot::Drop(index) => {
                     let ty = self.drop_slot_of(id, index, args);
-                    let iterated = self.iterated_slot(id, index, args, ty);
+                    let held = self.slot_held(id, index, args, ty);
                     drops.push(match takes_used {
-                        true => Some(self.drop_argument(id, index, (ty, iterated), span)?),
-                        false => self.held_drop_function(ty, iterated, span)?,
+                        true => Some(self.drop_argument(id, index, (ty, held), span)?),
+                        false => self.held_drop_function(ty, held, span)?,
                     });
                 }
             }
@@ -1199,11 +1199,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                                 vec![StmtKind::Expr(close).at(js::Span::NONE)],
                             ))
                         }
-                        // Of a value its caller made a JS iterator of, one
-                        // that drops what it was made of, its `of` (#1511).
+                        // Of a value its caller made a JS iterator of, its `of`
+                        // (#1511), or holds in a place, the place's (#2741).
                         false => {
-                            let iterated = self.iterated_slot(id, index, generic_args, ty);
-                            self.held_drop_function(ty, iterated, span)?
+                            let held = self.slot_held(id, index, generic_args, ty);
+                            self.held_drop_function(ty, held, span)?
                         }
                     });
                 }

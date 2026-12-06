@@ -634,13 +634,18 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                                     vec![closed, Expr::arrow(Vec::new(), vec![close])],
                                 )));
                             }
+                            // Of one in a place of its own, that place, which
+                            // its steps step and the box's drop reads, what
+                            // its steps left there (#2741): the box owns it.
+                            let value = self.own_steps_place(value, iterator);
                             let value = match value.reads_same() {
                                 true => value,
                                 false => self.spill(Role::It, value, out),
                             };
                             let it = made(self, value.clone())?;
                             let mut dropped = Vec::new();
-                            self.drop_value(value, iterator, span, &mut dropped)?;
+                            let held = self.own_place_value(value, iterator);
+                            self.drop_value(held, iterator, span, &mut dropped)?;
                             return Ok(Value::Expr(Expr::call_helper(
                                 "$droppingIterator",
                                 vec![it, Expr::arrow(Vec::new(), dropped)],

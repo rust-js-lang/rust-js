@@ -307,6 +307,12 @@ knowns! {
     /// makes its source so (value.rs's `mapped_as_it_is` and
     /// `source_mapped_as_it_is`, #1342).
     IterMappedAsItIs,
+    /// A place of its own an iterator JS holds as no object is stepped
+    /// in, `{ value: x }`, as its `&mut self` steps take a cell, or a
+    /// variable holding one (`own_steps_place`, #2255): what its steps take
+    /// as it is, never placed again, so what drops it after reads the
+    /// `value` its steps left there (#2741).
+    IterPlaced,
     /// A field's cell, `$fieldCell(x, "f", true)`, that stores a `None`
     /// `null`, as the field does (`NoneForm::Null`): what a handle on the
     /// field made of it stores so, never read from its arguments (#819).
@@ -436,6 +442,7 @@ impl Known {
             | Known::IterEnumerate
             | Known::IterHintless
             | Known::IterMappedAsItIs
+            | Known::IterPlaced
             | Known::NullStored
             | Known::HandledObject
             | Known::Momentary

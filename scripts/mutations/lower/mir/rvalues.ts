@@ -905,4 +905,20 @@ export const mutations: Mutation[] = [
     replace: "                    && false\n",
     tests: ["test/diagnostics.test.ts", "-t", "a raw pointer to what a Ref::map guard lends"],
   },
+  {
+    name: "boxed-iterator-drop-unplaced",
+    breaks: "a `Box<dyn Iterator>` owning a fieldless enum's iterator with a `Drop` steps a place its drop never reads, `drop undefined` (#2741)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                            let value = self.own_steps_place(value, iterator);\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
+  {
+    name: "boxed-iterator-drops-its-place",
+    breaks: "a `Box<dyn Iterator>` owning a fieldless enum's iterator with a `Drop` drops the place it's stepped in, `drop [object Object]`, not what its steps left there (#2741)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                            let held = self.own_place_value(value, iterator);\n",
+    replace: "                            let held = value.clone();\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
 ];

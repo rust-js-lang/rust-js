@@ -156,7 +156,7 @@ export const mutations: Mutation[] = [
     breaks:
       "an iterator of the crate's with a destructor, consumed by `collect()`, is never dropped, so what its drop does doesn't happen",
     file: "crates/rust-js-mir/src/iter.rs",
-    find: "            return self.drop_value(held, receiver, span, made);\n",
+    find: "            return self.drop_value(value, receiver, span, made);\n",
     replace: "            return Ok(());\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_drop_consumed.rs$"],
   },
@@ -776,5 +776,29 @@ export const mutations: Mutation[] = [
     find: "            Some(IterMethod::IsSortedBy) => self.sorted_rest.as_ref().map(|(place, _)| place.clone()),\n",
     replace: "            Some(IterMethod::IsSortedBy) => None,\n",
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
+  },
+  {
+    name: "consumed-call-unplaced",
+    breaks: "`Light::Red.count()` of a fieldless enum's iterator with a `Drop` holds what it was made of, not the place its steps step, so its drop after the call is `drop Red`, where native drops `Done` (#2741)",
+    file: "crates/rust-js-mir/src/iter.rs",
+    find: "            let given = self.own_steps_place(values.remove(0), receiver_ty);\n",
+    replace: "            let given = values.remove(0);\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
+  {
+    name: "consumed-by-std-unplaced",
+    breaks: "`w.extend(Light::Red)` holds the enum's string where std's code consumes it, never stepped, `[9]` and a drop of `Red`, where native prints `[9, 1, 2]` and drops `Done` (#2741)",
+    file: "crates/rust-js-mir/src/iter.rs",
+    find: "        let given = self.own_steps_place(given, consumed);\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
+  {
+    name: "dropped-consumed-the-place-itself",
+    breaks: "a fieldless enum's iterator a consumer's call stepped in a place of its own is dropped as the place, `drop [object Object]`, not what its steps left there (#2741)",
+    file: "crates/rust-js-mir/src/iter.rs",
+    find: "        let value = self.own_place_value(held, receiver);\n",
+    replace: "        let value = held;\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
   },
 ];

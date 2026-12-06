@@ -150,7 +150,7 @@ export const mutations: Mutation[] = [
     breaks:
       "a generic method called through a dictionary is given no drop for its own type parameters",
     file: "crates/rust-js-lower/src/traits/calls.rs",
-    find: "                            self.held_drop_function(ty, iterated, span)?\n",
+    find: "                            self.held_drop_function(ty, held, span)?\n",
     replace: "                            None\n",
     tests: ["test/corpus.test.ts", "-t", "generic_method_drops"],
   },
@@ -169,9 +169,9 @@ export const mutations: Mutation[] = [
     breaks:
       "a call gives every drop its callee took before, where it now takes only those it uses",
     file: "crates/rust-js-lower/src/traits/calls.rs",
-    find: "                true => Some(self.drop_argument(id, index, (ty, iterated), span)?),\n",
+    find: "                true => Some(self.drop_argument(id, index, (ty, held), span)?),\n",
     replace:
-      "                true => self.held_drop_function(ty, iterated, span)?,\n",
+      "                true => self.held_drop_function(ty, held, span)?,\n",
     tests: ["test/crates-pairs-3.test.ts", "-t", "drops_by_need"],
   },
   {
@@ -573,8 +573,8 @@ export const mutations: Mutation[] = [
     name: "dictionary-call-drop-of-what-iterated-made",
     breaks: "a trait's generic method called through a dictionary, given the JS iterator its caller made of the crate's own, is given the iterator type's drop of that JS iterator, `drop Up undefined` (#1511)",
     file: "crates/rust-js-lower/src/traits/calls.rs",
-    find: "                            let iterated = self.iterated_slot(id, index, generic_args, ty);\n",
-    replace: "                            let iterated = false;\n",
+    find: "                            let held = self.slot_held(id, index, generic_args, ty);\n",
+    replace: "                            let held = crate::drops::Held::Value;\n",
     tests: ["test/corpus.test.ts", "-t", "^extend_through_a_dictionary_drops_its_iterator\\.rs$"],
   },
   {

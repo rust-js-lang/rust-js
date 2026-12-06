@@ -7,8 +7,8 @@ export const mutations: Mutation[] = [
     breaks:
       "the crate's own `nth` of a fieldless enum's iterator, and a `Box<dyn Iterator>` of one, step the bare string, \"Cannot create property 'value' on string\" (#2255)",
     file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
-    find: "        match !ty.is_ref() && self.is_user_iterator(ty) && self.mut_ref_form(ty).is_cell() {\n",
-    replace: "        match false {\n",
+    find: "        !ty.is_ref() && self.is_user_iterator(ty) && self.mut_ref_form(ty).is_cell()\n",
+    replace: "        false\n",
     tests: ["test/corpus.test.ts", "-t", "^non_object_iterator_given_to_generic_code\\.rs$"],
   },
   {
@@ -334,5 +334,29 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^find_an_iterator_writes_through_adapters_that_dont_forward_it\\.rs$"],
     snapshots: true,
+  },
+  {
+    name: "own-steps-place-placed-again",
+    breaks: "a fieldless enum's iterator a consumer's call placed already, `{ value: x }`, is placed again where its steps take it, `{ value: { value: x } }`, so its steps step the outer place and its drop after reads a place (#2741)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "        if !self.steps_in_own_place(ty) || value.facts.has(js::Known::IterPlaced) {\n",
+    replace: "        if !self.steps_in_own_place(ty) {\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
+  {
+    name: "own-steps-place-unmarked",
+    breaks: "the place a fieldless enum's iterator is stepped in is unmarked, so where its steps take it, it's placed again and its drop reads what it was made of (#2741)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "        place.facts = place.facts.with(js::Known::IterPlaced);\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
+  {
+    name: "own-place-value-the-place",
+    breaks: "what drops a fieldless enum's iterator stepped in a place of its own drops the place, `drop [object Object]`, not what its steps left there, `drop Done` (#2741)",
+    file: "crates/rust-js-lower/src/iterators/compiled_steps.rs",
+    find: "            true => Expr::member(place, js::HELD),\n",
+    replace: "            true => place,\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
   },
 ];

@@ -835,6 +835,9 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                     true => place,
                     false => self.spill(Role::Iter, place, out),
                 };
+                // The call's own `self` too, so what drops it after reads
+                // what the steps left in the place (#2741).
+                values[0] = Value::Expr(place.clone());
                 Some((place.clone(), self.sorted_rest(state, all, place, span)?))
             }
             _ => None,

@@ -4,6 +4,28 @@ use super::*;
 use crate::calls::apply;
 use crate::temporary_names::{Base, Role};
 
+/// How generic code holds what a drop it's given drops
+/// (`held_drop_function`): as it is; as the JS iterator its caller made of
+/// it, `$iterator(value, next)`; or in a place of its own, `{ value: x }`,
+/// an iterator JS holds as no object (`Form::Placed`, #2255, #2741).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Held {
+    Value,
+    Iterated,
+    Placed,
+}
+
+impl Held {
+    /// As the JS iterator its caller made of it, or as it is.
+    // helper: a caller's answer of whether it's iterated, as a `Held`.
+    pub(crate) fn iterated(iterated: bool) -> Held {
+        match iterated {
+            true => Held::Iterated,
+            false => Held::Value,
+        }
+    }
+}
+
 impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// `drop_function` of a `ty` a std function drops itself, `truncate`'s
     /// items or `insert`'s old value: of a type parameter whose drop this
@@ -78,11 +100,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         {
             return Ok(Some((Expr::call_helper("$dropEach", vec![each]), false)));
         }
-        let param = match (param, ty.kind()) {
-            (Some(param), _) => self.fresh(Base::Named(param)),
-            (None, ty::Adt(adt, _)) => self.fresh(Base::Named(&lower_first(self.tcx.item_name(adt.did()).as_str()))),
-            (None, _) => self.fresh(Role::Value),
-        };
+        let param = self.drop_param(ty, param);
         let mut body = Vec::new();
         self.drop_value(Expr::var(&param), ty, span, &mut body)?;
         // `(noisy) => noisyDrop_drop(noisy)` is `noisyDrop_drop`.
@@ -102,18 +120,59 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Ok(Some((Expr::arrow(vec![param.into()], body), false)))
     }
 
+    /// A drop function's parameter of a `ty`: `param` where it's given one,
+    /// else named for its type, `(noisy) => ..`.
+    fn drop_param(&mut self, ty: Ty<'tcx>, param: Option<&str>) -> js::Name {
+        match (param, ty.kind()) {
+            (Some(param), _) => self.fresh(Base::Named(param)),
+            (None, ty::Adt(adt, _)) => self.fresh(Base::Named(&lower_first(self.tcx.item_name(adt.did()).as_str()))),
+            (None, _) => self.fresh(Role::Value),
+        }
+    }
+
+    /// How `callee` holds what its drop slot `index` drops, a `ty`, given
+    /// `args`: as the JS iterator its caller made of it (`iterated_slot`);
+    /// in a place of its own (`holds_in_place`, #2255), whose drop reads
+    /// what the place holds (#2741); else as it is.
+    pub(crate) fn slot_held(
+        &self,
+        callee: rustc_span::def_id::DefId,
+        index: u32,
+        args: ty::GenericArgsRef<'tcx>,
+        ty: ty::Ty<'tcx>,
+    ) -> Held {
+        if self.iterated_slot(callee, index, args, ty) {
+            return Held::Iterated;
+        }
+        let slot = crate::traits::drop_slot(self.tcx, self.slots(), callee, index);
+        match self.holds_in_place((callee, slot, ty)) {
+            true => Held::Placed,
+            false => Held::Value,
+        }
+    }
+
     /// The function that drops what generic code holds of a `ty`: `ty`'s
-    /// drop function, or where its caller made it a JS iterator, `iterated`,
-    /// `$iterator(value, next)`, one that drops `value`, its `of` (ADR 0421);
+    /// drop function; where generic code holds it in a place of its own,
+    /// `Held::Placed`, `{ value: x }`, one that drops what the place holds,
+    /// its `value`, which its steps changed (#2255, #2741); or where its
+    /// caller made it a JS iterator, `Held::Iterated`,
+    /// `$iterator(value, next)`, one that drops `value`, its `of` (ADR 0421),
+    /// what a place there holds (`own_place_value`, #2741);
     /// of a type parameter, `$given`'s, which is the value itself where its
     /// dictionary's steps are its own, `$givenDrop(drop)`, the drop of the
     /// value it was made of, or of it (#766), which keeps each item's own
     /// drop, `drop.each`, what a `Vec`'s slice it passes over is dropped by
     /// (#718).
-    pub(crate) fn held_drop_function(&mut self, ty: Ty<'tcx>, iterated: bool, span: Span) -> R<Option<Expr>> {
+    pub(crate) fn held_drop_function(&mut self, ty: Ty<'tcx>, held: Held, span: Span) -> R<Option<Expr>> {
+        if held == Held::Placed && self.has_drops(ty) {
+            let param = self.drop_param(ty, None);
+            let mut body = Vec::new();
+            self.drop_value(Expr::member(Expr::var(&param), js::HELD), ty, span, &mut body)?;
+            return Ok(Some(Expr::arrow(vec![param.into()], body)));
+        }
         // Of std's compiled struct, which a dictionary makes the JS iterator
         // it is, `$knowing(struct, ..)` (#1292): its own (#1296).
-        if !iterated || !self.has_drops(ty) || crate::recognition::is_compiled_std_iterator(self.tcx, ty) {
+        if held != Held::Iterated || !self.has_drops(ty) || crate::recognition::is_compiled_std_iterator(self.tcx, ty) {
             return self.drop_function(ty, span);
         }
         // A type parameter's, or an associated type's of one, `I::IntoIter`
@@ -127,7 +186,8 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         }
         let param = self.fresh(Role::It);
         let mut body = Vec::new();
-        self.drop_value(Expr::member(Expr::var(&param), "of"), ty, span, &mut body)?;
+        let of = self.own_place_value(Expr::member(Expr::var(&param), "of"), ty);
+        self.drop_value(of, ty, span, &mut body)?;
         Ok(Some(Expr::arrow(vec![param.into()], body)))
     }
 

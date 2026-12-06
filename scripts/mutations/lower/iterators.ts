@@ -313,8 +313,8 @@ export const mutations: Mutation[] = [
     name: "binding-iterator-mark-not-held",
     breaks: "a variable holding a binding's iterator loses its mark, so `let values = map.values(); values.collect()` asks its hint, `Array.from($roomForHint(values, 4, false))`, where React's ReactFlightWebpackPlugin writes `Array.from(chunkModules)`",
     file: "crates/rust-js-lower/src/iterators.rs",
-    find: "    [js::Known::InPlace, js::Known::BindingIterator]\n",
-    replace: "    [js::Known::InPlace]\n",
+    find: "    [js::Known::InPlace, js::Known::BindingIterator, js::Known::IterPlaced]\n",
+    replace: "    [js::Known::InPlace, js::Known::IterPlaced]\n",
     tests: ["test/js-collections.test.ts", "-t", "own iteration collected"],
   },
   {
@@ -526,5 +526,13 @@ export const mutations: Mutation[] = [
     find: "            facts: e.facts,\n            kind,\n",
     replace: "            facts: its_facts(e.facts),\n            kind,\n",
     unitTests: "iterators::tests::iterated_keeps_what_its_makers_said",
+  },
+  {
+    name: "placed-mark-not-held",
+    breaks: "a variable holding the place a fieldless enum's iterator is stepped in loses its mark, so its steps place it again and its drop reads the outer place (#2741)",
+    file: "crates/rust-js-lower/src/iterators.rs",
+    find: "    [js::Known::InPlace, js::Known::BindingIterator, js::Known::IterPlaced]\n",
+    replace: "    [js::Known::InPlace, js::Known::BindingIterator]\n",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
   },
 ];

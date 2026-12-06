@@ -14,11 +14,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         &mut self,
         callee: DefId,
         index: u32,
-        (ty, iterated): (Ty<'tcx>, bool),
+        (ty, held): (Ty<'tcx>, Held),
         span: Span,
     ) -> R<Expr> {
         let before = std::mem::take(&mut self.drop_state.used_drops);
-        let drop = self.held_drop_function(ty, iterated, span);
+        let drop = self.held_drop_function(ty, held, span);
         let through = std::mem::replace(&mut self.drop_state.used_drops, before);
         if !self.in_copied_default() && self.krate.takes_used_drops.contains(self.item) {
             let mut observed = self.drops_observed.borrow_mut();

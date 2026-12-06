@@ -10,12 +10,34 @@ use crate::temporary_names::{Role, declared};
 impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// `value`, of type `ty`, as what the crate's iterator's own steps take
     /// it as: of one JS holds as no object given by value, a place of its
-    /// own, `{ value: x }`, as its `&mut self` steps take a cell (#2255); a
-    /// `&mut` to one is its cell already; any other as it is.
+    /// own, `{ value: x }`, as its `&mut self` steps take a cell (#2255),
+    /// marked so, `Known::IterPlaced`, and a place made already, or a
+    /// variable holding one, itself, so what's stepped is the one place
+    /// what drops it reads (`own_place_value`, #2741); a `&mut` to one is
+    /// its cell already; any other as it is.
     pub fn own_steps_place(&self, value: Expr, ty: ty::Ty<'tcx>) -> Expr {
-        match !ty.is_ref() && self.is_user_iterator(ty) && self.mut_ref_form(ty).is_cell() {
-            true => Expr::object(vec![js::Prop::Field(js::HELD.into(), value)]),
-            false => value,
+        if !self.steps_in_own_place(ty) || value.facts.has(js::Known::IterPlaced) {
+            return value;
+        }
+        let mut place = Expr::object(vec![js::Prop::Field(js::HELD.into(), value)]);
+        place.facts = place.facts.with(js::Known::IterPlaced);
+        place
+    }
+
+    /// Whether a `ty` is stepped in a place of its own (`own_steps_place`):
+    /// the crate's iterator JS holds as no object, given by value.
+    fn steps_in_own_place(&self, ty: ty::Ty<'tcx>) -> bool {
+        !ty.is_ref() && self.is_user_iterator(ty) && self.mut_ref_form(ty).is_cell()
+    }
+
+    /// What `place`, a `ty`'s, holds, which its drop drops: of one stepped
+    /// in a place of its own, the place's `value`, what its steps left
+    /// there, never what it was made of before, nor the place (#2741); any
+    /// other, itself.
+    pub fn own_place_value(&self, place: Expr, ty: ty::Ty<'tcx>) -> Expr {
+        match self.steps_in_own_place(ty) {
+            true => Expr::member(place, js::HELD),
+            false => place,
         }
     }
 

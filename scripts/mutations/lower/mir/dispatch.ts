@@ -874,4 +874,12 @@ export const mutations: Mutation[] = [
     replace: "        // Its types as MIR's call",
     tests: ["test/libraries.test.ts", "-t", "a Box held apart crossing to a library's JS or from it is refused"],
   },
+  {
+    name: "sorted-rest-self-unplaced",
+    breaks: "`is_sorted()` of a fieldless enum's iterator whose own `all` it runs is given, as `self`, what it was made of, not the place its steps step, so its drop after is of `On`, where native drops `Off` (#2741)",
+    file: "crates/rust-js-mir/src/dispatch.rs",
+    find: "                values[0] = Value::Expr(place.clone());\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
+  },
 ];

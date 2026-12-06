@@ -666,3 +666,45 @@ The whole corpus is unchanged in both builds, the main build and the
 iterator forms'. `test/corpus/generic_bytes_stepped_by_next.rs` holds
 `next`, held and stepped by a `for`, of a slice's, a `Cursor`'s and the
 crate's reader with a `Drop`. Mutation `compiled-impl-method-given-a-js-iterator`.
+
+## Amendment: an iterator stepped in a place of its own is dropped as what the place holds (2026-12-06, #2741)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, so
+Rust's behavior is kept. An iterator of the crate's JS holds as no object,
+a fieldless enum's string, is stepped in a place of its own, `{ value: x }`
+(`own_steps_place`, #2255), as its `&mut self` steps take a cell. Each
+drop of it after read something else: what a consumer std's code drops
+after the call (`consumed_or_held`, `consumed_by_std`, `dropped_consumed`)
+dropped the value it was made of, `drop Red` where native drops `Done`;
+generic code's drop of the JS iterator made of it, its `of`, and std's
+compiled adapter's drop slot dropped the place, `drop [object Object]`;
+and a `Box<dyn Iterator>` owning it dropped `{ value: "Red" }`. `w.extend(Light::Red)`
+gave std's code the bare string, never stepped: `[9]` where native prints
+`[9, 1, 2]`.
+
+**The place is one, marked, and what drops it reads it.**
+- `own_steps_place` marks the place it makes, `Known::IterPlaced`, which a
+  variable holding it keeps (`held_marks`), and gives a marked one back as
+  it is, so what's stepped and what's dropped are one place.
+- A consumer's call holds the place, not the value
+  (`consumed_or_held`, `consumed_by_std`), and `dropped_consumed` drops
+  what it holds, `own_place_value`, the place's `value`. So does the
+  box's drop, and #2738's `$isSortedBy` gives `self` the place `all`
+  steps.
+- `held_drop_function` is told how generic code holds what it drops,
+  `Held::{Value, Iterated, Placed}`: in a place of its own
+  (`holds_in_place`, which `slot_held` asks of a callee's drop slot), the
+  place's `value`; as the JS iterator made of it, its `of`'s.
+
+`test/corpus/iterator_stepped_in_its_own_place_drops_what_its_steps_left.rs`
+holds each by-value consumer, called of a temporary and a variable, those
+that close it with items that drop, std's compiled adapters, a box, generic
+code given it as an iterator and holding it as its own type, a panic
+unwinding it, an own `all` `is_sorted` runs, and `extend`. Mutations
+`own-steps-place-placed-again`, `own-steps-place-unmarked`,
+`own-place-value-the-place`, `placed-mark-not-held`,
+`consumed-call-unplaced`, `consumed-by-std-unplaced`,
+`dropped-consumed-the-place-itself`, `held-drop-placed-as-the-value`,
+`held-drop-iterated-of-its-place`, `slot-held-never-placed`,
+`boxed-iterator-drop-unplaced`, `boxed-iterator-drops-its-place` and
+`sorted-rest-self-unplaced`.
