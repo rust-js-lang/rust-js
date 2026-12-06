@@ -216,27 +216,33 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                     && self.krate.foreign.is_library(def_id.krate)
             }
         };
-        self.refuse_box_crossing(crosses, (def_id, args), "a library's export", span)
+        self.refuse_box_crossing(crosses, (def_id, args), Named::Anywhere, span)
     }
 
     /// `check_box_crossing` of a call of `@rust-js/std`'s `def_id` that
     /// runs the body it compiled, which its dispatch knows: not one lowered
-    /// as std's own (#2750).
+    /// as std's own (#2750). Only a `Box` its declared signature names
+    /// crosses, one the body makes or reads as std's `Box`, its value: one
+    /// reached only through a type parameter, `Map<IterMut<'_,
+    /// Option<Box<u8>>>, F>`'s, is that parameter's value to the body, which
+    /// moves it and gives it to what the caller gives, its closures and its
+    /// impls' dictionaries, the crate's form of it throughout (#2751).
     pub fn check_std_box_crossing(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<()> {
         let crosses = self.krate.foreign.compiled_by_rust_js(def_id)
             && !def_id.is_local()
             && !self.krate.fns.contains_key(&def_id)
             && !self.krate.foreign.is_library(def_id.krate);
-        self.refuse_box_crossing(crosses, (def_id, args), "std's body `@rust-js/std` compiled", span)
+        self.refuse_box_crossing(crosses, (def_id, args), Named::Declared, span)
     }
 
     /// Refused where it `crosses` to `whose` JS and `def_id`'s signature,
-    /// of `args`, names a `Box` held apart.
+    /// of `args`, names a `Box` held apart: a library's anywhere in it, std's
+    /// where it's declared (`Named`).
     fn refuse_box_crossing(
         &self,
         crosses: bool,
         (def_id, args): (DefId, ty::GenericArgsRef<'tcx>),
-        whose: &str,
+        named: Named,
         span: Span,
     ) -> R<()> {
         if !crosses
@@ -247,11 +253,31 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         {
             return Ok(());
         }
-        let sig = self.tcx.fn_sig(def_id).instantiate(self.tcx, args).skip_normalization();
-        let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
-        let apart = (sig.inputs_and_output.iter())
-            .flat_map(|ty| ty.walk().filter_map(|part| part.as_type()).collect::<Vec<_>>())
-            .find(|&part| self.boxed_apart(part).is_some());
+        let parts = |sig: ty::FnSig<'tcx>| {
+            (sig.inputs_and_output.iter())
+                .flat_map(|ty| ty.walk().filter_map(|part| part.as_type()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        let apart = match named {
+            Named::Anywhere => {
+                let sig = self.tcx.fn_sig(def_id).instantiate(self.tcx, args).skip_normalization();
+                parts(self.tcx.instantiate_bound_regions_with_erased(sig))
+                    .into_iter()
+                    .find(|&part| self.boxed_apart(part).is_some())
+            }
+            Named::Declared => {
+                let sig = self.tcx.fn_sig(def_id).instantiate_identity().skip_normalization();
+                parts(self.tcx.instantiate_bound_regions_with_erased(sig))
+                    .into_iter()
+                    .filter(|part| part.is_box())
+                    .map(|part| self.instantiated(part, args))
+                    .find(|&part| self.boxed_apart(part).is_some())
+            }
+        };
+        let whose = match named {
+            Named::Anywhere => "a library's export",
+            Named::Declared => "std's body `@rust-js/std` compiled",
+        };
         match apart {
             Some(boxed) => Err(self.unsupported(
                 span,
@@ -262,4 +288,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             None => Ok(()),
         }
     }
+}
+
+/// Where in a signature a `Box` held apart crosses to another crate's JS
+/// (`refuse_box_crossing`): a library's anywhere in its instantiation, as
+/// it holds its own boxes as its own raw pointers decide (#2717); std's
+/// only where its declared signature names a `Box`, the parts its body
+/// reads as std's own (#2751).
+#[derive(Clone, Copy)]
+enum Named {
+    Anywhere,
+    Declared,
 }

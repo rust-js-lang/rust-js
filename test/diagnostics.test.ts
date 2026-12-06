@@ -21,11 +21,6 @@ for (const [name, source, message, crate] of [
   // address, is refused (#2650).
   ["a raw pointer to what a Ref::map guard lends", "use std::cell::{Ref, RefCell};\npub fn f(c: &RefCell<Vec<u32>>) -> usize { let m = Ref::map(c.borrow(), |v| &v[0]); &*m as *const u32 as usize }", "a raw pointer to what a guard `Ref::map` or `RefMut::map` gave lends, in a crate that asks an address, which JS holds apart from its cell, a place on no record (#2650)"],
   ["a raw pointer to what a RefMut::map guard lends", "use std::cell::{RefCell, RefMut};\npub fn f(c: &RefCell<Vec<u32>>) -> usize { let mut m = RefMut::map(c.borrow_mut(), |v| &mut v[0]); &mut *m as *mut u32 as usize }", "a raw pointer to what a guard `Ref::map` or `RefMut::map` gave lends, in a crate that asks an address, which JS holds apart from its cell, a place on no record (#2650)"],
-  // A box held apart, in a crate with a raw pointer to what it holds,
-  // given to a body `@rust-js/std` compiled, `Peekable`'s, which may hold
-  // it as its value: refused, as a library's export is; std's own `map`,
-  // a JS iterator's, is no crossing (#2717, #2750).
-  ["a Box held apart given to a body @rust-js/std compiled", "pub fn f() -> bool { let x = 1u8; let p = &x as *const u8; let v = vec![Some(Box::new(1u8))]; let mut it = v.iter().peekable(); it.peek().is_some() && !p.is_null() }", "a `std::boxed::Box<u8>` crossing to another crate's JS, std's body `@rust-js/std` compiled"],
   // A pointer made of what `Option::as_mut()` lends, a cell made at each
   // call: two pointers to one place would differ, so it's refused (#1497,
   // #1502).

@@ -3,7 +3,7 @@ import type { Mutation } from "../../../mutations";
 
 const theCase = ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"];
 const givenApart = ["test/corpus.test.ts", "-t", "^option_as_deref_mut_given_as_a_function_beside_a_raw_pointer.rs$"];
-const refusedForStd = ["test/diagnostics.test.ts", "-t", "a Box held apart given to a body @rust-js/std compiled"];
+const givenToStd = ["test/corpus.test.ts", "-t", "^box_held_apart_given_to_a_body_std_compiled.rs$"];
 const madeADyn = ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"];
 
 export const mutations: Mutation[] = [
@@ -90,12 +90,12 @@ export const mutations: Mutation[] = [
     tests: givenApart,
   },
   {
-    name: "std-box-crossing-unrefused",
+    name: "std-box-crossing-through-a-type-parameter",
     breaks:
-      "a `Box` held apart given to a body `@rust-js/std` compiled, `Peekable`'s, which may hold it as its value, crosses unrefused (#2750)",
+      "a `Box` held apart reached only through a type parameter of a body `@rust-js/std` compiled, `v.iter().peekable()` of `Option<Box<u8>>`s, is taken for one its declared signature names, so it's refused where the body only moves it (#2751)",
     file: "crates/rust-js-lower/src/std_types/boxes.rs",
-    find: "            && !self.krate.foreign.is_library(def_id.krate);\n",
-    replace: "            && false;\n",
-    tests: refusedForStd,
+    find: "self.refuse_box_crossing(crosses, (def_id, args), Named::Declared, span)",
+    replace: "self.refuse_box_crossing(crosses, (def_id, args), Named::Anywhere, span)",
+    tests: givenToStd,
   },
 ];

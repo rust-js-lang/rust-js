@@ -229,3 +229,44 @@ compiled" and test/libraries.test.ts' row of a library's function given to
 (`mir/dispatch/known_calls.ts`); `box-made-as-its-value`,
 `as-deref-of-a-box-apart-the-box` and
 `result-as-deref-of-a-box-apart-the-box` retargeted to `apart_reading`.
+
+## Amendment: std's half asks only of the `Box`es its declared signature names (#2751, #2750 reopened)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): a refusal lifted,
+Rust's results kept. In the build of std's iterator structs
+(`--std-iterators`, ADR 0908), #2750's own
+`option_as_deref_mut_given_as_a_function_beside_a_raw_pointer.rs` was
+refused at `v.iter_mut().map(Option::as_deref_mut)`: there `Map` is the
+body `@rust-js/std` compiled, and `check_std_box_crossing` walked the
+instantiated signature, so a `Box<u8>` reached only through a type
+parameter, `Map<IterMut<'_, Option<Box<u8>>>, F>`'s, counted as crossing,
+as `v.iter().peekable()`'s did in both builds (#2751). #2750's check ran
+the case in the default build alone.
+
+- **A body std compiled is generic code over its type parameters.** It
+  moves a parameter's value and gives it to what the caller gives, its
+  closures and its impls' dictionaries, the crate's own, which read the box
+  as the crate holds it. Only a `Box` the declared signature names is one
+  the body makes or reads as std's, its value: `check_std_box_crossing`
+  walks the declared signature's `Box` parts, each instantiated
+  (`Named::Declared`); a library's half still walks the whole instantiated
+  signature (`Named::Anywhere`), as a library holds its own boxes as its own
+  raw pointers decide.
+- **No program reaches std's half today.** The bodies `@rust-js/std`
+  compiles, iterator adapters, `io`'s readers, ranges' indices, declare no
+  `Box<T>` of a type held apart, a number, `bool`, `char`, text or an
+  `Option` of one: compiled with a probe of each declared `Box`, the 437
+  corpus cases naming `Box`, in both builds, reached none. The half is kept
+  as the rule's edge, should std compile such a body; its mutations
+  `std-box-crossing-unrefused` and `std-box-crossing-unasked`, held by
+  diagnostics.test.ts' `Peekable` row, which now compiles, go with that row.
+
+`test/corpus/box_held_apart_given_to_a_body_std_compiled.rs` is new: the
+issue's `Peekable`, `peek_mut` written through, `next_if` given the crate's
+closure, `iter_mut().map(Option::as_deref_mut)` through a slice, and
+`cloned`, `filter`, `rev`, `map`, `enumerate` and `max_by_key` of boxes
+held apart; refused before in both builds, as native after in both, as is
+#2750's pair in the build of std's iterator structs. Mutation
+`std-box-crossing-through-a-type-parameter` (`std_types/boxes.ts`) is new.
+Found beside it: `Rc::from` and `Arc::from` of a box held apart hold the box
+as their value, `[object Object]`, a wrong answer on main, filed as #2753.

@@ -866,15 +866,6 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^is_sorted_by_runs_the_all_an_iterator_writes\\.rs$"],
   },
   {
-    name: "std-box-crossing-unasked",
-    breaks:
-      "a call that runs a body `@rust-js/std` compiled, given a `Box` held apart, is never asked whether it crosses, so `Peekable`'s body may read `{ value }` as the number (#2750)",
-    file: "crates/rust-js-mir/src/dispatch.rs",
-    find: "            self.check_std_box_crossing(def_id, generic_args, span)?;\n",
-    replace: "",
-    tests: ["test/diagnostics.test.ts", "-t", "a Box held apart given to a body @rust-js/std compiled"],
-  },
-  {
     name: "fn-value-box-crossing-unasked",
     breaks:
       "a library's function given as a value, `map(plain::give)`, whose arrow calls it with a `Box` held apart, is never asked whether it crosses, so the library reads `{ value: 4 }` as the number (#2750)",
