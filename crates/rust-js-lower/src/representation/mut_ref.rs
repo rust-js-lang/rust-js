@@ -112,6 +112,19 @@ impl MutRefForm {
         }
     }
 
+    /// A write of the whole through the `&mut`, read as a value, has no
+    /// place JS could keep it in: the value itself, a function (ADR 0099) or
+    /// what's stepped as itself, which a write would only give the
+    /// variable, field or item holding the `&mut` another; and a guard, its
+    /// cell's object, whose write would be what the cell holds (ADR 0328).
+    /// Refused, where the `&mut` isn't read as the place it's to (#2740).
+    pub fn written_whole_has_no_place(self) -> bool {
+        match self {
+            MutRefForm::Itself | MutRefForm::Guard => true,
+            MutRefForm::Box | MutRefForm::GenericBox | MutRefForm::Object | MutRefForm::GivenAsItIs => false,
+        }
+    }
+
     /// A write of the whole through the `&mut` changes what it points at in
     /// place, `$assign`: the one answer of `*r = v` and of `mem::replace`
     /// and the like, `$take` (ADRs 0147, 0411, 0553).

@@ -978,3 +978,82 @@ and `whole-write-through-values-unrefused` are new; #2698's
 `fn-mut-ref-of-f-given-its-box` and `mir-whole-assign-through-mut` are
 retargeted; all caught. A `&mut &mut
 I` of an `I: Iterator` is no function and stays as it was.
+
+## Amendment: a whole write through a `&mut` with no place to keep it, wherever the `&mut` is held (2026-12-06, #2740)
+
+A struct's field holding a `&mut` to a closure, written whole through,
+`*h.f = make(100)`, gave the closure's variable nothing: the field, generic
+code's box (#1405), held the closure's in-place cell, `$cellOf(c1)`, whose
+`value` set `$assign`s the function and changes nothing, so `c1` kept the
+old function, `1` where Rust prints `100`, in both builds. The rule above
+refused `*r = g` only where the JS written was the `&mut`'s own variable,
+and #2704's where the place was all `Deref`s: a JS shape, which missed
+each other holder of the `&mut`. Probed beside it, each a wrong answer in
+both builds: a non-generic struct's `&mut fn` field, which holds the
+function itself, `h.f = hundred`; a nested struct's field; a tuple's part,
+`t[0] = ..`; an `Option`'s payload bound by `if let Some(f) = o`, `o = ..`
+of a `const`; and generic code's `*h.f = g` of an `F: FnMut`. And a
+`RefCell`'s guard written whole through a field's or a tuple's `&mut`,
+`*h.g = b.borrow_mut()`, which released the first cell and gave the field
+the other guard while the variable still guarded the first: a panic,
+"already mutably borrowed", where Rust writes the other cell.
+
+Two ways were open: refuse the write, as the variable's `*r = g` is; or
+make the field's cell one whose `value` set writes the caller's variable.
+The second has a precedent, a `&mut Box<dyn FnMut>`'s cell of its
+variable, but it would be a new form of a `&mut` to a function for every
+holder, a field of a non-generic struct holding the function itself, a
+tuple's part, an item, an `Option`'s payload, each made where the `&mut`
+is taken, and calls through it read through a cell; and the guard's has
+no such cell. So it's refused, the rule made one, keyed on the form and
+on what the walk of the place reached, never on the JS written:
+
+- `MutRefForm::written_whole_has_no_place` (`representation/mut_ref.rs`)
+  says of which forms a whole write through a `&mut` read as a value has
+  no place JS could keep it in: the value itself, a function or what's
+  stepped as itself, and a guard, its cell's object (ADR 0328); a box's
+  `value`, an object written in place and a value given as it is have one.
+- `mir_place_reached` (`mir/places.rs`) says, beside the place's JS,
+  whether the `&mut` its last `Deref` goes through is read as the place
+  it's to: `Value::Ref`, an alias `r` names `c` by, a closure's capture of
+  its variable's place, `|| g = make(100)`; or a `&mut` MIR makes as its
+  referent's place (`place_reference`, #466) held as that place's JS, not
+  read as a variable of its own (`read_local_value_by`, temporaries.rs),
+  `*held.borrow_mut() = other` of a `RefCell` of a type parameter's
+  iterator, `held = other`. A `let r = &mut s.f` is MIR's place too, but
+  its variable holds the function read, so `*r = make(100)` is refused,
+  as before.
+- `mir_assign` (`mir/assign.rs`) refuses a whole write, "assigning a whole
+  value through a `&mut`", through a `&mut` of such a form not read as its
+  place, wherever the `&mut` is held: a variable, a field, a tuple's part,
+  an item, a payload, or another `&mut`. It replaces both the variable's
+  check and #2704's all-`Deref`s one, which it covers.
+
+ADR 0262's case D for the writes refused: Rust's behaviour can't be kept
+in JS's form of these `&mut`s. Calls through each holder, a `Box<dyn
+FnMut>` written whole through a field's or a tuple's `&mut` (a box, which
+writes its variable), an iterator object's written in place, and a
+closure's write of the function it captures, compile as before.
+Generic code of an unbound `T` writing a function's `&mut` whole, `*r = v`
+of a `&mut T` given `$cellOf(c)`, is a box's write in generic code, its
+loss at the crossing, which gives the function an object's in-place cell:
+filed as #2743.
+
+Held by seven corpus cases, each compiled on main in both builds to a
+wrong answer, refused after: `closure_written_whole_through_a_fields_mut_ref_refused.rs`
+(the issue's program), `..._a_nested_fields_mut_ref_refused.rs`,
+`..._a_tuples_mut_ref_refused.rs`, `..._an_options_mut_ref_refused.rs`,
+`fn_written_whole_through_a_fields_mut_ref_refused.rs`,
+`closure_field_written_whole_in_generic_code_refused.rs` and
+`guard_written_whole_through_a_fields_mut_ref_refused.rs`; by
+`closure_written_whole_through_a_fields_borrow_refused.rs`, refused before
+as after; and by `fn_mut_refs_held_and_called_beside_whole_writes.rs` and
+`iterator_in_a_ref_cell_given_generic_code.rs`, native-equal before and
+after, of what's kept. Mutations `held-mut-ref-reached-as-its-place`,
+`whole-write-through-its-place-refused`,
+`place-reference-held-as-its-place-refused`,
+`place-reference-read-by-name-as-its-place` and
+`written-whole-guard-has-a-place` are new; `mir-whole-assign-through-mut`
+and `whole-write-through-values-unrefused` retargeted, and the finds of
+`field-value-always-spilled` and `pointed-local-value-whole` follow their
+lines; 9 of 9 caught.

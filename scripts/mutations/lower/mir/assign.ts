@@ -111,9 +111,9 @@ export const mutations: Mutation[] = [
     name: "field-value-always-spilled",
     breaks: "`more.has = work();` is `const value = work(); more.has = value;`",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "        let target = if !place.projection.is_empty() && value.has_effects() && !fixed {\n",
+    find: "        let (target, its_place) = if !place.projection.is_empty() && value.has_effects() && !fixed {\n",
     replace:
-      "        let target = if !place.projection.is_empty() && value.has_effects() {\n",
+      "        let (target, its_place) = if !place.projection.is_empty() && value.has_effects() {\n",
     tests: ["test/lowering-functions.test.ts", "-t", "a field is given a call"],
   },
   {
@@ -397,8 +397,8 @@ export const mutations: Mutation[] = [
     breaks:
       "MIR's `*f = g` of a closure through a `&mut` only gives the parameter another",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "                    base.projection.is_empty() && *name == state.locals.names[base.local]\n",
-    replace: "                    false && *name == state.locals.names[base.local]\n",
+    find: "        if !its_place\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
+    replace: "        if false\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
     tests: [
       "test/lowering.test.ts",
       "-t",
@@ -1055,10 +1055,14 @@ export const mutations: Mutation[] = [
   },
   {
     name: "whole-write-through-values-unrefused",
-    breaks: "`**rr = make(100)` of an `rr: &mut &mut` to a closure gives `r`, the `&mut` it goes through, the new function, and the closure keeps the old one; generic code's `**f = g` alike (#2704)",
+    breaks: "a function written whole through a `&mut` reached past a variable's own is unrefused: `**rr = make(100)` of an `rr: &mut &mut` to a closure gives `r` the new function, and `*h.f = make(100)` a field's `$cellOf(c)` cell, each closure keeping the old one (#2704, #2740)",
     file: "crates/rust-js-mir/src/assign.rs",
-    find: "            place.projection.len() > 1\n",
-    replace: "            false && place.projection.len() > 1\n",
-    tests: ["test/corpus.test.ts", "-t", "^(closure|fn)_written_whole_through_a_mut_ref_of_a_mut_ref_refused.rs$"],
+    find: "        if !its_place\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
+    replace: "        if !its_place\n            && place.projection.len() == 1\n            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()\n",
+    tests: [
+      "test/corpus.test.ts",
+      "-t",
+      "^(closure|fn)_written_whole_through_a_(mut_ref_of_a_mut_ref|fields_mut_ref|nested_fields_mut_ref|tuples_mut_ref)_refused.rs$",
+    ],
   },
 ];

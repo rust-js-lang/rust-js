@@ -497,7 +497,7 @@ const shapeTests: Record<string, [number, string]> = {
   "crates/rust-js-lower/src/iterators/mir_steps/backs.rs closed_rev": [1, "JS's evaluation: a variable's or a field's read evaluates nothing, so the receiver is read as it is"],
   "crates/rust-js-lower/src/iterators/mir_steps/backs.rs rev_items": [2, "JS's evaluation: a variable's or a field's read, a tuple struct's `held[0]` too (#1013), evaluates nothing, so the receiver is read as it is"],
   "crates/rust-js-lower/src/iterators/mir_steps/backs.rs reversed_inward": [1, "JS's call: a function value given as it is reads no index"],
-  "crates/rust-js-mir/src/places.rs mir_place": [1, "MIR's projection and `lasting` decide; the shape is that field's read"],
+  "crates/rust-js-mir/src/places.rs mir_place_reached": [1, "MIR's projection and `lasting` decide; the shape is that field's read"],
   "crates/rust-js-mir/src/entries.rs read_once_tried": [3, "whether the JS reads the same again: a property's read may be a getter's"],
   "crates/rust-js-mir/src/writer.rs text_place": [2, "JS's assignment: text written back, a formatter's or a string's, needs a target JS can assign"],
   "crates/rust-js-mir/src/assign.rs mir_store": [4, "`place_reference` decides `*r = v`'s place (#466); and a fact's to ask: a temporary `&mut` kept as the JS place it was read from"],

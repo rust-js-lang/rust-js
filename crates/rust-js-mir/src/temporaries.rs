@@ -562,24 +562,40 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         local: Local,
         out: &mut Vec<Stmt>,
     ) -> R<Value<'tcx>> {
+        Ok(self.read_local_value_by(state, local, out)?.0)
+    }
+
+    /// `read_local_value`, and whether it's read as the local's own
+    /// variable, by its name, not what's held for it: a `&mut` MIR makes as
+    /// its referent's place (`place_reference`) held as that place's JS,
+    /// `held` of a `RefCell`'s guard's `deref_mut`, is that place, where
+    /// the variable of one, `const r = s.f`, holds a value read (#2740).
+    pub(super) fn read_local_value_by(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        local: Local,
+        out: &mut Vec<Stmt>,
+    ) -> R<(Value<'tcx>, bool)> {
+        let by_name = |value: Value<'tcx>| (value, true);
+        let held = |value: Value<'tcx>| (value, false);
         if state.pending.iter().any(|(l, _)| *l == local) && self.admit(state, &[local], true, out)? {
             let at = state.pending.iter().position(|(l, _)| *l == local).expect("admitted");
-            return Ok(match state.pending.remove(at).1 {
+            return Ok(held(match state.pending.remove(at).1 {
                 Value::Expr(e) => Value::Expr(state.facts.value(local, held_by_its_temporary(state, local, e))),
                 value => value,
-            });
+            }));
         }
         if let Some(value) = self.unwritten_closure(state, local)? {
-            return Ok(Value::Expr(value));
+            return Ok(held(Value::Expr(value)));
         }
         if let Some(value) = state.in_place.get(&local) {
-            return Ok(Value::Expr(value.clone()));
+            return Ok(held(Value::Expr(value.clone())));
         }
         if let Some(place) = state.refs.get(&local) {
-            return Ok(Value::Ref(place.clone()));
+            return Ok(held(Value::Ref(place.clone())));
         }
         if let Some(value) = state.places.get(&local) {
-            return Ok(value.clone());
+            return Ok(held(value.clone()));
         }
         // Of no size, and written nowhere, optimized MIR having dropped its
         // write, `_0 = Refused` of a library's a consumer compiles (#1889):
@@ -588,14 +604,14 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             && state.body.local_kind(local) != mir::LocalKind::Arg
             && let Some(value) = self.zero_sized_value(state.body.local_decls[local].ty, state.body.span)?
         {
-            return Ok(Value::Expr(value));
+            return Ok(held(Value::Expr(value)));
         }
         let name = &state.locals.names[local];
         match name.is_unnamed() {
-            true => Ok(Value::Expr(Expr::js_undefined())),
+            true => Ok(held(Value::Expr(Expr::js_undefined()))),
             // A cell a pointer is taken to (ADR 0407): its `value`.
-            _ if state.facts.pointed().locals.contains(&local) => Ok(Value::Expr(Expr::held(Expr::var(name)))),
-            _ => Ok(Value::Expr(read_by_name(state, local, name))),
+            _ if state.facts.pointed().locals.contains(&local) => Ok(by_name(Value::Expr(Expr::held(Expr::var(name))))),
+            _ => Ok(by_name(Value::Expr(read_by_name(state, local, name)))),
         }
     }
 

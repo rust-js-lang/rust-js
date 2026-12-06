@@ -305,7 +305,7 @@ export const mutations: Mutation[] = [
     name: "pointed-local-value-whole",
     breaks: "a local a pointer's taken to is read as its cell where it's given",
     file: "crates/rust-js-mir/src/temporaries.rs",
-    find: "            _ if state.facts.pointed().locals.contains(&local) => Ok(Value::Expr(Expr::held(Expr::var(name)))),\n",
+    find: "            _ if state.facts.pointed().locals.contains(&local) => Ok(by_name(Value::Expr(Expr::held(Expr::var(name))))),\n",
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^raw_pointers.rs$"],
   },

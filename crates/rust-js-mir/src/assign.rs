@@ -969,16 +969,16 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         // makes the value can't make another (ADR 0897).
         let mut value = expr;
         let fixed = (place.projection.iter()).all(|elem| matches!(elem, PlaceElem::Field(..)));
-        let target = if !place.projection.is_empty() && value.has_effects() && !fixed {
+        let (target, its_place) = if !place.projection.is_empty() && value.has_effects() && !fixed {
             let mut reached = Vec::new();
-            let target = self.mir_place(state, place, span, &mut reached)?;
+            let (target, its_place) = self.mir_place_reached(state, place, span, &mut reached)?;
             if !reached.is_empty() || !(matches!(target.kind, js::ExprKind::Var(_)) || settled_place(state, &target)) {
                 value = self.spill(Role::Value, value, out);
             }
             out.extend(reached);
-            target
+            (target, its_place)
         } else {
-            self.mir_place(state, place, span, out)?
+            self.mir_place_reached(state, place, span, out)?
         };
         // A whole cell written to a field that's the property it holds, a
         // `Cell`'s, a struct's `RefCell`'s (`property_cell`): the property
@@ -1039,30 +1039,21 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             out.push(StmtKind::Expr(assigned).at(js_span));
             return Ok(());
         }
-        // `*r = v` of a `&mut` the variable `r` is, to what's neither an object
-        // nor a cell, a closure: JS would only give `r` another, so it's
-        // refused (not an alias `r` names a place by, `*outer = ..`). So
-        // too through more than one `&mut`, each the value it's to, `**f =
-        // g` of an `f: &mut &mut F` of a function-bound `F` (ADR 0099),
-        // whose JS is `f`, or the variable `*f` is an alias of (#2704).
-        let through_values = |place: mir::PlaceRef<'tcx>| {
-            place.projection.len() > 1
-                && (0..place.projection.len()).all(|at| {
-                    place.projection[at] == PlaceElem::Deref
-                        && matches!(
-                            Place::ty_from(place.local, &place.projection[..at], decls, self.tcx).ty.kind(),
-                            ty::Ref(_, pointee, ty::Mutability::Mut) if self.mut_ref_form(*pointee).is_the_value()
-                        )
-                })
-        };
-        if let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()
-            && match target.kind {
-                js::ExprKind::Var(ref name) => {
-                    base.projection.is_empty() && *name == state.locals.names[base.local]
-                        || through_values(place.as_ref())
-                }
-                _ => false,
-            }
+        // `*r = v` through a `&mut` read as a value, of a form a write of
+        // the whole has no place in, a function's or a guard's
+        // (`written_whole_has_no_place`): JS would only give the `&mut`'s
+        // variable `r` another, or the field, tuple's part or item that holds
+        // it, `*h.f = g`, or its cell, `$cellOf(c)` of generic code's box
+        // (#1405), and never what it's to; through more than one `&mut`,
+        // `**f = g` of an `f: &mut &mut F` (#2704), alike. Refused, but
+        // where the `&mut` is read as the place it's to, `its_place`, an
+        // alias `r` names `c` by, `*outer = ..`, a closure's capture of its
+        // variable's place, written as that place (#2740).
+        if !its_place
+            && let Some((base, PlaceElem::Deref)) = place.as_ref().last_projection()
+            && let ty::Ref(_, pointee, ty::Mutability::Mut) =
+                Place::ty_from(base.local, base.projection, decls, self.tcx).ty.kind()
+            && self.mut_ref_form(*pointee).written_whole_has_no_place()
         {
             return Err(self.unsupported(span, "assigning a whole value through a `&mut`"));
         }

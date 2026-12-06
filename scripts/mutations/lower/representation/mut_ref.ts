@@ -280,4 +280,12 @@ export const mutations: Mutation[] = [
     replace: "            let plain_object = self.is_object(inner)\n                && !inner.is_slice()\n                && !self.is_callable(inner)\n",
     tests: ["test/corpus.test.ts", "-t", "^mut_ref_of_a_mut_slice.rs$"],
   },
+  {
+    name: "written-whole-guard-has-a-place",
+    breaks: "a `RefCell`'s guard written whole through a field's `&mut` to it, `*h.g = b.borrow_mut()`, releases the first cell and gives the field the other guard, and the variable still guards the first: a panic where Rust writes the other cell (#2740)",
+    file: "crates/rust-js-lower/src/representation/mut_ref.rs",
+    find: "            MutRefForm::Itself | MutRefForm::Guard => true,\n",
+    replace: "            MutRefForm::Itself => true,\n            MutRefForm::Guard => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^guard_written_whole_through_a_fields_mut_ref_refused.rs$"],
+  },
 ];

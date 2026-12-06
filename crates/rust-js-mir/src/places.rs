@@ -14,7 +14,25 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) -> R<Expr> {
-        let mut e = self.place_expr(state, place, span, out)?;
+        Ok(self.mir_place_reached(state, place, span, out)?.0)
+    }
+
+    /// `mir_place`, and whether the `&mut` its last `Deref` goes through is
+    /// read as the place it's to, `Value::Ref`: an alias `r` names `c` by
+    /// (`refs`), a closure's capture of its variable's place, or a `&mut`
+    /// MIR makes as its referent's place (`place_reference`) held as that
+    /// place's JS, a `RefCell`'s guard's `deref_mut` of the cell its value
+    /// is; so a write of `*r` is the place's, `c = v` (#2740). Not of a
+    /// `&mut` read as a value, a variable's, a field's or an item's, nor of
+    /// a place whose last step isn't a `Deref`.
+    pub(super) fn mir_place_reached(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        place: Place<'tcx>,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<(Expr, bool)> {
+        let (mut e, reached) = self.place_expr(state, place, span, out)?;
         // A field Rust can't change while the body runs, of a struct a
         // lasting reference is to; or what a reference it holds is to, a
         // `dyn Fn` called (rd285). Not a cell, which its methods change:
@@ -39,7 +57,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             let bool = place.ty(state.body, self.tcx).ty.is_bool();
             *self.locals.mir.paths.entry(path).or_insert(bool) &= bool;
         }
-        Ok(e)
+        Ok((e, reached))
     }
 
     fn place_expr(
@@ -48,12 +66,12 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         place: Place<'tcx>,
         span: Span,
         out: &mut Vec<Stmt>,
-    ) -> R<Expr> {
+    ) -> R<(Expr, bool)> {
         // A field of an update's derived `Default` base: its default.
         if let Some(defaults) = state.defaults.get(&place.local)
             && let [PlaceElem::Field(field, _)] = place.projection.as_slice()
         {
-            return Ok(defaults[field.as_usize()].clone());
+            return Ok((defaults[field.as_usize()].clone(), false));
         }
         // A strip's `Option` read as a test and a cut: its `Some`'s, the cut
         // (ADR 0642); an integer's `try_from`, its `Ok`'s (#366).
@@ -61,7 +79,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             && let [PlaceElem::Downcast(_, variant), PlaceElem::Field(..)] = place.projection.as_slice()
             && variant == of
         {
-            return Ok(cut.clone());
+            return Ok((cut.clone(), false));
         }
         // An `Ok` made of a held handle's payload: that handle, so what's
         // lent of its `value` is it (`note_held_handle`, #2429).
@@ -69,10 +87,10 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             && ok.as_u32() == 0
             && let Some(handle) = self.locals.mir.made.held_ok(&state.locals.names[place.local])
         {
-            return Ok(handle.clone());
+            return Ok((handle.clone(), false));
         }
         if let Some((tried, ty)) = state.branches.get(&place.local).cloned() {
-            return match place.projection.as_slice() {
+            let value = match place.projection.as_slice() {
                 [PlaceElem::Downcast(_, variant), PlaceElem::Field(..)] if variant.as_u32() == 0 => {
                     Ok(match self.is_write_result(ty) {
                         true => Expr::js_undefined(),
@@ -86,8 +104,10 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 }),
                 _ => Err(self.unsupported(span, "this part of what `?` made, from its MIR")),
             };
+            return value.map(|value| (value, false));
         }
         let mut placed = false;
+        let mut reached_as_place = false;
         if place.projection.is_empty() {
             self.unwritten_closure(state, place.local)?;
         }
@@ -108,7 +128,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             // A closure's environment, read only through its fields.
             Expr::js_undefined()
         } else {
-            match self.read_local_value(state, place.local, out)? {
+            let (read, by_name) = self.read_local_value_by(state, place.local, out)?;
+            // A `&mut` MIR makes as its referent's place, held as that
+            // place's JS, not a variable of its own (`read_local_value_by`).
+            reached_as_place = !by_name && state.facts.place_reference(place.local);
+            match read {
                 // Through a `&mut` to a place: the place.
                 Value::Ref(place) => {
                     placed = true;
@@ -119,7 +143,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         };
         let mut ty = mir::PlaceTy::from_ty(state.body.local_decls[place.local].ty);
         let last = place.projection.len();
+        let mut reached = false;
         for (at, elem) in place.projection.iter().enumerate() {
+            if at + 1 == last {
+                reached = (placed || at == 0 && reached_as_place) && elem == PlaceElem::Deref;
+            }
             // Its bounds checked here: `$index(xs, i)` where it's read,
             // `xs[$at(xs, i)]` where it's the place written.
             if let PlaceElem::Index(local) = elem
@@ -208,7 +236,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             }
             ty = ty.projection_ty(self.tcx, elem);
         }
-        Ok(value)
+        Ok((value, reached))
     }
 
     /// The crossing of the field `place` ends at, where it's held as
