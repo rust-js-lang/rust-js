@@ -33,17 +33,7 @@ const Node = {
 
   bumpChild(node, left) {
     const handle = Node.childMut(node, left);
-    const child =
-      handle.value == null
-        ? undefined
-        : {
-            get value() {
-              return handle.value;
-            },
-            set value(value) {
-              handle.value = value;
-            },
-          };
+    const child = handle.value == null ? undefined : handle;
     if (child != null) {
       child.value.value = (child.value.value + 10) & 255;
       return true;
@@ -54,17 +44,7 @@ const Node = {
 
   replaceChild(node, left, value) {
     const handle = Node.childMut(node, left);
-    const child =
-      handle.value == null
-        ? undefined
-        : {
-            get value() {
-              return handle.value;
-            },
-            set value(value) {
-              handle.value = value;
-            },
-          };
+    const child = handle.value == null ? undefined : handle;
     if (child != null) {
       child.value = {
         value,

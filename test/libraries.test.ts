@@ -846,4 +846,10 @@ test("a Box held apart crossing to a library's JS or from it is refused", () => 
   writeFileSync(main, "fn main() {\n    let b = Box::new(4u32);\n    let p = &raw const *b;\n    println!(\"{} {}\", p as usize != 0, plain::give(b));\n}\n");
   const js = compileJs(main, dir, "2024", "binary", {}, ["--dependency", built.manifest], ["--extern", `plain=${built.rmeta}`, "-L", dir]);
   expect("js" in js ? "" : js.error).toContain("a `std::boxed::Box<u32>` crossing to another crate's JS, a library's export");
+  // Given as a function to std's `map`, the arrow of its call still calls
+  // the library's JS, refused as its call is; std's own `map` crosses to
+  // none (#2750).
+  writeFileSync(main, "fn main() {\n    let b = Box::new(4u32);\n    let p = &raw const *b;\n    let given: Vec<u32> = vec![b].into_iter().map(plain::give).collect();\n    println!(\"{} {:?}\", p as usize != 0, given);\n}\n");
+  const mapped = compileJs(main, dir, "2024", "binary", {}, ["--dependency", built.manifest], ["--extern", `plain=${built.rmeta}`, "-L", dir]);
+  expect("js" in mapped ? "" : mapped.error).toContain("a `std::boxed::Box<u32>` crossing to another crate's JS, a library's export");
 });

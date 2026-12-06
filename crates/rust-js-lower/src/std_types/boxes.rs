@@ -13,6 +13,17 @@ use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 use rustc_span::def_id::DefId;
 
+/// What `box_apart_same` reads: a box made of what it holds, `{ value: x
+/// }`; what one holds, its `value`; of an `Option` of one, what its `Some`
+/// holds, `o?.value`; of a `Result`'s, what its `Ok` does.
+#[derive(Clone, Copy)]
+enum Apart {
+    Boxed,
+    Held,
+    InSome,
+    InOk,
+}
+
 impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// Whether a `Box` of `pointee` holds it apart, `{ value }`: a `Box`'s
     /// type's question (`boxed_apart`), asked of what it holds.
@@ -111,31 +122,46 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         output: Ty<'tcx>,
         out: &mut Vec<js::Stmt>,
     ) -> Expr {
+        match self.apart_reading(given, output) {
+            None => value,
+            Some(Apart::Boxed) => self.box_apart(value),
+            Some(Apart::Held) => self.boxed_value(value),
+            Some(Apart::InSome) => Expr::optional_member(value, js::HELD),
+            Some(Apart::InOk) => {
+                let result = match value.reads_same() {
+                    true => value,
+                    false => self.spill(Role::Value, value, out),
+                };
+                let ok = js::result::ok(self.boxed_value(js::result::held(result.clone())));
+                Expr::cond(js::result::is(result.clone(), true), ok, result)
+            }
+        }
+    }
+
+    /// Whether `box_apart_same` of a `given` as an `output` is the value
+    /// itself, the same JS value: no box held apart between them. Asked
+    /// where a call that's its argument is taken for it, `Option::map` by
+    /// `Result::as_deref` (#2750).
+    pub(crate) fn held_alike(&self, given: Ty<'tcx>, output: Ty<'tcx>) -> bool {
+        self.apart_reading(given, output).is_none()
+    }
+
+    /// What `box_apart_same` reads of a `given` as an `output`: `None`, the
+    /// value itself.
+    fn apart_reading(&self, given: Ty<'tcx>, output: Ty<'tcx>) -> Option<Apart> {
         let (outer, made) = (given.peel_refs(), output.peel_refs());
         if let (Some(inner), Some(to)) = (self.option_of(outer), self.option_of(made)) {
-            return match self.apart_step(inner, to) {
-                Some(false) => Expr::optional_member(value, js::HELD),
-                _ => value,
-            };
+            return (self.apart_step(inner, to) == Some(false)).then_some(Apart::InSome);
         }
         if self.recognition().is_result(outer)
             && self.recognition().is_result(made)
             && let (ty::Adt(_, from), ty::Adt(_, to)) = (outer.kind(), made.kind())
         {
-            if self.apart_step(from.type_at(0), to.type_at(0)) != Some(false) {
-                return value;
-            }
-            let result = match value.reads_same() {
-                true => value,
-                false => self.spill(Role::Value, value, out),
-            };
-            let ok = js::result::ok(self.boxed_value(js::result::held(result.clone())));
-            return Expr::cond(js::result::is(result.clone(), true), ok, result);
+            return (self.apart_step(from.type_at(0), to.type_at(0)) == Some(false)).then_some(Apart::InOk);
         }
-        match self.apart_step(given, output) {
-            Some(true) => self.box_apart(value),
-            Some(false) => self.boxed_value(value),
-            None => value,
+        match self.apart_step(given, output)? {
+            true => Some(Apart::Boxed),
+            false => Some(Apart::Held),
         }
     }
 
@@ -178,12 +204,41 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// library's export the crate is, or one a library exports that it
     /// calls (#2717): `def_id`'s signature, of `args`, names one. Each
     /// crate decides by its own raw pointers, so the other may hold it as
-    /// its value.
+    /// its value. Not `@rust-js/std`'s, whose call may be lowered as std's
+    /// own, `iter().map(f)` a JS iterator's `map`, which crosses to none:
+    /// `check_std_box_crossing`, once that's known (#2750).
     pub fn check_box_crossing(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<()> {
         let crosses = match def_id.as_local() {
             Some(_) => self.krate.library && crate::library::reachable(self.tcx, def_id),
-            None => self.krate.foreign.compiled_by_rust_js(def_id) && !self.krate.fns.contains_key(&def_id),
+            None => {
+                self.krate.foreign.compiled_by_rust_js(def_id)
+                    && !self.krate.fns.contains_key(&def_id)
+                    && self.krate.foreign.is_library(def_id.krate)
+            }
         };
+        self.refuse_box_crossing(crosses, (def_id, args), "a library's export", span)
+    }
+
+    /// `check_box_crossing` of a call of `@rust-js/std`'s `def_id` that
+    /// runs the body it compiled, which its dispatch knows: not one lowered
+    /// as std's own (#2750).
+    pub fn check_std_box_crossing(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<()> {
+        let crosses = self.krate.foreign.compiled_by_rust_js(def_id)
+            && !def_id.is_local()
+            && !self.krate.fns.contains_key(&def_id)
+            && !self.krate.foreign.is_library(def_id.krate);
+        self.refuse_box_crossing(crosses, (def_id, args), "std's body `@rust-js/std` compiled", span)
+    }
+
+    /// Refused where it `crosses` to `whose` JS and `def_id`'s signature,
+    /// of `args`, names a `Box` held apart.
+    fn refuse_box_crossing(
+        &self,
+        crosses: bool,
+        (def_id, args): (DefId, ty::GenericArgsRef<'tcx>),
+        whose: &str,
+        span: Span,
+    ) -> R<()> {
         if !crosses
             || !matches!(
                 self.tcx.def_kind(def_id),
@@ -201,7 +256,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             Some(boxed) => Err(self.unsupported(
                 span,
                 &format!(
-                    "a `{boxed}` crossing to another crate's JS, a library's export: it holds what it points at apart, `{{ value }}`, as a raw pointer the crate has may point at it, where the other crate may hold it as the value (#2717)"
+                    "a `{boxed}` crossing to another crate's JS, {whose}: it holds what it points at apart, `{{ value }}`, as a raw pointer the crate has may point at it, where the other crate may hold it as the value (#2717)"
                 ),
             )),
             None => Ok(()),

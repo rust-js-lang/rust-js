@@ -671,12 +671,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
             _ => {}
         }
-        let sig = self
-            .tcx
-            .fn_sig(def_id)
-            .instantiate(self.tcx, args)
-            .skip_normalization()
-            .skip_binder();
+        let sig = self.called_sig(def_id, args);
         let [input] = sig.inputs() else {
             return Ok(None);
         };
@@ -792,6 +787,19 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Ok(resolved.is_some_and(|i| self.runs_rust_instance(i))
             || (super::recognition::compiled_instance(self.tcx, def_id, generic_args)
                 && resolved.is_none_or(|i| i.def_id() == def_id)))
+    }
+
+    /// `def_id`'s signature as a call of it with `args` has it, MIR's: its
+    /// bound regions erased and its types normalized where they can be, so
+    /// `Option::as_deref_mut`'s `Option<&mut <Box<u8> as Deref>::Target>`
+    /// is `Option<&mut u8>`, what its call's destination is. The one of a
+    /// function given as a value, whose arrow's call is lowered as MIR's
+    /// call of it is (#2750).
+    pub fn called_sig(&self, def_id: DefId, args: ty::GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
+        let sig = self.tcx.fn_sig(def_id).instantiate(self.tcx, args).skip_normalization();
+        let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
+        let normalized = (self.tcx).try_normalize_erasing_regions(self.typing_env, ty::Unnormalized::new_wip(sig));
+        normalized.unwrap_or(sig)
     }
 
     /// `ty`, of a function's own generics, in a call of it, `generic_args`.

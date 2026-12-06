@@ -55,3 +55,6 @@ its call makes; a closure as a `fn` is the closure:**
 - A library function of more than one argument as a value, and an `i64`'s
   `abs`, are still errors. (Amended: each is the arrow that calls it, ADR
   0151.)
+- (Amended, #2750: the arrow's call takes the function's signature as
+  MIR's call does, normalized, `called_sig`, so `Option::as_deref_mut`
+  given as a value is its method call, ADR 1219.)

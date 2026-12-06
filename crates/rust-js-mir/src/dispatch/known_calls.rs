@@ -110,8 +110,8 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         // Its place a local's own, `o.value` of a cell local, not one read
         // through a handle a call gave, made again at each call (#1502).
         let own = matches!(values, [Value::Ref(place)] if fixed_place(place));
-        let place = match values {
-            [Value::Ref(place)] if fixed_place(place) => place.clone(),
+        let (place, handle) = match values {
+            [Value::Ref(place)] if fixed_place(place) => (place.clone(), None),
             [handle] if self.is_cell(given) => {
                 let handle = self.value_expr(handle.clone(), span)?;
                 let handle = match handle.reads_same() {
@@ -121,7 +121,7 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                         self.spill(Role::Handle, handle, out)
                     }
                 };
-                Expr::held(handle)
+                (Expr::held(handle.clone()), Some(handle))
             }
             _ => return Ok(None),
         };
@@ -152,7 +152,14 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             return Ok(Some(Expr::cond(none, Expr::js_undefined(), handle)));
         }
         let held = self.boxed_payload(item).then(|| self.some_value(place.clone()));
-        let some = self.value_expr(Value::Ref(held.unwrap_or(place)), span)?;
+        // A handle's `Some` payload, unboxed, is its `value`: a `&mut` to
+        // it the handle itself, as of a local's place (#2750), the arrow of
+        // `map(Option::as_mut)` its parameter, `(o) => o.value == null ?
+        // undefined : o`.
+        let some = match (held, handle) {
+            (None, Some(handle)) => handle,
+            (held, _) => self.value_expr(Value::Ref(held.unwrap_or(place)), span)?,
+        };
         Ok(Some(Expr::cond(none, Expr::js_undefined(), some)))
     }
 

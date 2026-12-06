@@ -446,8 +446,13 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         forms: Forms,
     ) -> R<Expr> {
         let tcx = self.tcx;
-        let sig = tcx.fn_sig(def_id).instantiate(tcx, args).skip_normalization();
-        let sig = tcx.instantiate_bound_regions_with_erased(sig);
+        // Refused where a `Box` held apart crosses to a library's JS, as
+        // its call from MIR is (`check_call`), which no terminator asks of
+        // an arrow: `map(plain::give)` (#2750).
+        self.check_box_crossing(def_id, args, span)?;
+        // Its types as MIR's call of it has them, normalized: `as_deref_mut()`'s
+        // `&mut` one the call makes, which its owner asks of the type (#2750).
+        let sig = self.called_sig(def_id, args);
         // Each parameter named as the function's JS names it (#1328).
         let own = rust_js_lower::signatures::own_parameter_names(tcx, def_id);
         let own = |i: usize| own.get(i).cloned().flatten();
@@ -814,6 +819,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         let std = self.is_std_call(def_id, generic_args)?
             || (self.tcx.trait_of_assoc(def_id).is_some()
                 && self.std_iterator_call(def_id, generic_args, &values, span)?);
+        // A `Box` held apart crossing to `@rust-js/std`'s JS, where the
+        // call runs it, not where it's lowered as std's own (#2750).
+        if !std {
+            self.check_std_box_crossing(def_id, generic_args, span)?;
+        }
         // Std's `is_sorted_by` whose body's `all` past its first item runs
         // an impl's own: that call, of `self` held, which `$isSortedBy`
         // makes (`sorted_by_own_all`, #2738).

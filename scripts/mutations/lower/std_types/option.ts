@@ -632,4 +632,13 @@ export const mutations: Mutation[] = [
     replace: "                    false => self.clone_value(value, ty, span, out)?,\n",
     tests: ["test/corpus.test.ts", "-t", "^option_cloned_of_a_borrowed_refcell_names_std_line\\.rs$"],
   },
+  {
+    name: "maps-to-itself-across-a-box-apart",
+    breaks:
+      "`Option::map` by `Result::as_deref` of a box held apart is taken for the option itself, its `Ok` the box, `Ok([object Object])`, not what it holds (#2750)",
+    file: "crates/rust-js-lower/src/std_types/option.rs",
+    find: "                (sig.inputs().first()).is_none_or(|&given| self.held_alike(given, sig.output()))\n",
+    replace: "                true\n",
+    tests: ["test/corpus.test.ts", "-t", "^option_as_deref_mut_given_as_a_function_beside_a_raw_pointer.rs$"],
+  },
 ];

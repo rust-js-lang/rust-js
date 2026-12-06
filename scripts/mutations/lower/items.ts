@@ -556,4 +556,13 @@ export const mutations: Mutation[] = [
     replace: "\n",
     tests: ["test/corpus.test.ts", "-t", "^copied_and_cloned_of_types_debug_doesnt_show.rs$"],
   },
+  {
+    name: "called-sig-unnormalized",
+    breaks:
+      "a function given as a value has its signature unnormalized, so `as_deref_mut`'s `Option<&mut <Box<u8> as Deref>::Target>` is no `&mut` its call makes, and its arrow reads the handle's `value`, the number, `Cannot create property 'value' on number` (#2750)",
+    file: "crates/rust-js-lower/src/items.rs",
+    find: "        normalized.unwrap_or(sig)\n",
+    replace: "        sig\n",
+    tests: ["test/corpus.test.ts", "-t", "^option_as_deref_mut_given_as_a_function.rs$"],
+  },
 ];

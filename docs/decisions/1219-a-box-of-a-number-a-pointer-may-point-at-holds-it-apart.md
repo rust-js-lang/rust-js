@@ -180,3 +180,52 @@ before; red before in both builds, as native after in both. Mutations
 `box-of-a-reference-made-as-its-referent` (`std_types/boxes.ts`) and
 `as-deref-mut-of-a-box-apart-a-handle` (`mir/dispatch/known_calls.ts`);
 `box-made-as-its-value` and `option-as-mut-same` retargeted.
+
+## Amendment: std's function given as a value, and std's own calls, cross to no library (#2750)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, Rust's
+kept. `v.iter_mut().map(Option::as_deref_mut)` of a `Vec<Option<Box<u8>>>`
+panicked, `Cannot create property 'value' on number '1'`, in a crate with
+no raw pointer: the arrow a std function given as a value is (ADR 0125)
+took its signature unnormalized, `Option<&mut <Box<u8> as
+Deref>::Target>`, which names no `&mut` the call makes, so its call wasn't
+`option_as_mut`'s but read the handle's `value`. Beside it, with boxes held
+apart, `Option::map` by `Result::as_deref` was taken for the option
+itself, `Ok([object Object])`, and any `iter().map(..)` of such boxes was
+refused as "a library's export": `Iterator::map` is an item `@rust-js/std`
+lists, though its call is a JS iterator's own `map`.
+
+- **A function given as a value takes its signature as MIR's call of it
+  does** (`called_sig`, items.rs): instantiated, its bound regions erased,
+  normalized where it can be. `mir_called_value`'s arrow and `std_fn_value`
+  ask it, so `as_deref_mut`'s arrow is the method call's,
+  `(option) => option.value == null ? undefined : option`.
+- **A `&mut` to what a handle's `Option` holds unboxed is the handle**
+  (`option_as_mut`), as of a local's place, not a getter and setter of its
+  `value`; one snapshot moves, `as_mut_through_a_handle`.
+- **A call that's its argument is the same JS value only where no box held
+  apart is between them** (`held_alike`, beside `box_apart_same`, which
+  `call_gives_its_argument` asks for `Option::map`'s `maps_to_itself`).
+- **The crossing has two halves.** A library's, `check_box_crossing`, is
+  asked of every call from MIR, as before, and now of a function value's
+  arrow, whose call no terminator checks, `map(plain::give)`: without it,
+  narrowing the second half would have let it give `{ value: 4 }` to the
+  library. `@rust-js/std`'s, `check_std_box_crossing`, is asked once
+  dispatch knows the call runs the body std compiled, not where it's
+  lowered as std's own: `Peekable`'s body is still refused, naming it;
+  a box reached only through a type parameter there is filed as #2751.
+
+`test/corpus/option_as_deref_mut_given_as_a_function.rs` and its
+`_beside_a_raw_pointer` pair, red before in both builds (the panic; the
+refusal, and `Ok([object Object])`), as native after in both. Guards: test/
+diagnostics.test.ts' "a Box held apart given to a body @rust-js/std
+compiled" and test/libraries.test.ts' row of a library's function given to
+`map`. Mutations `std-box-crossing-as-a-librarys`,
+`std-box-crossing-unrefused` (`std_types/boxes.ts`),
+`maps-to-itself-across-a-box-apart` (`std_types/option.ts`),
+`called-sig-unnormalized` (`items.ts`), `std-box-crossing-unasked`,
+`fn-value-box-crossing-unasked` (`mir/dispatch.ts`) and
+`option-as-mut-of-a-handle-a-handle-on-its-value`
+(`mir/dispatch/known_calls.ts`); `box-made-as-its-value`,
+`as-deref-of-a-box-apart-the-box` and
+`result-as-deref-of-a-box-apart-the-box` retargeted to `apart_reading`.

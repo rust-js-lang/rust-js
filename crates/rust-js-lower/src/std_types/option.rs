@@ -57,7 +57,12 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// G4).
     fn call_gives_its_argument(&self, function: rustc_span::def_id::DefId, args: ty::GenericArgsRef<'tcx>) -> bool {
         match self.recognition().classify(function, args) {
-            Some(Std::Same | Std::Pointee) => true,
+            // But one between a box held apart and what it holds, a
+            // `Result`'s `as_deref()` of one, which reads its `value` (#2750).
+            Some(Std::Same | Std::Pointee) => {
+                let sig = self.called_sig(function, args);
+                (sig.inputs().first()).is_none_or(|&given| self.held_alike(given, sig.output()))
+            }
             Some(Std::ToString) => args.types().next().is_some_and(|text| {
                 let text = text.peel_refs();
                 text.is_str() || self.recognition().is_lang_adt(text, LangItem::String)

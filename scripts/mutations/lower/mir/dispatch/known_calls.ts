@@ -176,4 +176,14 @@ export const mutations: Mutation[] = [
     replace: "        if false && self.boxed_apart(item).is_some() {\n",
     tests: ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"],
   },
+  {
+    name: "option-as-mut-of-a-handle-a-handle-on-its-value",
+    breaks:
+      "`as_mut()` of an `Option` a handle gives, unboxed, is a getter and setter of the handle's `value`, not the handle itself, as the method call of a local's place is (#2750)",
+    file: "crates/rust-js-mir/src/dispatch/known_calls.rs",
+    find: "            (None, Some(handle)) => handle,\n",
+    replace: "            (None, Some(_)) => self.value_expr(Value::Ref(place), span)?,\n",
+    tests: ["test/corpus.test.ts", "-t", "^(as_mut_through_a_handle|option_as_deref_mut_given_as_a_function).rs$"],
+    snapshots: true,
+  },
 ];

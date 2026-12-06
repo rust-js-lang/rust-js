@@ -1,7 +1,9 @@
-// Mutations of crates/rust-js-lower/src/std_types/boxes.rs (#2717, #2747).
+// Mutations of crates/rust-js-lower/src/std_types/boxes.rs (#2717, #2747, #2750).
 import type { Mutation } from "../../../mutations";
 
 const theCase = ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"];
+const givenApart = ["test/corpus.test.ts", "-t", "^option_as_deref_mut_given_as_a_function_beside_a_raw_pointer.rs$"];
+const refusedForStd = ["test/diagnostics.test.ts", "-t", "a Box held apart given to a body @rust-js/std compiled"];
 const madeADyn = ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"];
 
 export const mutations: Mutation[] = [
@@ -10,8 +12,8 @@ export const mutations: Mutation[] = [
     breaks:
       "`Box::new(8)` of a box that holds its value apart is the number, not `{ value: 8 }`, so what reads its `value` reads `undefined` (#2717)",
     file: "crates/rust-js-lower/src/std_types/boxes.rs",
-    find: "            Some(true) => self.box_apart(value),\n",
-    replace: "            Some(true) => value,\n",
+    find: "            Some(Apart::Boxed) => self.box_apart(value),\n",
+    replace: "            Some(Apart::Boxed) => value,\n",
     tests: theCase,
   },
   {
@@ -56,8 +58,8 @@ export const mutations: Mutation[] = [
     breaks:
       "`as_deref()` of an `Option` of a box held apart gives the box, `Some([object Object])`, not what it holds (#2747)",
     file: "crates/rust-js-lower/src/std_types/boxes.rs",
-    find: "                Some(false) => Expr::optional_member(value, js::HELD),\n",
-    replace: "                Some(false) => value,\n",
+    find: "            Some(Apart::InSome) => Expr::optional_member(value, js::HELD),\n",
+    replace: "            Some(Apart::InSome) => value,\n",
     tests: madeADyn,
   },
   {
@@ -65,8 +67,8 @@ export const mutations: Mutation[] = [
     breaks:
       "`as_deref()` of a `Result` of a box held apart gives the box in its `Ok`, `Ok([object Object])`, not what it holds (#2747)",
     file: "crates/rust-js-lower/src/std_types/boxes.rs",
-    find: "            if self.apart_step(from.type_at(0), to.type_at(0)) != Some(false) {\n",
-    replace: "            if true {\n",
+    find: "            return (self.apart_step(from.type_at(0), to.type_at(0)) == Some(false)).then_some(Apart::InOk);\n",
+    replace: "            return None;\n",
     tests: madeADyn,
   },
   {
@@ -77,5 +79,23 @@ export const mutations: Mutation[] = [
     find: "            .is_some_and(|held| erased(held) == erased(given))\n",
     replace: "            .is_some_and(|held| erased(held) == erased(given.peel_refs()))\n",
     tests: madeADyn,
+  },
+  {
+    name: "std-box-crossing-as-a-librarys",
+    breaks:
+      "every call of an item `@rust-js/std` lists is taken for a crossing before its dispatch, so `iter_mut().map(Option::as_deref_mut)` of boxes held apart, a JS iterator's own `map`, is refused as a library's export (#2750)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "                    && self.krate.foreign.is_library(def_id.krate)\n",
+    replace: "",
+    tests: givenApart,
+  },
+  {
+    name: "std-box-crossing-unrefused",
+    breaks:
+      "a `Box` held apart given to a body `@rust-js/std` compiled, `Peekable`'s, which may hold it as its value, crosses unrefused (#2750)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "            && !self.krate.foreign.is_library(def_id.krate);\n",
+    replace: "            && false;\n",
+    tests: refusedForStd,
   },
 ];
