@@ -676,4 +676,13 @@ export const mutations: Mutation[] = [
     replace: "                && let Some(crossing) = self.held_self(tr.def_id, pointee).filter(|_| false)\n",
     tests: ["test/corpus.test.ts", "-t", "^dyn_of_a_mut_ref_to_an_object\\.rs$"],
   },
+  {
+    name: "box-apart-dyn-a-pair-around-it",
+    breaks:
+      "a box held apart made a `dyn` is a pair around it, `{ value: { value: 7 }, impl }`, so the `dyn`'s method reads the box, `[object Object]`, and `downcast_mut` writes the pair's `value`, losing the number (#2747)",
+    file: "crates/rust-js-lower/src/traits/dyns.rs",
+    find: "        if self.boxed_apart(source).is_some() {\n",
+    replace: "        if false && self.boxed_apart(source).is_some() {\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"],
+  },
 ];

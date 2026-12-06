@@ -122,10 +122,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 Expr::cond(is, found, Expr::js_undefined())
             }
             // A counted `Rc`'s, itself, as what it points at is (ADR 0520).
+            // A box held apart's, the pair itself (#2747).
             AnyOp::Downcast => {
                 let found = match self.counted_rc(tys[0].peel_refs()) {
                     Some(_) => pair.clone(),
-                    None => inside,
+                    None => self.box_of_dyn(pair.clone(), of),
                 };
                 Expr::cond(is, result::ok(found), result::err(pair))
             }

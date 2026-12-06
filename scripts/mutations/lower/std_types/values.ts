@@ -161,8 +161,8 @@ export const mutations: Mutation[] = [
     breaks:
       "`list.next.as_mut()` of a handle on `list.next` is the handle, not the `Option`",
     file: "crates/rust-js-lower/src/std_types/values.rs",
-    find: "            Std::Pointee => self.through_refs(arg(), tys[0]).0,\n",
-    replace: "            Std::Pointee => arg(),\n",
+    find: "                let value = self.through_refs(arg(), tys[0]).0;\n",
+    replace: "                let value = arg();\n",
     tests: ["test/corpus.test.ts", "-t", "boxed_array_iter"],
   },
   {

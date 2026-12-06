@@ -127,3 +127,56 @@ the type.
 - A `Box` held apart crossing to a library's JS is refused, not converted:
   a library's contract could say it, as it says which `Rc`s it counts
   (ADR 0852), if a crate needs it.
+
+## Amendment: a box held apart made a `dyn` is the pair (#2747)
+
+Case ([0262](0262-when-rust-and-js-disagree.md)): results change, Rust's
+kept. A P0 regression of the decision above: a crate with a raw pointer to
+a `u8` anywhere, even in a branch that never runs, holds every `Box<u8>`
+apart, and what read a box as its value still did. `Box<dyn ToString>` of
+`7u8` was `{ value: { value: 7 }, impl }`, a pair around the box, so its
+`to_string` gave `[object Object]`, and `downcast_mut::<u8>()` gave the
+pair as the `&mut u8`'s cell, whose write `*n += 1` replaced the box with
+a number, `Some(0)` where Rust gives `Some(8)`. A `catch_unwind`'s payload
+of generic code's box, `as_deref()` of an `Option<Box<u8>>`
+(`Some([object Object])`) and of a `Result`'s, `as_deref_mut()`'s write,
+and `Box::new(r)` of a reference held apart, `Box<&mut [u32]>`, compared
+through the reference so the box was the array, were each wrong alike.
+
+- **A box held apart made a `dyn` is itself the pair**, `{ value, impl }`
+  (`box_apart_as_dyn`, `std_types/boxes.rs`, asked by `unsize_trait`): one
+  made there, `{ value: 7 }`, is made with its `impl`; another is given it
+  in place, `$dynCell`, as a `RefCell` made a `dyn` is (ADR 0397), as the
+  box is moved into it. Every `dyn`'s method, its downcasts and a write
+  through `downcast_mut` read and write the pair's `value`, as of any pair,
+  and that is what the box held, so a pointer taken to it before is still
+  to it, as Rust's allocation is the same one.
+- **`Box<dyn Any>::downcast::<T>()` of a `Box<T>` held apart gives the pair
+  back** as the box (`box_of_dyn`), the one place; another `T`'s, what the
+  pair holds, as before.
+- **`box_apart_same` reads what a box held apart holds in an `Option`'s
+  `Some`, `o?.value`, and in a `Result`'s `Ok`**, `as_deref()`'s; it
+  compares through references, but one a box holds, `Box<&mut [u32]>`'s,
+  is its own (`apart_step`), and a `&mut` to what a box held apart holds
+  is the box, the cell it is. `as_deref_mut()` of an `Option` of one is
+  the box itself (`option_as_mut`, `rust-js-mir`'s `known_calls.rs`), not a
+  handle on the `Option`'s place.
+
+Not narrowed: every raw pointer's pointee still decides, as above, so a
+pointer in code that never runs holds its type's boxes apart. Narrowing
+it to reachable pointers wouldn't make a reader that forgets the box
+right, only rarer.
+
+`test/corpus/box_held_apart_made_a_dyn.rs`: `ToString`, `Display`,
+`Debug`, a trait of the crate's of a `u8`, `u32`, `f64`, `bool` and
+`char`, `Any`'s downcasts with writes, `downcast()` and what it gives back,
+a payload thrown and caught, `as_deref()` and `as_deref_mut()`, a box of a
+reference, and a box made a `dyn` whose content's address was taken
+before; red before in both builds, as native after in both. Mutations
+`box-apart-dyn-a-pair-around-it` (`traits/dyns.ts`),
+`box-apart-made-a-dyn-wrapped`, `box-of-dyn-its-value`,
+`as-deref-of-a-box-apart-the-box`,
+`result-as-deref-of-a-box-apart-the-box` and
+`box-of-a-reference-made-as-its-referent` (`std_types/boxes.ts`) and
+`as-deref-mut-of-a-box-apart-a-handle` (`mir/dispatch/known_calls.ts`);
+`box-made-as-its-value` and `option-as-mut-same` retargeted.

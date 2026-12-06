@@ -639,7 +639,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 match tys.first() {
                     // And `Box::new` of a box that holds its value apart, or
                     // what one holds, read (#2717).
-                    Some(&given) => self.box_apart_same(self.same_as(value, given, output), given, output),
+                    Some(&given) => {
+                        let value = self.same_as(value, given, output);
+                        self.box_apart_same(value, given, output, out)
+                    }
                     None => value,
                 }
             }
@@ -675,7 +678,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 let boxed = arg();
                 crate::calls::apply(arg(), vec![boxed])
             }
-            Std::Pointee => self.through_refs(arg(), tys[0]).0,
+            // And what an `Option`'s box held apart holds, `as_deref()`'s (#2747).
+            Std::Pointee => {
+                let value = self.through_refs(arg(), tys[0]).0;
+                self.box_apart_same(value, tys[0], output, out)
+            }
             Std::Last
             | Std::Cloned
             | Std::ArrayMethod(_)

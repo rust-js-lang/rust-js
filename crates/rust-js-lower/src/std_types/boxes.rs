@@ -5,6 +5,7 @@
 //! the box, and moves with it, as Rust's does. Every other `Box` is its
 //! value (ADR 0023). The one owner of how such a box is made and read.
 
+use crate::temporary_names::Role;
 use crate::{FnCx, R};
 use rust_js_program::js::{self, Expr};
 use rustc_middle::mir::PlaceElem;
@@ -68,18 +69,108 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Expr::object(vec![js::Prop::Field(js::HELD.into(), value)])
     }
 
+    /// `boxed`, a box that holds its value apart, made a `dyn` of the
+    /// `impl` `dictionary` (#2747): the box itself is the pair, `{ value,
+    /// impl }`, whose `value` is what a `dyn`'s methods and downcasts read
+    /// and write, as every pair's is, and still the place a raw pointer
+    /// to what it holds points at, as Rust's allocation is the same. One
+    /// made here, `{ value: 7 }`, made with it; another given it in place,
+    /// `$dynCell`, as a `RefCell`'s is (ADR 0397), as it's moved.
+    pub(crate) fn box_apart_as_dyn(&self, boxed: Expr, dictionary: Expr) -> Expr {
+        match boxed.kind {
+            js::ExprKind::Object(mut props, ..) if matches!(props.as_slice(), [js::Prop::Field(name, _)] if name == js::HELD) =>
+            {
+                props.push(js::Prop::Field(js::DICTIONARY.into(), dictionary));
+                Expr::object(props)
+            }
+            kind => Expr::call_helper("$dynCell", vec![Expr { kind, ..boxed }, dictionary]),
+        }
+    }
+
+    /// What `Box<dyn Any>::downcast::<of>()` gives as its `Ok`, of `pair`:
+    /// of a `Box<of>` that holds it apart the pair itself, which a box made
+    /// a `dyn` is (`box_apart_as_dyn`), so it reads and writes the one
+    /// place; else what the pair holds, the box that's its value (#2747).
+    pub(crate) fn box_of_dyn(&self, pair: Expr, of: Ty<'tcx>) -> Expr {
+        match self.holds_apart(of) {
+            true => pair,
+            false => Expr::held(pair),
+        }
+    }
+
     /// `value`, of type `given`, as the same Rust value of type `output`
     /// is held, where either is a box that holds its value apart and the
-    /// other what it holds, through as many references as each is behind:
-    /// `Box::new(x)` its box, `{ value: x }`; `as_ref()` of one its
-    /// `value`. Any other is `value` itself.
-    pub(crate) fn box_apart_same(&self, value: Expr, given: Ty<'tcx>, output: Ty<'tcx>) -> Expr {
-        let (given, output) = (given.peel_refs(), output.peel_refs());
+    /// other what it holds (`apart_step`): `Box::new(x)` its box, `{ value:
+    /// x }`; `as_ref()` of one its `value`. Of an `Option` or a `Result`
+    /// of one, `as_deref()`'s, what it holds read in the `Some` or the
+    /// `Ok`, `o?.value` (#2747). Any other is `value` itself.
+    pub(crate) fn box_apart_same(
+        &mut self,
+        value: Expr,
+        given: Ty<'tcx>,
+        output: Ty<'tcx>,
+        out: &mut Vec<js::Stmt>,
+    ) -> Expr {
+        let (outer, made) = (given.peel_refs(), output.peel_refs());
+        if let (Some(inner), Some(to)) = (self.option_of(outer), self.option_of(made)) {
+            return match self.apart_step(inner, to) {
+                Some(false) => Expr::optional_member(value, js::HELD),
+                _ => value,
+            };
+        }
+        if self.recognition().is_result(outer)
+            && self.recognition().is_result(made)
+            && let (ty::Adt(_, from), ty::Adt(_, to)) = (outer.kind(), made.kind())
+        {
+            if self.apart_step(from.type_at(0), to.type_at(0)) != Some(false) {
+                return value;
+            }
+            let result = match value.reads_same() {
+                true => value,
+                false => self.spill(Role::Value, value, out),
+            };
+            let ok = js::result::ok(self.boxed_value(js::result::held(result.clone())));
+            return Expr::cond(js::result::is(result.clone(), true), ok, result);
+        }
+        match self.apart_step(given, output) {
+            Some(true) => self.box_apart(value),
+            Some(false) => self.boxed_value(value),
+            None => value,
+        }
+    }
+
+    /// Whether a `given` value is the same Rust value of type `output` as a
+    /// box held apart of it, `Some(true)`, or as what a box held apart it
+    /// is holds, `Some(false)`; `None`, the same JS value. Through as many
+    /// references as each is behind, but a reference that's what a box
+    /// holds, `Box<&mut [u32]>`'s, is its own; and a `&mut` to what one
+    /// holds is the box itself, the cell it's to (ADR 0099),
+    /// `as_deref_mut()`'s.
+    fn apart_step(&self, given: Ty<'tcx>, output: Ty<'tcx>) -> Option<bool> {
         let erased = |ty: Ty<'tcx>| self.tcx.erase_and_anonymize_regions(ty);
-        match (self.boxed_apart(given), self.boxed_apart(output)) {
-            (Some(held), None) if erased(held) == erased(output) => self.boxed_value(value),
-            (None, Some(held)) if erased(held) == erased(given) => self.box_apart(value),
-            _ => value,
+        if erased(given) == erased(output) {
+            return None;
+        }
+        if self
+            .boxed_apart(output)
+            .is_some_and(|held| erased(held) == erased(given))
+        {
+            return Some(true);
+        }
+        if let Some(held) = self.boxed_apart(given) {
+            match *output.kind() {
+                _ if erased(held) == erased(output) => return Some(false),
+                ty::Ref(_, to, mutability) if erased(to) == erased(held) => {
+                    return (mutability == ty::Mutability::Not).then_some(false);
+                }
+                _ => {}
+            }
+        }
+        match (*given.kind(), *output.kind()) {
+            (ty::Ref(_, from, _), ty::Ref(_, to, _)) => self.apart_step(from, to),
+            (ty::Ref(_, from, _), _) => self.apart_step(from, output),
+            (_, ty::Ref(_, to, _)) => self.apart_step(given, to),
+            _ => None,
         }
     }
 

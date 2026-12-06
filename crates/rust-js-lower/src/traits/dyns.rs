@@ -761,6 +761,11 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             ]));
         }
         let dictionary = self.dyn_dictionary(target, self.pointee(source), span)?;
+        // A box that holds its value apart (#2717): itself, given its
+        // `impl`, the pair (#2747).
+        if self.boxed_apart(source).is_some() {
+            return Ok(self.box_apart_as_dyn(value, dictionary));
+        }
         // `&mut n as &mut dyn Trait` of a number: the pair reads and writes
         // the place the cell does (ADR 0099), as it is where it's made
         // (`place_where_made`, #968). A temporary's box is the pair's.

@@ -167,4 +167,13 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^fn_box_lent_by_a_mut_to_std.rs$"],
   },
+  {
+    name: "as-deref-mut-of-a-box-apart-a-handle",
+    breaks:
+      "`as_deref_mut()` of an `Option` of a box held apart is a handle on the `Option`'s place, whose `value` is the box, so `*n += 4` writes `[object Object]4`, not the box's number (#2747)",
+    file: "crates/rust-js-mir/src/dispatch/known_calls.rs",
+    find: "        if self.boxed_apart(item).is_some() {\n",
+    replace: "        if false && self.boxed_apart(item).is_some() {\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"],
+  },
 ];

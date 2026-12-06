@@ -1,7 +1,8 @@
-// Mutations of crates/rust-js-lower/src/std_types/boxes.rs (#2717).
+// Mutations of crates/rust-js-lower/src/std_types/boxes.rs (#2717, #2747).
 import type { Mutation } from "../../../mutations";
 
 const theCase = ["test/corpus.test.ts", "-t", "^address_of_what_a_box_of_a_number_holds.rs$"];
+const madeADyn = ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"];
 
 export const mutations: Mutation[] = [
   {
@@ -9,8 +10,8 @@ export const mutations: Mutation[] = [
     breaks:
       "`Box::new(8)` of a box that holds its value apart is the number, not `{ value: 8 }`, so what reads its `value` reads `undefined` (#2717)",
     file: "crates/rust-js-lower/src/std_types/boxes.rs",
-    find: "            (None, Some(held)) if erased(held) == erased(given) => self.box_apart(value),\n",
-    replace: "            (None, Some(held)) if erased(held) == erased(given) => value,\n",
+    find: "            Some(true) => self.box_apart(value),\n",
+    replace: "            Some(true) => value,\n",
     tests: theCase,
   },
   {
@@ -30,5 +31,51 @@ export const mutations: Mutation[] = [
     find: "        if !crosses\n",
     replace: "        if true || !crosses\n",
     tests: ["test/libraries.test.ts", "-t", "a Box held apart crossing to a library's JS or from it is refused"],
+  },
+  {
+    name: "box-apart-made-a-dyn-wrapped",
+    breaks:
+      "a box held apart in a variable made a `dyn` is a pair around it, `{ value: named, impl }`, so the `dyn`'s method reads the box, `[object Object]`, and a pointer to what it held is to another place (#2747)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: '            kind => Expr::call_helper("$dynCell", vec![Expr { kind, ..boxed }, dictionary]),\n',
+    replace:
+      "            kind => Expr::object(vec![js::Prop::Field(js::HELD.into(), Expr { kind, ..boxed }), js::Prop::Field(js::DICTIONARY.into(), dictionary)]),\n",
+    tests: madeADyn,
+  },
+  {
+    name: "box-of-dyn-its-value",
+    breaks:
+      "`Box<dyn Any>::downcast::<u8>()` of a box held apart gives what the pair holds, the number, where the box, `{ value }`, is read, `undefined` (#2747)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "            true => pair,\n",
+    replace: "            true => Expr::held(pair),\n",
+    tests: madeADyn,
+  },
+  {
+    name: "as-deref-of-a-box-apart-the-box",
+    breaks:
+      "`as_deref()` of an `Option` of a box held apart gives the box, `Some([object Object])`, not what it holds (#2747)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "                Some(false) => Expr::optional_member(value, js::HELD),\n",
+    replace: "                Some(false) => value,\n",
+    tests: madeADyn,
+  },
+  {
+    name: "result-as-deref-of-a-box-apart-the-box",
+    breaks:
+      "`as_deref()` of a `Result` of a box held apart gives the box in its `Ok`, `Ok([object Object])`, not what it holds (#2747)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "            if self.apart_step(from.type_at(0), to.type_at(0)) != Some(false) {\n",
+    replace: "            if true {\n",
+    tests: madeADyn,
+  },
+  {
+    name: "box-of-a-reference-made-as-its-referent",
+    breaks:
+      "`Box::new(r)` of a reference a box holds apart, `Box<&mut [u32]>`, is compared through the reference, so it's the array, not `{ value: [..] }`, which what reads it reads `value` of (#2747)",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "            .is_some_and(|held| erased(held) == erased(given))\n",
+    replace: "            .is_some_and(|held| erased(held) == erased(given.peel_refs()))\n",
+    tests: madeADyn,
   },
 ];

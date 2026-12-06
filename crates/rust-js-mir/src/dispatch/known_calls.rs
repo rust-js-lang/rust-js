@@ -125,6 +125,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
             }
             _ => return Ok(None),
         };
+        // Of a box that holds its value apart, `as_deref_mut()`'s: the box
+        // itself, the cell a `&mut` to what it holds is (#2747).
+        if self.boxed_apart(item).is_some() {
+            return Ok(Some(place));
+        }
         let none = Expr::bin(js::Op::LooseEq, place.clone(), Expr::null());
         // In a crate that asks an address, of a cell local's `Option`, its
         // payload unboxed: a handle on its place at the `Some` payload's
