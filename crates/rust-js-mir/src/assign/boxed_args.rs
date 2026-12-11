@@ -8,6 +8,11 @@ use super::*;
 use rust_js_lower::pointers::pointer_may_keep;
 use rust_js_lower::temporary_names::{Base, Role};
 
+/// A field's crossing, declared and instantiated, given a `&mut` to a
+/// function with no place, and the types of its value's other fields
+/// (`function_field_without_a_place`, #2745).
+type FieldWithoutAPlace<'tcx> = ((Ty<'tcx>, Ty<'tcx>), Vec<Ty<'tcx>>);
+
 impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     /// Whether a trait method's call of `def_id` gives a `&mut` std's
     /// dictionary can't take as it's given. One of `values` is a place's, a
@@ -174,6 +179,76 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
 
     /// The operand the call being lowered gives as its `at`th argument, of
     /// `count`: `None` where MIR's call gives another number of them.
+    /// Where `operand` is a value of the crate's own type, made where this
+    /// body makes it (through its moves), whose field held as generic code's
+    /// box (`field_crossing`) is given a `&mut` to a function read as a
+    /// value, with no place (`function_place_given`), generic code's own
+    /// `g: &mut G` in `Holder { f: g }`: that field's crossing, declared and
+    /// instantiated, and the types of the value's other fields, which
+    /// generic code may write it whole with too (#2745).
+    fn function_field_without_a_place(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        operand: &Operand<'tcx>,
+        span: Span,
+    ) -> R<Option<FieldWithoutAPlace<'tcx>>> {
+        let Some(mut local) = operand.place().and_then(|place| place.as_local()) else {
+            return Ok(None);
+        };
+        let made = |local: Local| {
+            (state.body.basic_blocks.iter())
+                .flat_map(|block| &block.statements)
+                .filter_map(|statement| match &statement.kind {
+                    mir::StatementKind::Assign(assign) if assign.0.as_local() == Some(local) => Some(assign.1.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Through its moves, `_5 = move _3` of `let h = Holder { .. }`.
+        let mut seen = 0;
+        let rvalues = loop {
+            let rvalues = made(local);
+            match rvalues.as_slice() {
+                [mir::Rvalue::Use(Operand::Move(from) | Operand::Copy(from), _)] if seen < 16 => {
+                    match from.as_local() {
+                        Some(from) => {
+                            local = from;
+                            seen += 1;
+                        }
+                        None => return Ok(None),
+                    }
+                }
+                _ => break rvalues,
+            }
+        };
+        for rvalue in rvalues {
+            let mir::Rvalue::Aggregate(kind, operands) = rvalue else {
+                continue;
+            };
+            let AggregateKind::Adt(did, variant, args, _, None) = *kind else {
+                continue;
+            };
+            let ty = Ty::new_adt(self.tcx, self.tcx.adt_def(did), args);
+            for (i, field) in operands.iter().enumerate() {
+                let Some((_, declared, instantiated)) = self.field_crossing(ty, variant, FieldIdx::from_usize(i))
+                else {
+                    continue;
+                };
+                if self.function_place_given(state, field, span)?.is_none()
+                    && let ty::Ref(_, function, ty::Mutability::Mut) = *instantiated.kind()
+                    && self.boxed_as_its_place(function)
+                {
+                    let others = (operands.iter().enumerate())
+                        .filter(|&(at, _)| at != i)
+                        .map(|(_, other)| other.ty(state.body, self.tcx))
+                        .collect();
+                    return Ok(Some(((declared, instantiated), others)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn call_operand(&self, state: &State<'_, 'tcx>, at: usize, count: usize) -> Option<Operand<'tcx>> {
         match &state.body[state.at].terminator().kind {
             mir::TerminatorKind::Call { args, .. } if args.len() == count => Some(args[at].node.clone()),
@@ -233,6 +308,21 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                 .inputs()
                 .get(i)
             {
+                // A value of the crate's own type made holding a `&mut` to a
+                // function read as a value in a field held as generic code's
+                // box, `Holder { f: g }` of `g: &mut G`: that field is an
+                // in-place cell of the function, so it's refused where the
+                // call gives generic code another of its type to write it
+                // whole with, as a `&mut` given itself is (#2745).
+                if let Some(operand) = self.call_operand(state, i, count)
+                    && let Some((field, fields)) = self.function_field_without_a_place(state, &operand, span)?
+                {
+                    let others = (arg_tys.iter().enumerate())
+                        .filter(|&(at, _)| at != i)
+                        .map(|(_, &ty)| ty)
+                        .chain(fields);
+                    self.refuse_function_written_whole(field, others, span)?;
+                }
                 // A raw pointer given where generic code's goes: in its form,
                 // a slice's `$ptrTo(array)` (ADR 1114).
                 if rust_js_lower::pointers::raw_pointee(self.tcx, declared).is_some() {

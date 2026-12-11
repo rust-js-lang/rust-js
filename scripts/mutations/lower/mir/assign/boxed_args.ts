@@ -286,4 +286,28 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: ["test/corpus.test.ts", "-t", "^fn_mut_refs_held_and_called_beside_whole_writes\\.rs$"],
   },
+  {
+    name: "fn-mut-ref-field-without-a-place-unasked",
+    breaks: "a struct holding generic code's own `&mut G`, read as a value, in a field held as generic code's box, given with another `G` that generic code writes it whole with, is given an in-place cell of the function, whose write changes no function: the caller's closure is the old one, `1` where Rust prints `100` (#2745)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                if let Some(operand) = self.call_operand(state, i, count)\n                    && let Some((field, fields)) = self.function_field_without_a_place(state, &operand, span)?\n",
+    replace: "                if let Some(operand) = self.call_operand(state, i, count).filter(|_| false)\n                    && let Some((field, fields)) = self.function_field_without_a_place(state, &operand, span)?\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_in_a_struct_written_whole_by_generic_code_refused\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-field-made-not-through-moves",
+    breaks: "a struct made in a `let`, `let h = Holder { f: g }`, and moved into the call isn't traced to where it's made, so generic code's whole write of its placeless function is lost (#2745)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "_)] if seen < 16 => {\n",
+    replace: "_)] if seen < 0 => {\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_in_a_struct_written_whole_by_generic_code_refused\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-field-refused-with-a-place",
+    breaks: "a struct holding a `&mut` to a variable's function, `Holder { f: &mut c }`, a handle on its place, is refused as one without a place, though its write is the caller's (#2745)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "                if self.function_place_given(state, field, span)?.is_none()\n",
+    replace: "                if (self.function_place_given(state, field, span)?.is_none() || true)\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_in_a_struct_written_whole_by_generic_code\\.rs$"],
+  },
 ];

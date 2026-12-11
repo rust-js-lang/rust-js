@@ -1558,3 +1558,38 @@ both builds. Mutations `fn-mut-ref-dyn-without-a-place-unrefused`,
 (lower/mir/assign/boxed_args.ts), `fn-mut-ref-dyn-pair-the-function-itself`
 (lower/mir/rvalues.ts) and `fn-mut-ref-dyn-pair-holds-the-handle`
 (lower/traits/dyns.ts), each caught.
+
+## Amendment, 2026-12-11: a function's `&mut` with no place in a struct's field is refused where generic code may write it whole (#2745)
+
+#2743 gave a struct's field held as generic code's box, `Holder<'a, F> {
+f: &'a mut F }`, a handle on the place of a `&mut` to a function,
+`Holder { f: &mut c }`, so generic code's `*h.f = g` is the caller's. One
+read as a value, generic code's own `g: &mut G`, the function itself, has
+no place; its field was an in-place cell of it, `{ f: $cellOf(g) }`, whose
+write changes no function, so `set_held(Holder { f: g }, other)` lost the
+write in both builds: `1` where native prints `100`.
+
+ADR 0262: results change and Rust's can't be kept without a place for
+the function, so refused (case D), as #2743's call is.
+
+- **The rule is #2743's, asked of the struct's field.** At a call, an
+  argument made, through its moves, as a value of the crate's own type
+  whose field held as generic code's box is given a `&mut` to a function
+  with no place (`function_field_without_a_place`, assign/boxed_args.rs)
+  is asked `refuse_function_written_whole` of that field's crossing, its
+  others the call's other arguments and the value's other fields.
+- **What still runs.** Such a struct given no other of the function's
+  type is only called, `call_held(Holder { f: g }, 10)`, and runs as
+  before; one of a place, `Holder { f: &mut c }`, a `fn` pointer's or a
+  generic function's own `G`'s, is the handle #2743 made.
+
+Proof: corpus `fn_mut_ref_in_a_struct_written_whole_by_generic_code`
+(a closure's and a `fn` pointer's place, through a `let`, generic code's
+own `&mut G` only called, and its own `G`), against native in both builds;
+`fn_mut_ref_in_a_struct_written_whole_by_generic_code_refused`, the
+issue's, a wrong answer before, refused after; the 463 corpus cases naming
+a function trait or a `&mut` to a type parameter, in both builds, their
+snapshots unmoved. Mutations `fn-mut-ref-field-without-a-place-unasked`,
+`fn-mut-ref-field-made-not-through-moves` and
+`fn-mut-ref-field-refused-with-a-place` (lower/mir/assign/boxed_args.ts),
+each caught.

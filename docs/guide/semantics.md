@@ -568,7 +568,11 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   ?Sized> GetMut<T> for T`, the pair is on a handle of its place, as a
   number's is, `{ impl, get value() { return c; }, set value(value) { c =
   value; } }`; one read as a value, made a `dyn` whose trait names its
-  type, `dyn GetMut<G>`, is refused (#2748).
+  type, `dyn GetMut<G>`, is refused (#2748). One read as a value held in
+  a struct's field held as generic code's box, `Holder { f: g }`, is
+  refused where the struct is given to generic code with another of its
+  type, in another argument or another of its fields, `set_held(h,
+  other)` (#2745); given none, it's only called, and runs.
   A generic function given as a value takes its callers' forms, so it can
   be given to std's code, `rows.iter_mut().map(view)`: that's its `fn`
   pointer, `const viewVecU8Fn = (r) => view($cellOf(r))`. Generic
