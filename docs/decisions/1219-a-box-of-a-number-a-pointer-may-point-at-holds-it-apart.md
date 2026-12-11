@@ -303,3 +303,40 @@ instantiated signature as before.
 Mutations `declared-signatures-of-the-base-alone`
 (`recognition/compiled_std/stored.ts`) and
 `boxes-declared-read-of-the-path` (`std-script.ts`) are new, caught.
+
+## Amendment: a function's JS is never held apart, and std's boxes are made and read as decided (nightly #2757)
+
+Nightly #2757's metamorphic net found three wrong answers of boxes held
+apart, each fixed where its rule is owned:
+
+- **A `Box<dyn Fn>` is a function.** `held_as_itself`
+  (`representation/objects.rs`) excluded closures and functions, which `===`
+  tells apart (ADR 0653), but not what's one: a `dyn Fn`, and a reference,
+  a `Box` or an uncounted `Rc` of one (`is_function_value`). A
+  `thread_local!` of a `Box<dyn Fn>` makes a raw pointer to one, so a box of
+  such a box was held apart, `{ value: f }`, and made a `dyn Fn` it was
+  called as the function: "own is not a function", where native calls it.
+  Now no box of a function's JS is held apart; a function's place is its own.
+- **std's `Hash` of a box writes what it holds.** `Hashed::Pointer`
+  (`std_types/hash.rs`) read through references and counted `Rc`s, not a
+  box held apart: `Box::new(0u8).hash(h)` gave the box to `write_u8`,
+  "Cannot convert [object Object] to a BigInt". It reads `box_held` now.
+- **std's boxes are made as their type is decided.** Generic code's
+  `Box<T>` beside a raw pointer to a `T` its callers can't all be seen to
+  give holds every box that may be its `T` apart (ADR 0852), `vec![..]`'s
+  own `Box<MaybeUninit<[T; N]>>` too: `Box::new_uninit()` made `undefined`,
+  so `vec![1, 2]` wrote `undefined.value`. Now `new_uninit()`,
+  `new_zeroed()`, `new_uninit_slice()`, `Box::write`, `Box::take` and
+  `Box::map` make `{ value }` of a box held apart (`box_apart_made`,
+  `std_types/uninit.rs`), `vec![..]` reads its `value` (rust-js-mir's
+  `std_calls.rs`), and a box as another box of the same JS value, a
+  `Box<MaybeUninit<u8>>`'s `assume_init()`, which may be decided otherwise
+  as each is by what it holds, is read or boxed between them
+  (`apart_step`). `Box::write` gives `{ value }` made of the value, not the
+  box given, written: the box is moved into the call, so no pointer taken
+  before may read it after (Stacked Borrows' retag of a `Box` argument),
+  and the two can't be told apart.
+
+Case (ADR 0262): results change, Rust's kept. Where every box is held
+apart, `vec![1, 2]` reads `let tmp = [1, 2]; const w = tmp;`, which tidy
+doesn't fold yet; a crate without such generic code is as before.

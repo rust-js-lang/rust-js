@@ -178,10 +178,7 @@ impl<'a, 'tcx> Objects<'a, 'tcx> {
         if let Some(held) = recognition.transparent(ty) {
             return self.held_as_itself(held);
         }
-        let function = matches!(
-            ty.kind(),
-            ty::Closure(..) | ty::CoroutineClosure(..) | ty::Coroutine(..) | ty::FnDef(..) | ty::FnPtr(..)
-        );
+        let function = self.is_function_value(ty);
         // Nor an `impl Trait` or a projection, which may be any type, so one
         // decided apart would be every type that may be it.
         let unknown = matches!(ty.kind(), ty::Alias(..) | ty::Dynamic(..) | ty::Foreign(..));
@@ -191,6 +188,22 @@ impl<'a, 'tcx> Objects<'a, 'tcx> {
         let env = ty::TypingEnv::fully_monomorphized();
         (tcx.layout_of(env.as_query_input(tcx.erase_and_anonymize_regions(ty))))
             .is_ok_and(|layout| layout.is_sized() && !layout.is_zst())
+    }
+
+    /// Whether a `ty` value's JS is a function: a closure, a function, a
+    /// coroutine, and what's one, a `dyn Fn` and a reference, a `Box` or an
+    /// uncounted `Rc` of one, which is the function it points at (ADR 0023),
+    /// `Box<dyn Fn>`'s too: so a raw pointer to a `Box<dyn Fn>`, which a
+    /// `thread_local!` of one makes, decides no box of it held apart.
+    fn is_function_value(&self, ty: Ty<'tcx>) -> bool {
+        let tcx = self.recognition.tcx;
+        match *ty.kind() {
+            ty::Closure(..) | ty::CoroutineClosure(..) | ty::Coroutine(..) | ty::FnDef(..) | ty::FnPtr(..) => true,
+            ty::Dynamic(predicates, ..) => crate::recognition::is_fn_dyn(tcx, predicates),
+            ty::Ref(_, inner, _) => self.is_function_value(inner),
+            _ => (ty.boxed_ty().or_else(|| crate::recognition::rc_pointee(tcx, ty)))
+                .is_some_and(|inner| !self.is_object(ty) && self.is_function_value(inner)),
+        }
     }
 
     /// Whether a `ty` value may be a JS object a write changes in place, so

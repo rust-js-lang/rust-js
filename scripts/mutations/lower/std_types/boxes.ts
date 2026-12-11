@@ -88,4 +88,13 @@ export const mutations: Mutation[] = [
     replace: "",
     tests: givenApart,
   },
+  {
+    name: "box-as-another-box-same",
+    breaks:
+      "a box as another box of the same JS value, `Box<MaybeUninit<T>>`'s `assume_init()`, is the same JS value where one holds it apart and the other doesn't (#2717), so `Box::<u32>::new_uninit()` written and `assume_init()`ed is read as the box's `value` of a number",
+    file: "crates/rust-js-lower/src/std_types/boxes.rs",
+    find: "                (true, false) => Some(false),\n                (false, true) => Some(true),\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_beside_a_raw_pointer.rs$"],
+  },
 ];

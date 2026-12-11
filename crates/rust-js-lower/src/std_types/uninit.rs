@@ -60,11 +60,22 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         })
     }
 
+    /// `made`, what a new `Box` of type `ty` holds, as the box: `{ value }`
+    /// of one that holds it apart (#2717), else itself (ADR 0023). Of
+    /// another type, `made` itself.
+    fn box_apart_made(&self, made: Expr, ty: ty::Ty<'tcx>) -> Expr {
+        match self.boxed_apart(ty) {
+            Some(_) => self.box_apart(made),
+            None => made,
+        }
+    }
+
     /// A `MaybeUninit`'s call, or a `Box`'s of one: `None` if `known` is another.
     pub(crate) fn uninit_call(
         &mut self,
         known: Std,
         call: Call<'_, 'tcx>,
+        output: ty::Ty<'tcx>,
         values: &mut std::vec::IntoIter<Expr>,
         out: &mut Vec<Stmt>,
     ) -> R<Option<Expr>> {
@@ -92,10 +103,39 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             // #1258) are written whole, `const m = [..]`; a type parameter
             // that's an array, smallvec's `A: Array`, its slots, none yet
             // (ADR 0417). Another's is written whole.
-            UninitOp::Uninit { boxed } => self.uninit_made(item, boxed, written_whole, span)?,
-            // What it held, taken out, and the box, emptied, as a new one is.
-            UninitOp::BoxTake => Expr::array(vec![arg(), self.uninit_made(item, true, false, span)?]),
-            UninitOp::Zeroed => self.zero(item, span)?,
+            // A `Box` that holds it apart, `{ value }` (#2717).
+            UninitOp::Uninit { boxed } => {
+                let made = self.uninit_made(item, boxed, written_whole, span)?;
+                self.box_apart_made(made, output)
+            }
+            // What it held, taken out, and the box, emptied, as a new one is;
+            // one that holds it apart, that box itself, as Rust's is the
+            // same allocation (#2717).
+            UninitOp::BoxTake => {
+                let boxed = arg();
+                let emptied = match output.kind() {
+                    ty::Tuple(parts) => parts[1],
+                    _ => unreachable!("`Box::take` gives a pair"),
+                };
+                match self.boxed_apart(tys[0]) {
+                    Some(_) => {
+                        let boxed = match boxed.reads_same() {
+                            true => boxed,
+                            false => self.spill(Role::Value, boxed, out),
+                        };
+                        let taken = self.boxed_value(boxed.clone());
+                        Expr::array(vec![taken, self.box_apart_same(boxed, tys[0], emptied, out)])
+                    }
+                    None => {
+                        let made = self.uninit_made(item, true, false, span)?;
+                        Expr::array(vec![boxed, self.box_apart_made(made, emptied)])
+                    }
+                }
+            }
+            UninitOp::Zeroed => {
+                let made = self.zero(item, span)?;
+                self.box_apart_made(made, output)
+            }
             UninitOp::Read => self.copy_if_needed(arg(), item),
             // `Array.from({ length: n })`; of a zero, `new Array(n).fill(0)`,
             // or an object made for each.
@@ -106,14 +146,17 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 };
                 let n = arg();
                 let zero = if zeroed { Some(self.zero(item, span)?) } else { None };
-                crate::plain::filled(n, zero)
+                self.box_apart_made(crate::plain::filled(n, zero), output)
             }
+            // The value, the box it's written in: of one that holds it
+            // apart, `{ value }` made of it, as the box given is moved into
+            // the call, so no pointer taken before reads it after (#2717).
             UninitOp::BoxWrite => {
                 let boxed = arg();
                 if boxed.has_effects() {
                     out.push(StmtKind::Expr(boxed).at(self.js_span(span)));
                 }
-                arg()
+                self.box_apart_made(arg(), output)
             }
             // Written through its box; a `&mut` to a number or text is the box,
             // to an object the object (ADR 0074).

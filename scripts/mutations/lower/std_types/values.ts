@@ -853,8 +853,26 @@ export const mutations: Mutation[] = [
     name: "box-map-unmapped",
     breaks: "`Box::map(b, f)` is the box's value, `f` never called (#1656)",
     file: "crates/rust-js-lower/src/std_types/values.rs",
-    find: "                crate::calls::apply(arg(), vec![boxed])\n",
-    replace: "                boxed\n",
+    find: "                let mapped = crate::calls::apply(arg(), vec![boxed]);\n",
+    replace: "                let mapped = boxed;\n",
     tests: ["test/corpus.test.ts", "-t", "^box_map_gives_its_value_to_f_and_drops_none\\.rs$"],
+  },
+  {
+    name: "box-map-apart-given-the-box",
+    breaks:
+      "`Box::map(b, f)` of a box that holds its value apart (#2717) gives `f` the box, not what it holds, so `|x| x * 10` of `Box::new(2u8)` makes `NaN`",
+    file: "crates/rust-js-lower/src/std_types/values.rs",
+    find: "                let boxed = self.box_held(arg(), tys[0]);\n",
+    replace: "                let boxed = arg();\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_beside_a_raw_pointer.rs$"],
+  },
+  {
+    name: "box-map-apart-unboxed",
+    breaks:
+      "`Box::map(b, f)` into a box that holds its value apart (#2717) gives what `f` makes, not `{ value }`, so a pointer to what it holds reads a number's `value`",
+    file: "crates/rust-js-lower/src/std_types/values.rs",
+    find: "                match self.boxed_apart(output) {\n                    Some(_) => self.box_apart(mapped),\n",
+    replace: "                match None::<()> {\n                    Some(_) => self.box_apart(mapped),\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_beside_a_raw_pointer.rs$"],
   },
 ];

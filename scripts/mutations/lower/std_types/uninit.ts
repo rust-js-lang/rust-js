@@ -124,4 +124,41 @@ export const mutations: Mutation[] = [
     tests: ["test/corpus.test.ts", "-t", "^pointer_read_is_a_copy.rs$"],
     snapshots: true,
   },
+  {
+    name: "box-new-uninit-apart-unboxed",
+    breaks:
+      "`Box::new_uninit()` of a box that holds its value apart (#2717) is what it holds, `undefined`, so `vec![1, 2]` beside generic code's `Box<T>` writes `undefined.value`",
+    file: "crates/rust-js-lower/src/std_types/uninit.rs",
+    find: "                let made = self.uninit_made(item, boxed, written_whole, span)?;\n                self.box_apart_made(made, output)\n",
+    replace: "                self.uninit_made(item, boxed, written_whole, span)?\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_held_apart.rs$"],
+  },
+  {
+    name: "box-write-apart-unboxed",
+    breaks:
+      "`Box::write(b, v)` of a `Box<u8>` held apart (#2717) beside a `Box<MaybeUninit<u8>>` that isn't gives `v` itself, a number, read as the box: its `value` undefined",
+    file: "crates/rust-js-lower/src/std_types/uninit.rs",
+    find: "                self.box_apart_made(arg(), output)\n",
+    replace: "                arg()\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_beside_a_raw_pointer.rs$"],
+  },
+
+  {
+    name: "box-new-uninit-slice-apart-unboxed",
+    breaks:
+      "`Box::new_uninit_slice(n)` of a box that holds its value apart (#2717) is its slots, not `{ value }`, so writing them through the box writes `undefined`'s",
+    file: "crates/rust-js-lower/src/std_types/uninit.rs",
+    find: "                self.box_apart_made(crate::plain::filled(n, zero), output)\n",
+    replace: "                crate::plain::filled(n, zero)\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_held_apart.rs$"],
+  },
+  {
+    name: "box-take-apart-takes-the-box",
+    breaks:
+      "`Box::take(b)` of a box that holds its value apart (#2717) gives the box as what it held, so `value + 1` of a `Box<u8>`'s taken `5` is `[object Object]1`",
+    file: "crates/rust-js-lower/src/std_types/uninit.rs",
+    find: "                        let taken = self.boxed_value(boxed.clone());\n",
+    replace: "                        let taken = boxed.clone();\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_beside_a_raw_pointer.rs$"],
+  },
 ];

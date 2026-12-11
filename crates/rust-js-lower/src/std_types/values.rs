@@ -583,7 +583,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         if let Some(js) = self.transmute_call(known, call, &mut values, out)? {
             return Ok(js);
         }
-        if let Some(js) = self.uninit_call(known, call, &mut values, out)? {
+        if let Some(js) = self.uninit_call(known, call, output, &mut values, out)? {
             return Ok(js);
         }
         if let Some(js) = self.channel_call(known, call, &mut values, out)? {
@@ -674,9 +674,15 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 self.discriminant_value(arg(), of, big, out)
             }
             Std::Leak => self.leaked(arg(), output),
+            // Of a box that holds it apart, what it holds given, and what
+            // `f` gives held apart as the box it's made (#2717).
             Std::BoxMap => {
-                let boxed = arg();
-                crate::calls::apply(arg(), vec![boxed])
+                let boxed = self.box_held(arg(), tys[0]);
+                let mapped = crate::calls::apply(arg(), vec![boxed]);
+                match self.boxed_apart(output) {
+                    Some(_) => self.box_apart(mapped),
+                    None => mapped,
+                }
             }
             // And what an `Option`'s box held apart holds, `as_deref()`'s (#2747).
             Std::Pointee => {

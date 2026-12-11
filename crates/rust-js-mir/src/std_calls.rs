@@ -679,7 +679,11 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         let tcx = this.tcx;
         Some(match known {
             // `vec![..]`: the array its box was written with.
-            Std::VecMacro => lower(move |this, _, values, _| Ok(Value::Expr(this.value_expr(values.next().expect("the array"), span)?))),
+            // Of a box that holds it apart, its `value` (#2717).
+            Std::VecMacro => lower(move |this, _, values, _| {
+                let boxed = this.value_expr(values.next().expect("the array"), span)?;
+                Ok(Value::Expr(this.box_held(boxed, arg_tys[0])))
+            }),
             // A deque's `range_mut(a..b)`: a view of those items, each a box
             // where it's one JS can't change in place, checked as `slice::range`
             // checks it, its end first (#1937).

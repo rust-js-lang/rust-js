@@ -164,4 +164,22 @@ export const mutations: Mutation[] = [
     replace: "            || false\n",
     tests: ["test/corpus.test.ts", "-t", "^(non_object_iterator_given_to_generic_code|iterator_field_in_its_place_copied_cloned_compared)\\.rs$"],
   },
+  {
+    name: "box-of-a-dyn-fn-held-as-itself",
+    breaks:
+      "a `Box<dyn Fn>`, the function it holds, is taken for a value JS holds as itself, so a raw pointer to one, a `thread_local!`'s, holds a box of it apart, `{ value: f }`, which made a `dyn Fn` is called as the function: \"own is not a function\"",
+    file: "crates/rust-js-lower/src/representation/objects.rs",
+    find: "            ty::Ref(_, inner, _) => self.is_function_value(inner),\n            _ => (ty.boxed_ty().or_else(|| crate::recognition::rc_pointee(tcx, ty)))\n                .is_some_and(|inner| !self.is_object(ty) && self.is_function_value(inner)),\n",
+    replace: "            ty::Ref(_, inner, _) => self.is_function_value(inner),\n            _ => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_of_a_dyn_fn_beside_a_raw_pointer_to_one.rs$"],
+  },
+  {
+    name: "ref-to-a-dyn-fn-held-as-itself",
+    breaks:
+      "a `&dyn Fn`, the function it borrows, is taken for a value JS holds as itself, so a raw pointer to one holds a box of it apart, `{ value: f }`, which made a `dyn Fn` is called as the function",
+    file: "crates/rust-js-lower/src/representation/objects.rs",
+    find: "            ty::Ref(_, inner, _) => self.is_function_value(inner),\n",
+    replace: "            ty::Ref(..) => false,\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_of_a_dyn_fn_beside_a_raw_pointer_to_one.rs$"],
+  },
 ];

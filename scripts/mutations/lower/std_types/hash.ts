@@ -243,4 +243,13 @@ export const mutations: Mutation[] = [
     replace: "            Some(_) => out.extend(body),\n",
     tests: ["test/corpus.test.ts", "-t", "^hasher_of_a_mut_given_to_generic_code.rs$"],
   },
+  {
+    name: "hashed-box-apart-as-the-box",
+    breaks:
+      "std's `Hash` of a box that holds its value apart (#2717) writes the box, `{ value }`, not what it holds, so `Box::new(5u8).hash(h)` in a crate with a raw pointer to a `u8` throws \"Cannot convert [object Object] to a BigInt\"",
+    file: "crates/rust-js-lower/src/std_types/hash.rs",
+    find: "                    None => self.box_held(value, ty),\n",
+    replace: "                    None => value,\n",
+    tests: ["test/corpus.test.ts", "-t", "^hash_of_a_box_held_apart.rs$"],
+  },
 ];

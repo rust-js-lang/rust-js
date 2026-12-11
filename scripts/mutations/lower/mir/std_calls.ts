@@ -751,4 +751,13 @@ export const mutations: Mutation[] = [
     replace: "Value::View(list, js::Span::NONE, None) })",
     tests: ["test/binaries.test.ts", "-t", "a part of a slice used apart from where it's indexed"],
   },
+  {
+    name: "vec-macro-box-apart-unread",
+    breaks:
+      "`vec![..]` of a box that holds its array apart (#2717), beside generic code's `Box<T>`, is the box, `{ value: [1, 2] }`, not the array it holds",
+    file: "crates/rust-js-mir/src/std_calls.rs",
+    find: "                Ok(Value::Expr(this.box_held(boxed, arg_tys[0])))\n",
+    replace: "                Ok(Value::Expr(boxed))\n",
+    tests: ["test/corpus.test.ts", "-t", "^box_made_uninit_held_apart.rs$"],
+  },
 ];

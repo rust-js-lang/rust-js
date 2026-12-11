@@ -534,9 +534,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             }
             Hashed::Pointer(pointee) => {
                 let (value, _) = self.through_refs(value, ty);
+                // A box that holds its value apart (#2717), what it holds.
                 let value = match self.counted_rc(ty) {
                     Some(pointee) => self.counted_pointee(value, pointee),
-                    None => value,
+                    None => self.box_held(value, ty),
                 };
                 self.hash_writes(value, pointee, hasher, span, out)?;
             }

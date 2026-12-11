@@ -192,6 +192,20 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
                 _ => {}
             }
         }
+        // A box as another of what's the same JS value, neither holding the
+        // other, `Box<MaybeUninit<T>>`'s `assume_init()` and `Box::write`'s
+        // `Box<T>`: each decided by what it holds, so one may hold it apart
+        // and the other not (#2717).
+        if let (Some(from), Some(to)) = (given.boxed_ty(), output.boxed_ty())
+            && erased(from) != erased(output)
+            && erased(to) != erased(given)
+        {
+            return match (self.boxed_apart(given).is_some(), self.boxed_apart(output).is_some()) {
+                (true, false) => Some(false),
+                (false, true) => Some(true),
+                _ => None,
+            };
+        }
         match (*given.kind(), *output.kind()) {
             (ty::Ref(_, from, _), ty::Ref(_, to, _)) => self.apart_step(from, to),
             (ty::Ref(_, from, _), _) => self.apart_step(from, output),
