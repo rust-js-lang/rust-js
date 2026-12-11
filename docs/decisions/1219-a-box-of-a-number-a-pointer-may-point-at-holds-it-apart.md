@@ -353,3 +353,18 @@ counted 4 runs where native counts 3. Now a box held apart is not seen
 through there: `eq_value` compares the two, reading each one's `value`, as it
 does every box held apart. Case (ADR 0262): results change, Rust's kept.
 `test/corpus/nested_option_of_a_box_held_apart_compared.rs`.
+
+Amended (2026-12-11, nightly #2757): a box of a function is never held
+apart, where every box is too. Beside generic code's `Box<T>` over a `T` a
+raw pointer may point at, whose `T` may be any type, `held_apart` holds
+every box apart, a closure's too: the metamorphic `dyn-fn` rewrite of
+`box_made_uninit_held_apart`, which boxes a closure as a `Box<dyn FnMut>`
+and gives it through generic code, made it `{ value: f }` and called it as
+the function, "through(...) is not a function". `held_as_itself` kept a
+function from deciding a box apart (`is_function_value`), but nothing kept
+one from being decided by another that may be any type. Now
+`Objects::holds_apart` (representation/objects.rs), which `boxed_apart` and
+`FnCx::holds_apart` (std_types/boxes.rs) both ask, answers no for a
+function's box: its JS is the function, which `===` tells apart as it is
+(ADR 0653). Case (ADR 0262): results change, Rust's kept.
+`test/corpus/boxed_function_beside_generic_code_holding_every_box_apart.rs`.

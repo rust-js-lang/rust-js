@@ -9,8 +9,8 @@ export const mutations: Mutation[] = [
     breaks:
       "every `Box` holds its value apart, `{ value }`, in a crate no raw pointer of which may point at what it holds, so a crate that boxes numbers and asks no address changes its JS, `Box::new(5)` made `{ value: 5 }` (#2717)",
     file: "crates/rust-js-lower/src/representation/objects.rs",
-    find: "        ty.boxed_ty().filter(|&pointee| self.counted.held_apart(tcx, pointee))\n",
-    replace: "        ty.boxed_ty().filter(|&pointee| pointee == pointee || self.counted.held_apart(tcx, pointee))\n",
+    find: "        ty.boxed_ty().filter(|&pointee| self.holds_apart(pointee))\n",
+    replace: "        ty.boxed_ty().filter(|&pointee| pointee == pointee || self.holds_apart(pointee))\n",
     tests: ["test/corpus.test.ts", "-t", "^box_as_mut_and_ref.rs$"],
   },
   {
@@ -181,5 +181,14 @@ export const mutations: Mutation[] = [
     find: "            ty::Ref(_, inner, _) => self.is_function_value(inner),\n",
     replace: "            ty::Ref(..) => false,\n",
     tests: ["test/corpus.test.ts", "-t", "^box_of_a_dyn_fn_beside_a_raw_pointer_to_one.rs$"],
+  },
+  {
+    name: "box-of-a-function-held-apart-where-all-are",
+    breaks:
+      "beside generic code's `Box<T>` that holds every box apart, a box of a closure, `Box<dyn FnMut>`, is held apart too, `{ value: f }`, and called as the function: \"through(...) is not a function\" (nightly #2757)",
+    file: "crates/rust-js-lower/src/representation/objects.rs",
+    find: "        !self.is_function_value(pointee) && self.counted.held_apart(self.recognition.tcx, pointee)\n",
+    replace: "        self.counted.held_apart(self.recognition.tcx, pointee)\n",
+    tests: ["test/corpus.test.ts", "-t", "^boxed_function_beside_generic_code_holding_every_box_apart.rs$"],
   },
 ];

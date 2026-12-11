@@ -28,7 +28,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// Whether a `Box` of `pointee` holds it apart, `{ value }`: a `Box`'s
     /// type's question (`boxed_apart`), asked of what it holds.
     pub(crate) fn holds_apart(&self, pointee: Ty<'tcx>) -> bool {
-        self.krate.counted.held_apart(self.tcx, pointee)
+        self.objects().holds_apart(pointee)
     }
 
     /// What a step `elem` from a value of type `ty` reaches that's still

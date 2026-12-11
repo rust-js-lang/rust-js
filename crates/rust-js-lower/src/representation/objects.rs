@@ -159,8 +159,16 @@ impl<'a, 'tcx> Objects<'a, 'tcx> {
     /// value }`, a place of its own a raw pointer may point at, kept as the
     /// box moves (#2717). Every other `Box` is its value (ADR 0023).
     pub fn boxed_apart(&self, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
-        let tcx = self.recognition.tcx;
-        ty.boxed_ty().filter(|&pointee| self.counted.held_apart(tcx, pointee))
+        ty.boxed_ty().filter(|&pointee| self.holds_apart(pointee))
+    }
+
+    /// Whether a `Box` of `pointee` holds it apart, `{ value }`, as the
+    /// crate's raw pointers decide (`Counted::held_apart`): never a
+    /// function, whose JS is the function, called as it is, though every
+    /// box is held apart where generic code's `Box<T>` may hold any type
+    /// (`is_function_value`).
+    pub fn holds_apart(&self, pointee: Ty<'tcx>) -> bool {
+        !self.is_function_value(pointee) && self.counted.held_apart(self.recognition.tcx, pointee)
     }
 
     /// Whether a `ty` value, of no type parameter, is one JS holds as
