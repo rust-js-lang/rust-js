@@ -563,7 +563,12 @@ What's refused of formatting is in [the limitations](limitations.md#formatting).
   `{ f: { get value() { return c; }, set value(value) { c = value; } } }`;
   one read as a value, generic code's own `f: &mut F`, given with another
   of its type that generic code may write it whole with, `set(f, g)`, is
-  refused (#2743).
+  refused (#2743). Made a `&mut dyn` of a trait not a function's, whose
+  impl may give generic code the `&mut T` it writes whole, `impl<T:
+  ?Sized> GetMut<T> for T`, the pair is on a handle of its place, as a
+  number's is, `{ impl, get value() { return c; }, set value(value) { c =
+  value; } }`; one read as a value, made a `dyn` whose trait names its
+  type, `dyn GetMut<G>`, is refused (#2748).
   A generic function given as a value takes its callers' forms, so it can
   be given to std's code, `rows.iter_mut().map(view)`: that's its `fn`
   pointer, `const viewVecU8Fn = (r) => view($cellOf(r))`. Generic

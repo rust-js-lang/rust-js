@@ -766,6 +766,18 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         if self.boxed_apart(source).is_some() {
             return Ok(self.box_apart_as_dyn(value, dictionary));
         }
+        // `&mut c as &mut dyn Trait` of a function given a handle on its
+        // place, where its impl may write it whole (#2748): the pair on
+        // that place, as a number's below, so the write is the caller's.
+        if !self.is_cell(source)
+            && let js::ExprKind::Handle(place, storage) = value.kind
+        {
+            return Ok(Expr::stored_pair(
+                self.place_where_made(*place, out),
+                dictionary,
+                storage,
+            ));
+        }
         // `&mut n as &mut dyn Trait` of a number: the pair reads and writes
         // the place the cell does (ADR 0099), as it is where it's made
         // (`place_where_made`, #968). A temporary's box is the pair's.

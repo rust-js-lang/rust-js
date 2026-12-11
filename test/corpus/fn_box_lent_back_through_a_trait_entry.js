@@ -120,7 +120,17 @@ $main(main);
 function main() {
   // The issue's rows.
   let closure = (x) => (x + 1) >>> 0;
-  console.log(`closure ${call({ value: closure, impl: tLendT })}`);
+  console.log(
+    `closure ${call({
+      impl: tLendT,
+      get value() {
+        return closure;
+      },
+      set value(value) {
+        closure = value;
+      },
+    })}`,
+  );
   let boxed = (x) => (x * 10) >>> 0;
   console.log(
     `boxed ${call({
@@ -184,8 +194,18 @@ function main() {
   const value = callImpl(f, tLendT);
   closure = f.value;
   console.log(`closure impl ${value}`);
-  const function$ = tenfold;
-  console.log(`function ${call({ value: function$, impl: tLendT })}`);
+  let function$ = tenfold;
+  console.log(
+    `function ${call({
+      impl: tLendT,
+      get value() {
+        return function$;
+      },
+      set value(value) {
+        function$ = value;
+      },
+    })}`,
+  );
   console.log(
     `given on ${givenOn({
       impl: $givingBack(tLendT, { lend: (given) => ({ value: given.value.value }) }),

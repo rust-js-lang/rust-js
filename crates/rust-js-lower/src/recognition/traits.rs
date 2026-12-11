@@ -1072,7 +1072,7 @@ pub fn ord_extreme(tcx: TyCtxt<'_>, def_id: DefId) -> Option<bool> {
 /// What an `Rc` or `Arc` points at (ADR 0320).
 /// Whether a `dyn` of `predicates` is a function's, `dyn Fn(&str)`: the JS
 /// function itself, which carries its drop, `$dropping`'s (ADR 0521).
-pub(crate) fn is_fn_dyn(tcx: TyCtxt<'_>, predicates: &ty::List<ty::PolyExistentialPredicate<'_>>) -> bool {
+pub fn is_fn_dyn(tcx: TyCtxt<'_>, predicates: &ty::List<ty::PolyExistentialPredicate<'_>>) -> bool {
     predicates.principal_def_id().is_some_and(|id| {
         tcx.fn_trait_kind_from_def_id(id).is_some() || tcx.async_fn_trait_kind_from_def_id(id).is_some()
     })

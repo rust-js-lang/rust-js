@@ -1509,3 +1509,52 @@ a `let`; five snapshots move so. Left as they were: a field made of a
 by generic code given another `G` would be lost (#2745); a `Vec`'s item,
 `set(&mut v[0], g)`, reached through `index_mut`, has no MIR place and is
 refused where another is given (#2746).
+
+## Amendment, 2026-12-11: a function's `&mut` made a `&mut dyn` is a pair on its place (#2748)
+
+A `&mut` to a closure made a `&mut dyn Trait`, whose blanket impl gives
+generic code the `&mut T` it writes whole, `impl<T: ?Sized> GetMut<T> for
+T`, lost that write in both builds: the pair held the function itself,
+`{ value: c, impl }`, so `*r = v` set the pair's `value` and `c` kept the
+old closure, `closure: 2` where native prints `101`. A number's `&mut`
+made the same `dyn` is a pair on a handle of its place and kept Rust's
+answer.
+
+ADR 0262: results change, so Rust's behavior (case C); where it can't be
+kept, refused (case D).
+
+- **A `&mut` with a place is a pair on a handle of it.** Where the `&mut`
+  has a place JS names (`function_place_given`, #2743's rule), and the
+  `dyn` is of a trait not a function's (`is_fn_dyn`, a `dyn FnMut` being the
+  function it calls), MIR's unsize gives `unsize_trait` a handle on that
+  place (`dyn_of_a_functions_place`, assign/boxed_args.rs), and the pair is
+  on it, as a number's is: `{ impl, get value() { return c; }, set
+  value(value) { c = value; } }`. A call through the `dyn` reads the
+  current function, and a whole write is the caller's.
+- **One read as a value is refused where the trait names its type.**
+  Generic code's own `g: &mut G`, the function itself, has no place; made a
+  `dyn GetMut<G>`, whose impl may be given another `G` to write it whole
+  with, it's refused, as #2743's call is. Made a `dyn` of a trait that
+  doesn't name it, `dyn Calls`, it can only be called, and is the pair as
+  before.
+- **Cost.** A function made such a `dyn` of a trait that only calls it is
+  given the handle too, as #2743's generic struct's field is: two
+  snapshots move, `dyn_of_a_lent_iterator_steps_it` and
+  `fn_box_lent_back_through_a_trait_entry`, a `function` declaration made
+  a `let` arrow, as its setter writes it. Each runs as native does before
+  and after.
+
+Proof: corpus `fn_mut_ref_made_a_dyn_written_whole_by_generic_code` (a
+closure with state, written twice, a `fn` pointer, a field's, through a
+reborrow, a `dyn` of a trait that calls it, generic code's own `&mut G`
+made a `dyn Calls`, and a number's), against native in both builds, a
+wrong answer before; `fn_mut_ref_made_a_dyn_written_whole_by_generic_code_refused`,
+generic code's own `&mut G` made a `dyn GetMut<G>`, a wrong answer before,
+refused after; the metamorphic net's `dyn-ref` rewrite of
+`fn_mut_ref_written_whole_by_generic_code.rs`, test/known/metamorphic/2748.txt
+removed; 286 corpus cases naming a `&mut dyn` or a function trait, in
+both builds. Mutations `fn-mut-ref-dyn-without-a-place-unrefused`,
+`fn-mut-ref-dyn-refused-of-any-trait`, `fn-mut-ref-dyn-fn-given-a-handle`
+(lower/mir/assign/boxed_args.ts), `fn-mut-ref-dyn-pair-the-function-itself`
+(lower/mir/rvalues.ts) and `fn-mut-ref-dyn-pair-holds-the-handle`
+(lower/traits/dyns.ts), each caught.

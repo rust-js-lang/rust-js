@@ -118,6 +118,44 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         )
     }
 
+    /// `function_place_given` of `operand`, a `&mut` to a function made a
+    /// `dyn` of `to`, a trait not a function's, `&mut c as &mut dyn
+    /// GetMut<F>`: its impl may give generic code the `&mut T` it writes
+    /// whole, so the pair is on a handle of its place (#2748). `None` of a
+    /// `dyn Fn`, which is the function it calls, or of another `&mut`.
+    /// Refused where it has no place, a `&mut` read as a value, generic
+    /// code's own `g: &mut G`, and the trait names the function's type,
+    /// `dyn GetMut<G>`, so its impl may be given another to write it whole
+    /// with, where JS's function has no place to keep it, as #2743's call
+    /// is (`refuse_function_written_whole`).
+    pub(crate) fn dyn_of_a_functions_place(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        operand: &Operand<'tcx>,
+        to: Ty<'tcx>,
+        span: Span,
+    ) -> R<Option<Expr>> {
+        let ty::Ref(_, function, ty::Mutability::Mut) = *operand.ty(state.body, self.tcx).kind() else {
+            return Ok(None);
+        };
+        let ty::Dynamic(predicates, ..) = *self.pointee(to).kind() else {
+            return Ok(None);
+        };
+        if rust_js_lower::recognition::is_fn_dyn(self.tcx, predicates) {
+            return Ok(None);
+        }
+        let place = self.function_place_given(state, operand, span)?;
+        if place.is_none() && self.boxed_as_its_place(function) {
+            let function = self.tcx.erase_and_anonymize_regions(function);
+            let named = (self.tcx.erase_and_anonymize_regions(self.pointee(to)).walk())
+                .any(|part| part.as_type() == Some(function));
+            if named {
+                return Err(self.unsupported(span, &format!("a `&mut` to a function, `&mut {function}`, read as a value, made a `{}`, whose impl may write it whole, where JS's function has no place to keep it (#2748)", self.pointee(to))));
+            }
+        }
+        Ok(place)
+    }
+
     /// `function_place_given` of what the assignment being lowered writes,
     /// `h.f = &mut c2`'s `&mut c2`.
     pub(crate) fn function_place_written(&mut self, state: &mut State<'_, 'tcx>, span: Span) -> R<Option<Expr>> {

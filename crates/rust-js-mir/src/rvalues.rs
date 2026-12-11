@@ -542,6 +542,16 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
                             return Ok(Value::Expr(function));
                         }
                         let value = self.mir_expr(state, operand, out)?;
+                        // A `&mut` to a function, the function itself (ADR
+                        // 0099), made a `dyn` of a trait not a function's,
+                        // whose impl may give generic code the `&mut T` it
+                        // writes whole: the pair on a handle of its place,
+                        // as a number's is, so that write is the caller's
+                        // (`function_place_given`, #2743, #2748).
+                        let value = match self.dyn_of_a_functions_place(state, operand, *to, span)? {
+                            Some(place) => self.handle_on(place),
+                            None => value,
+                        };
                         // A raw pointer's: its place's value made the `dyn`,
                         // and a pointer to that again where the target is a
                         // handle on it, `*const Foo<dyn Trait>`; a `*const dyn

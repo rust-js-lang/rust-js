@@ -262,4 +262,28 @@ export const mutations: Mutation[] = [
     replace: "            (reached.is_empty() && fixed_place(&target) && (its_place || true))\n",
     tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_written_whole_by_generic_code_refused\\.rs$"],
   },
+  {
+    name: "fn-mut-ref-dyn-without-a-place-unrefused",
+    breaks: "a `&mut` to a function read as a value, generic code's own `g: &mut G`, made a `&mut dyn GetMut<G>` is given as the function itself, so generic code's whole write through it is lost, `1` where Rust prints `100` (#2748)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "            if named {\n",
+    replace: "            if named && false {\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_made_a_dyn_written_whole_by_generic_code_refused\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-dyn-refused-of-any-trait",
+    breaks: "a `&mut` to a function read as a value made a `dyn` of any trait is refused, `&mut dyn Calls` too, whose trait names no other of its type to write it with (#2748)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "            if named {\n",
+    replace: "            if named || true {\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_made_a_dyn_written_whole_by_generic_code\\.rs$"],
+  },
+  {
+    name: "fn-mut-ref-dyn-fn-given-a-handle",
+    breaks: "a `&mut` to a closure made a `&mut dyn FnMut` is given a handle on its place, not the function it calls, so a call through it calls the handle (#2748)",
+    file: "crates/rust-js-mir/src/assign/boxed_args.rs",
+    find: "        if rust_js_lower::recognition::is_fn_dyn(self.tcx, predicates) {\n            return Ok(None);\n        }\n",
+    replace: "",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_refs_held_and_called_beside_whole_writes\\.rs$"],
+  },
 ];

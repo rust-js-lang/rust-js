@@ -72,13 +72,33 @@ function main() {
   console.log(`${value$5 == null ? "None" : `Some(${value$5})`}`);
 
   let count = 0;
-  function counter() {
+  let counter = () => {
     count = (count + 1) >>> 0;
     return count;
-  }
-  console.log(`${callTwice({ value: counter, impl: tGetMutT })}`);
-  const byRef = counter;
-  console.log(`${callTwice({ value: byRef, impl: tGetMutT })}`);
+  };
+  console.log(
+    `${callTwice({
+      impl: tGetMutT,
+      get value() {
+        return counter;
+      },
+      set value(value) {
+        counter = value;
+      },
+    })}`,
+  );
+  let byRef = counter;
+  console.log(
+    `${callTwice({
+      impl: tGetMutT,
+      get value() {
+        return byRef;
+      },
+      set value(value) {
+        byRef = value;
+      },
+    })}`,
+  );
   console.log(`${count}`);
 
   const v = [1];

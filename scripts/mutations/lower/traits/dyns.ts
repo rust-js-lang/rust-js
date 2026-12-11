@@ -685,4 +685,12 @@ export const mutations: Mutation[] = [
     replace: "        if false && self.boxed_apart(source).is_some() {\n",
     tests: ["test/corpus.test.ts", "-t", "^box_held_apart_made_a_dyn.rs$"],
   },
+  {
+    name: "fn-mut-ref-dyn-pair-holds-the-handle",
+    breaks: "a `&mut` to a closure given a handle on its place made a `&mut dyn` is a pair holding that handle as its `value`, not a pair on its place, so the impl's `&mut T` is the handle and a call through it calls an object (#2748)",
+    file: "crates/rust-js-lower/src/traits/dyns.rs",
+    find: "        if !self.is_cell(source)\n            && let js::ExprKind::Handle(place, storage) = value.kind\n",
+    replace: "        if false\n            && let js::ExprKind::Handle(place, storage) = value.kind\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_made_a_dyn_written_whole_by_generic_code\\.rs$"],
+  },
 ];

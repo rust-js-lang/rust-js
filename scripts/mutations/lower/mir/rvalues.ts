@@ -921,4 +921,12 @@ export const mutations: Mutation[] = [
     replace: "                            let held = value.clone();\n",
     tests: ["test/corpus.test.ts", "-t", "^iterator_stepped_in_its_own_place_drops_what_its_steps_left\\.rs$"],
   },
+  {
+    name: "fn-mut-ref-dyn-pair-the-function-itself",
+    breaks: "a `&mut` to a closure made a `&mut dyn GetMut<F>` is a pair holding the function itself, so generic code's whole write through the `&mut T` its impl gives sets the pair's `value` and the closure is the old one, `closure: 2` where Rust prints `101` (#2748)",
+    file: "crates/rust-js-mir/src/rvalues.rs",
+    find: "                            Some(place) => self.handle_on(place),\n",
+    replace: "                            Some(_place) => value,\n",
+    tests: ["test/corpus.test.ts", "-t", "^fn_mut_ref_made_a_dyn_written_whole_by_generic_code\\.rs$"],
+  },
 ];

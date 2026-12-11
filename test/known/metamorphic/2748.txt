@@ -1,2 +1,0 @@
-#2748 P0: a `&mut` to a closure made a `&mut dyn Trait` whose impl gives generic code a `&mut T` of it loses a write of the whole (the pair holds the function itself)
-plain std dyn-ref fn_mut_ref_written_whole_by_generic_code.rs
