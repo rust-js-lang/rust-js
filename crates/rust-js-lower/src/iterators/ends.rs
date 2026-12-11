@@ -88,6 +88,41 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         self.extreme_by(helper, vec![items, f, compare], item, (ends, key_drop), span)
     }
 
+    /// What std's `max_by(compare)`, `max`'s, or `min_by(compare)` of
+    /// `item`s gives the `reduce` it calls, an iterator's own: its
+    /// `fold(compare)`, `cmp::max_by(x, y, &mut compare)` of each two, as a
+    /// function, `$maxByFold(compare)`, given the drop of the one passed
+    /// over, of items with a destructor; and of a `compare`, of
+    /// `compare_ty`, that drops, its drop, which the function carries, as a
+    /// closure that leaves where it's made does (ADR 0484): std's closure,
+    /// which holds `compare`, is what the `reduce` drops (#2742).
+    pub fn extreme_fold(
+        &mut self,
+        max: bool,
+        (compare, compare_ty): (Expr, ty::Ty<'tcx>),
+        item: ty::Ty<'tcx>,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<Expr> {
+        let helper = if max { "$maxByFold" } else { "$minByFold" };
+        let item_drop = self.std_drop_function(item, span)?;
+        let mut dropped = Vec::new();
+        let compare = match compare.reads_same() {
+            true => compare,
+            false => self.spill(Role::Compare, compare, out),
+        };
+        self.drop_value(compare.clone(), compare_ty, span, &mut dropped)?;
+        let mut args = vec![compare];
+        match (item_drop, dropped.is_empty()) {
+            (item_drop, true) => args.extend(item_drop),
+            (item_drop, false) => args.extend([
+                item_drop.unwrap_or_else(Expr::js_undefined),
+                Expr::arrow(Vec::new(), dropped),
+            ]),
+        }
+        Ok(Expr::call_helper(helper, args))
+    }
+
     /// `helper`, `$maxBy` or one of its kind, given `args`, then whether an
     /// `item` is boxed where it may look like `None` (ADR 0051), what
     /// drops each passed over, of one with a destructor (ADR 0098), and

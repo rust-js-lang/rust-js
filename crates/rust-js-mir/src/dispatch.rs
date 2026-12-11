@@ -780,15 +780,23 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         out: &mut Vec<Stmt>,
     ) -> R<Value<'tcx>> {
         // The call std's default makes of an impl's own, `is_sorted()`'s
-        // `is_sorted_by(|a, b| a <= b)`, called of it or dispatched as
-        // that call is (`default_call_of_own`, #2653).
-        if let Some((called, more)) = self.default_call_of_own(callee, span)? {
+        // `is_sorted_by(|a, b| a <= b)`, `max()`'s `reduce(Ord::max)`,
+        // called of it or dispatched as that call is, given what the
+        // default gives it beside `self` (`default_call_of_own`, #2653,
+        // #2742).
+        if let Some((called, more)) = self.default_call_of_own(state, callee, &given.0, span, out)? {
             let (mut values, arg_tys, nulled) = given;
-            let (mut arg_tys, mut nulled) = (arg_tys.to_vec(), nulled.to_vec());
+            // `self`, then what the default gives in place of the rest;
+            // `nulled` may be empty, none nulled.
+            values.truncate(1);
+            let mut arg_tys = arg_tys[..1].to_vec();
+            let mut nulled = nulled.get(..1).unwrap_or_default().to_vec();
             for (value, ty) in more {
                 values.push(Value::Expr(value));
                 arg_tys.push(ty);
-                nulled.push(false);
+                if !nulled.is_empty() {
+                    nulled.push(false);
+                }
             }
             return self.mir_call_values_given(state, called, (values, &arg_tys, &nulled), output, span, out);
         }

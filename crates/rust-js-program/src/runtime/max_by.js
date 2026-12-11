@@ -88,6 +88,37 @@ function $extremeBy(items, compare, max, boxed, drop, ends) {
   );
   return boxed ? $some(held) : held;
 }
+// What std's `max_by(compare)` and `min_by(compare)` give the `reduce` they
+// call, an iterator's own (#2742): their `fold(compare)`, `cmp::max_by(x,
+// y, &mut compare)` of each two, `compare(x, y)`, the later kept where
+// they're equal for `max`, the earlier for `min`, as `$extremeBy` keeps;
+// the one passed over given to `drop`, of items with a destructor. Where
+// `compare` throws, a panic, both dropped, the later first, as std's
+// `max_by(v1, v2)` drops its own as it unwinds. Of a `compare` that drops,
+// `dropCompare`, which the function carries, as std's closure holds it and
+// the `reduce` it's given drops it (ADR 0484).
+function $extremeFold(compare, max, drop, dropCompare) {
+  const fold = (x, y) => {
+    const later = $unwinds(
+      () => (compare(x, y) > 0) !== max,
+      () => drop?.(y),
+      () => drop?.(x),
+    );
+    if (later) {
+      drop?.(x);
+      return y;
+    }
+    drop?.(y);
+    return x;
+  };
+  return dropCompare === undefined ? fold : $dropping(fold, dropCompare);
+}
+function $maxByFold(compare, drop = undefined, dropCompare = undefined) {
+  return $extremeFold(compare, true, drop, dropCompare);
+}
+function $minByFold(compare, drop = undefined, dropCompare = undefined) {
+  return $extremeFold(compare, false, drop, dropCompare);
+}
 function $maxBy(items, compare, boxed = false, drop = undefined, ends = undefined) {
   return $extremeBy(items, compare, true, boxed, drop, ends);
 }

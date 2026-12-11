@@ -140,4 +140,20 @@ export const mutations: Mutation[] = [
     replace: "    () => $foldDropping(it, first.value, keep, drop && unwind),\n",
     tests: ["test/corpus.test.ts", "-t", "^extreme_leaks_what_it_kept_as_its_iterators_drop_panics.rs$"],
   },
+  {
+    name: "extreme-fold-compare-undropped",
+    breaks: "the fold std's `min_by` gives an iterator's own `reduce` carries no drop of its `compare`, so what the comparator holds is never dropped, where native drops it as the own `reduce` returns (#2742)",
+    file: "crates/rust-js-program/src/runtime/max_by.js",
+    find: "  return dropCompare === undefined ? fold : $dropping(fold, dropCompare);\n",
+    replace: "  return fold;\n",
+    tests: ["test/corpus.test.ts", "-t", "^max_and_min_of_generic_code_reduce_by_an_iterators_own\\.rs$"],
+  },
+  {
+    name: "extreme-fold-passed-over-kept",
+    breaks: "the fold std's `max_by` gives an iterator's own `reduce` drops none it passes over, so `5b` is never dropped where native drops it (#2742)",
+    file: "crates/rust-js-program/src/runtime/max_by.js",
+    find: "    drop?.(y);\n    return x;\n",
+    replace: "    return x;\n",
+    tests: ["test/corpus.test.ts", "-t", "^max_and_min_of_generic_code_reduce_by_an_iterators_own\\.rs$"],
+  },
 ];

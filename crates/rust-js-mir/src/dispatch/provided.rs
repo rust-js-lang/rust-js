@@ -15,6 +15,18 @@ type Callee<'tcx> = (rustc_span::def_id::DefId, ty::GenericArgsRef<'tcx>);
 /// with its type (`default_call_of_own`).
 type DefaultCall<'tcx> = (Callee<'tcx>, Vec<(Expr, Ty<'tcx>)>);
 
+/// What std's default gives the call it makes beside `self`
+/// (`default_call_of_own`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gives {
+    /// `is_sorted()`'s `|a, b| a <= b`.
+    InOrder,
+    /// `max()`'s `Ord::max`, or `min()`'s `Ord::min`.
+    OrdExtreme,
+    /// `max_by(compare)`'s `fold(compare)`, `max`'s or not.
+    ExtremeFold(bool),
+}
+
 impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     /// Whether the call is generic code's of `Iterator`'s provided method an
     /// impl not std's writes (`provided_dispatches`), or one that reaches
@@ -94,16 +106,40 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
     }
 
     /// The call std's default of `callee` makes of another provided method
-    /// (`recognition::default_calls_own`), with what it's given beside
-    /// `self` and each one's type: `is_sorted()`'s `is_sorted_by` of its
-    /// items' `<=` (`in_order`), lowered in its place, so an impl's own runs
-    /// where Rust's does, called of it or dispatched (#2653). `None` of
-    /// another, whose default rust-js runs, or refuses where it reaches an
-    /// impl's own (`dispatches_forwarded`).
-    pub(super) fn default_call_of_own(&mut self, (id, args): Callee<'tcx>, span: Span) -> R<Option<DefaultCall<'tcx>>> {
-        use rust_js_lower::recognition::{StdItem, default_calls_own, std_item, trait_method};
+    /// (`recognition::default_calls_own`), with what it gives that call
+    /// beside `self`, in place of what `callee` is given, `given`, past
+    /// `self`, each with its type, lowered in its place, so an impl's own
+    /// runs where Rust's does, called of it or dispatched (#2653):
+    /// `is_sorted()`'s `is_sorted_by` of its items' `<=` (`in_order`); and
+    /// where that call runs an impl's own (`recognition::runs_an_own`),
+    /// `max()`'s and `min()`'s `reduce(Ord::max)`, of `Ord::max` as a
+    /// value, and `max_by(compare)`'s and `min_by`'s `reduce(fold(compare))`,
+    /// of `$maxByFold(compare)` (`extreme_fold`, #2742), else std's forms of
+    /// them, which step its own `fold`. `None` of another, whose default
+    /// rust-js runs, or refuses where it reaches an impl's own
+    /// (`dispatches_forwarded`).
+    pub(super) fn default_call_of_own(
+        &mut self,
+        state: &mut State<'_, 'tcx>,
+        (id, args): Callee<'tcx>,
+        given: &[Value<'tcx>],
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> R<Option<DefaultCall<'tcx>>> {
+        use rust_js_lower::recognition::{StdItem, default_calls_own, runs_an_own, std_item, trait_method};
         let iterator = std_item(self.tcx, StdItem::Iterator);
-        if self.tcx.trait_of_assoc(id) != Some(iterator) || id != trait_method(self.tcx, iterator, "is_sorted") {
+        if self.tcx.trait_of_assoc(id) != Some(iterator) {
+            return Ok(None);
+        }
+        let name = self.tcx.item_name(id);
+        let gives = match name.as_str() {
+            "is_sorted" => Gives::InOrder,
+            "max" | "min" => Gives::OrdExtreme,
+            "max_by" => Gives::ExtremeFold(true),
+            "min_by" => Gives::ExtremeFold(false),
+            _ => return Ok(None),
+        };
+        if id != trait_method(self.tcx, iterator, name.as_str()) {
             return Ok(None);
         }
         let (Some(called), Some(item)) = (
@@ -112,8 +148,27 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         ) else {
             return Ok(None);
         };
-        let in_order = self.in_order(item, span)?;
-        Ok(Some((called, vec![(in_order, called.1.type_at(1))])))
+        if gives != Gives::InOrder && !runs_an_own(self.tcx, self.typing_env, called) {
+            return Ok(None);
+        }
+        let function_ty = called.1.type_at(1);
+        let function = match gives {
+            Gives::InOrder => self.in_order(item, span)?,
+            Gives::OrdExtreme => {
+                let &ty::FnDef(extreme, extreme_args) = function_ty.kind() else {
+                    return Ok(None);
+                };
+                self.fn_value_in_generic_forms(state, (extreme, extreme_args.skip_binder()), (function_ty, span), out)?
+            }
+            Gives::ExtremeFold(max) => {
+                let [_, compare] = given else {
+                    return Ok(None);
+                };
+                let compare = self.value_expr(compare.clone(), span)?;
+                self.extreme_fold(max, (compare, args.type_at(1)), item, span, out)?
+            }
+        };
+        Ok(Some((called, vec![(function, function_ty)])))
     }
 
     /// The call std's default of `callee`, `is_sorted_by`, makes of `all`

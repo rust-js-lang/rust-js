@@ -2409,7 +2409,15 @@ What JS sees of a crate:
   undefined, (check) => countedIterator_all(iter, check))`, or in generic code `(check) => $provided($referent(it),
   "ownAll", [check], () => $lent(it).every(check))`; of a `&mut` or a
   `Box<dyn Iterator>`, whose impls write no `all`, std's default, the loop
-  `$isSortedBy` steps itself (#2738).
+  `$isSortedBy` steps itself (#2738). And `max()`, `min()`, `max_by()`
+  and `min_by()` are std's `self.reduce(..)`, so where `reduce` is an
+  iterator's own, it's called, given what std's default gives it:
+  `max()`'s `Ord::max`, `(n, other) => Math.max(n, other)` of numbers,
+  `max_by(compare)`'s `$maxByFold(compare)`, which keeps the later of two
+  equal items, drops the one it passes over and carries what drops with
+  `compare`; in generic code `$provided(it, "ownReduce", [arg], () =>
+  $reduce(Iterator.from(it), arg))`; where no impl writes `reduce`,
+  `$max` and `$maxBy` as before (#2742).
   Its own `collect` too, given
   the `FromIterator` its caller's `B` is, `$provided(it, "ownCollect",
   [{ fromIter: .. }], () => $collectVec(Iterator.from(it), 4,

@@ -85,11 +85,11 @@ export const mutations: Mutation[] = [
   },
   {
     name: "forwarded-called-never",
-    breaks: "a call of std's `max_by()`, whose default calls the iterator's own `reduce`, runs std's default, `Some(3)` where native gives the own `None` (#2653)",
+    breaks: "a call of std's `ne()`, whose default calls the iterator's own `eq`, runs std's default, `true` where native gives the own's `!true` (#2653)",
     file: "crates/rust-js-lower/src/recognition/overrides.rs",
     find: "        return Some(Forwarded::Called(def, self_ty.unwrap_or(made)));\n",
     replace: "        return None;\n",
-    tests: ["test/diagnostics.test.ts", "-t", "std's max_by of an iterator that writes its own reduce"],
+    tests: ["test/diagnostics.test.ts", "-t", "std's ne of an iterator that writes its own eq"],
   },
   {
     name: "forwarded-walk-front-only",

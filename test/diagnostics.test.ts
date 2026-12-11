@@ -532,12 +532,13 @@ for (const [name, source, message, crate] of [
   // forms carry, but an own one that asks a fact of what it's given, which
   // the forms that pass a call on as it's given, `$lazyChain`'s, don't
   // pass on; and std's default that calls another the iterator writes,
-  // `max_by`'s `reduce`, where rust-js runs std's: refused where it's
-  // made or called. `is_sorted`'s `is_sorted_by` is that call, and
-  // `is_sorted_by`'s `all` past its first item (#2653, #2738).
+  // `ne`'s `eq`, where rust-js runs std's: refused where it's made or
+  // called. `is_sorted`'s `is_sorted_by` is that call, `is_sorted_by`'s
+  // `all` past its first item, and `max_by`'s `reduce` (#2653, #2738,
+  // #2742).
   ["a chain of an iterator whose own find asks a fact of what it's given", 'pub struct C(u32);\nimpl Iterator for C { type Item = u32; fn next(&mut self) -> Option<u32> { self.0 += 1; (self.0 <= 3).then_some(self.0) } fn find<P: FnMut(&u32) -> bool>(&mut self, _p: P) -> Option<u32> { Some(std::mem::size_of::<P>() as u32) } }\npub fn f() -> Option<u32> { C(0).chain(0..3).find(|x| *x > 1) }', "a `std::iter::Chain<C, std::ops::Range<u32>>`, whose `<std::iter::Chain<A, B> as std::iter::Iterator>::find` runs what it holds' own, where an iterator's own `find` or `rfind` asks a fact of what it's given, which rust-js's `std::iter::Chain<C, std::ops::Range<u32>>` doesn't pass on (#2653)"],
   ["generic code given a chain of an iterator whose own find asks a fact of what it's given", 'pub struct C(u32);\nimpl Iterator for C { type Item = u32; fn next(&mut self) -> Option<u32> { self.0 += 1; (self.0 <= 3).then_some(self.0) } fn find<P: FnMut(&u32) -> bool>(&mut self, _p: P) -> Option<u32> { Some(std::mem::size_of::<P>() as u32) } }\nfn fnd<I: Iterator<Item = u32>>(mut it: I) -> Option<u32> { it.find(|x| *x > 1) }\npub fn f() -> Option<u32> { fnd(C(0).chain(0..3)) }', "a `std::iter::Chain<C, std::ops::Range<u32>>`, whose `<std::iter::Chain<A, B> as std::iter::Iterator>::find` runs what it holds' own, where an iterator's own `find` or `rfind` asks a fact of what it's given, which rust-js's `std::iter::Chain<C, std::ops::Range<u32>>` doesn't pass on (#2653)"],
-  ["std's max_by of an iterator that writes its own reduce", 'pub struct C(u32);\nimpl Iterator for C { type Item = u32; fn next(&mut self) -> Option<u32> { self.0 += 1; (self.0 <= 3).then_some(self.0) } fn reduce<F: FnMut(u32, u32) -> u32>(self, _f: F) -> Option<u32> { None } }\npub fn f() -> Option<u32> { C(0).max_by(|a, b| a.cmp(b)) }', "a call of std's `std::iter::Iterator::max_by` of `C`, which runs an iterator's own provided method, where rust-js runs std's default (#2653)"],
+  ["std's ne of an iterator that writes its own eq", 'pub struct C(u32);\nimpl Iterator for C { type Item = u32; fn next(&mut self) -> Option<u32> { self.0 += 1; (self.0 <= 3).then_some(self.0) } fn eq<I>(self, _o: I) -> bool where I: IntoIterator, u32: PartialEq<I::Item> { true } }\npub fn f() -> bool { C(0).ne(vec![1u32]) }', "a call of std's `std::iter::Iterator::ne` of `C`, which runs an iterator's own provided method, where rust-js runs std's default (#2653)"],
 ] as [string, string, string, string?][]) {
   test(`${name} reports a source location and preserves existing output`, () => {
     const dir = fixture("diagnostic");

@@ -855,3 +855,54 @@ where native runs the own before. Mutations
 `is-sorted-by-ends-after-check` and `is-sorted-by-own-all-unrun`, each
 caught; `forwarded-called-never` retargeted to `max_by`'s row, and ten of
 `$isSortedBy`'s and its lowering's moved with its code, each caught.
+
+## Amended: `max()`, `min()`, `max_by()` and `min_by()` are the `reduce` std's default makes (2026-12-11, #2742)
+
+Generic code's `max()`, `min()`, `max_by()` and `min_by()` of an
+iterator whose impl writes `reduce` gave std's default, `Some(3)` where
+native prints the own's line and gives its `None`, in both builds;
+called of the crate's iterator, `C(0).max_by(..)` was refused (the
+forwarded check above). Std's `Iterator::max` is `self.reduce(Ord::max)`
+and `max_by(compare)` is `self.reduce(fold(compare))`, a closure of
+`cmp::max_by(x, y, &mut compare)`, `min` and `min_by` alike, so Rust
+runs the impl's own.
+
+ADR 0262: results change, so Rust's behavior.
+
+- **The call is read from std's body**, as `is_sorted`'s is
+  (`default_calls_own`), and made in its place where it runs an impl's
+  own (`runs_an_own`), called of the iterator or dispatched: generic
+  code's is `$provided(it, "ownReduce", [arg], () =>
+  $reduce(Iterator.from(it), arg))`, a call of it `cIterator_reduce(c,
+  arg)`. Where no impl writes `reduce`, the JS is as before, `$max`,
+  `$maxBy`, which step an own `fold` already.
+- **What the default gives `reduce` is std's.** `max()`'s `Ord::max` is
+  that function as a value, its own where the type writes one
+  (`fn_value_in_generic_forms`), `(n, other) => Math.max(n, other)` of
+  numbers; `max_by(compare)`'s fold is `$maxByFold(compare)`, the later
+  of two equal items kept for `max`, the earlier for `min`, the one passed
+  over dropped, both dropped where `compare` panics, as std's
+  `cmp::max_by` does, `compare` held once, before `self` is stepped.
+- **The fold carries `compare`'s drop.** Std's closure holds `compare`,
+  and the own `reduce` drops what it's given, so of a `compare` that
+  drops, `$maxByFold` is given its drop and carries it (`$dropping`, ADR
+  0484), which the own's `$dispose` runs as it returns.
+- **Still refused:** std's default that reaches an own another way,
+  `ne()` of one that writes `eq`, whose diagnostics row replaces
+  `max_by()`'s. Generic code's `ne()` and `lt()` of one that writes `eq`
+  or `partial_cmp` are refused as #2421's drop of what isn't the own's
+  type parameter, no wrong answer.
+
+Proof: corpus `max_and_min_of_generic_code_reduce_by_an_iterators_own`
+(generic code's and a call's `max`, `min`, `max_by` and `min_by` of an
+own `reduce` that ignores what it's given and of one that folds with it
+from its back, items with a destructor and equal keys, comparators that
+drop, moved and borrowed, and std's iterators given the same generic
+code), against native in both builds, `Some(3)` and refused before; the
+121 corpus cases naming an extreme, `reduce` or `is_sorted`, in both
+builds. Mutations `default-call-of-own-max-unread`,
+`default-call-of-own-max-by-as-min-by`,
+`default-call-of-own-not-asked-runs-an-own` (its snapshots compared),
+`extreme-fold-compare-undropped` and `extreme-fold-passed-over-kept`,
+each caught; `default-call-of-own-of-another-method` and
+`forwarded-called-never` retargeted, the latter to `ne()`'s row, caught.
