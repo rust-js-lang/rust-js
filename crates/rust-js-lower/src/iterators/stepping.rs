@@ -1213,33 +1213,6 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         Ok(own.then_some(double_ended))
     }
 
-    /// Whether an iterator of type `ty` is cloned apart (ADR 0525): an
-    /// adapter made of two parts alone, a `Map` or a `Filter` of its source
-    /// and function, a `Chain` or a `Zip` of its two sources (#181), the
-    /// crate clones, made by a function of them that its clone calls again
-    /// with a clone of each, `$cloning`'s, as a closure cloned apart is (ADR
-    /// 0522). The one answer, of what's made and what's cloned, of one made
-    /// in place: a `Map` held is std's struct (ADR 0871), whose clone is
-    /// its compiled `Clone` (`clone_value`'s).
-    /// Not a copy that's its source, of items whose copy is themselves
-    /// (`is_its_source`), numbers, as it's made: a copy cloned apart is one
-    /// made of a map of each item's copy, a struct's or generic code's
-    /// (#1181).
-    pub fn iterator_cloned_apart(&self, ty: ty::Ty<'tcx>) -> bool {
-        self.iterator_cloned(ty) && !self.is_its_source(ty) && !self.copied_given(ty)
-    }
-
-    /// Whether the crate clones an iterator of type `ty` (`cloned_apart`'s
-    /// analysis), however its clone is made.
-    fn iterator_cloned(&self, ty: ty::Ty<'tcx>) -> bool {
-        cloned_apart(
-            (self.tcx, self.recognition().typing_env),
-            self.krate.cloned,
-            ty,
-            self.frame.owner,
-        )
-    }
-
     /// `value` of type `ty`, a `step_by(n)` made here, `src.filter((_, i) =>
     /// i % n === 0)` or by its source's `nth`, `$stepBy(src, n)`, a range's
     /// (#231), or `filter` of what drops each it passes over (#718):
@@ -1294,54 +1267,4 @@ pub(crate) fn stepped_by_parts(value: &Expr) -> Option<(Expr, Expr)> {
         }
         _ => None,
     }
-}
-
-/// `iterator_cloned_apart`'s, of `ty`, revealed, made in the body whose
-/// typing environment `typing_env` is, and the types the crate clones,
-/// `cloned`: the one answer, of what the lowering makes, of what the
-/// analysis marks made knowing its back by its maker (#1002), and of what
-/// a body makes in place or holds to clone (`body_queries`, #1243). A cloned type
-/// that generic code's `ty` can't be, its bounds say, isn't one of it: a
-/// `Map<I, F>` of an `I: DoubleEndedIterator<Item = u32>` is none of
-/// another function's cloned `Map`s of `slice::Iter<'_, i32>` (#955). Of
-/// `owner`'s own type parameters, each instance its callers give it, where
-/// all are seen (`Cloned::instances_of`, #1119).
-pub(crate) fn cloned_apart<'tcx>(
-    (tcx, typing_env): (ty::TyCtxt<'tcx>, ty::TypingEnv<'tcx>),
-    cloned: &crate::analysis::Cloned<'tcx>,
-    ty: ty::Ty<'tcx>,
-    owner: rustc_span::def_id::DefId,
-) -> bool {
-    // A closure as generic code makes it, which stands for each its
-    // callers' instances of it.
-    let generic_closures = |ty: ty::Ty<'tcx>| {
-        rustc_middle::ty::TypeFoldable::fold_with(
-            ty,
-            &mut ty::BottomUpFolder {
-                tcx,
-                ty_op: |t: ty::Ty<'tcx>| match *t.kind() {
-                    ty::Closure(id, _) => tcx.type_of(id).instantiate_identity().skip_normalization(),
-                    _ => t,
-                },
-                lt_op: |r| r,
-                ct_op: |c| c,
-            },
-        )
-    };
-    let adapter = |ty| crate::recognition::cloned_parts(tcx, ty).is_some();
-    let cloned_as = |ty: ty::Ty<'tcx>| {
-        cloned.iter().any(|&cloned_ty| {
-            adapter(cloned_ty)
-                && crate::copies::instance_within_bounds(
-                    tcx,
-                    typing_env,
-                    generic_closures(cloned_ty),
-                    generic_closures(ty),
-                )
-        })
-    };
-    // Of generic code's own type parameters, as each instance its callers
-    // give it, so another generic function's adapter of its own
-    // parameters, which rustc names alike, isn't taken for it (#1119).
-    adapter(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)
 }

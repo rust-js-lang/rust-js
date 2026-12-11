@@ -744,13 +744,13 @@ test("a body's impl Trait is revealed where its MIR is taken, alone", () => {
 });
 
 // Whether an adapter is cloned apart (ADR 0525) is one answer,
-// `iterators/stepping.rs`' `cloned_apart`, of what the lowering makes, of
+// `iterators/clones.rs`' `cloned_apart`, of what the lowering makes, of
 // what the analysis marks made knowing its back, and of what a body makes
 // in place or holds to clone: `body_queries.rs` had its own, of the same
 // `Cloned` facts, twice (#1119, #1243).
 test("whether an adapter is cloned apart is one function", () => {
   const defining = compilerRustFiles().filter((file) => file.endsWith(".rs") && /\bfn cloned_apart\b/.test(read(file)));
-  expect(defining).toEqual(["crates/rust-js-lower/src/iterators/stepping.rs"]);
+  expect(defining).toEqual(["crates/rust-js-lower/src/iterators/clones.rs"]);
 });
 
 // Whether one of std's iterator methods keeps each item it's given, so

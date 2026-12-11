@@ -319,7 +319,8 @@ could then be one the lowering doesn't clone apart. The checks the function
 uses, `instance_within_bounds` and `is_unknown_where`, take `tcx` and the
 typing environment, so the analysis asks them before a `Recognition`
 exists. `test/architecture-iterators.test.ts` holds that `fn cloned_apart`
-is defined in `stepping.rs` alone.
+is defined in `stepping.rs` alone (since moved to `iterators/clones.rs`,
+with `iterator_cloned_apart`, as stepping.rs reached the 1350-line cap).
 
 ## Amendment: the bounds are asked of `pub` generic code (#1109)
 

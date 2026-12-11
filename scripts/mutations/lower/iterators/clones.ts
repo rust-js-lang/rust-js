@@ -48,4 +48,40 @@ export const mutations: Mutation[] = [
       "A clone of a .copied... of an iterator dropped",
     ],
   },
+  {
+    name: "cloned-param-matches-every-adapter",
+    breaks:
+      "a type parameter generic code clones stands for every `map` and `filter`, each made cloned apart, which refuses what it can't clone",
+    file: "crates/rust-js-lower/src/iterators/clones.rs",
+    find: "            adapter(cloned_ty)\n                && crate::copies::instance_within_bounds(",
+    replace: "            true && crate::copies::instance_within_bounds(",
+    tests: ["test/corpus.test.ts", "-t", "^generic_clones_of_unseen_callers.rs$"],
+  },
+  {
+    name: "cloned-closures-not-generic",
+    breaks:
+      "a `map` generic code makes isn't seen as the one its caller clones, whose closure is the caller's instance",
+    file: "crates/rust-js-lower/src/iterators/clones.rs",
+    find: "                    ty::Closure(id, _) => tcx.type_of(id).instantiate_identity().skip_normalization(),\n",
+    replace: "                    ty::Closure(..) => t,\n",
+    tests: ["test/corpus.test.ts", "-t", "^generic_clones_of_unseen_callers.rs$"],
+  },
+  {
+    name: "cloned-apart-uninstanced",
+    breaks:
+      "generic code's adapter of its own type parameters is asked as any type they may be, not as each instance its callers give it: `last`'s `Chain<I, I>` stepped from its back is taken for `cycled`'s, which rustc names alike, and refused as cloned where `I` isn't `Clone` (#1119, #1243)",
+    file: "crates/rust-js-lower/src/iterators/clones.rs",
+    find: "    adapter(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)\n",
+    replace: "    adapter(ty) && cloned_as(ty)\n",
+    tests: ["test/corpus.test.ts", "-t", "^generic_chains_cloned_by_their_instances.rs$"],
+    snapshots: true,
+  },
+  {
+    name: "copied-source-cloned-apart",
+    breaks: "a `copied()` whose copy is its source, of numbers a generic or the crate's own source gives, is taken as cloned apart, made as its source, and its clone `$clone` of what carries none throws (#1181)",
+    file: "crates/rust-js-lower/src/iterators/clones.rs",
+    find: "        self.iterator_cloned(ty) && !self.is_its_source(ty) && !self.copied_given(ty)\n",
+    replace: "        self.iterator_cloned(ty) && !self.copied_given(ty)\n",
+    tests: ["test/corpus.test.ts", "-t", "^(copied_clone_of_its_own|lazy_iterator_clone|generic_copied_cloned).rs$"],
+  },
 ];
