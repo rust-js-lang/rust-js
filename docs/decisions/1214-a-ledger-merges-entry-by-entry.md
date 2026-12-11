@@ -146,3 +146,27 @@ other ledgers are left out, as before, and are checked by what reads them.
   3 of 19 logged refusals were of ledgers alone, or of a ledger beside
   std/'s generated files. The line's `[ledgers merged:
   ..]` counts the pushes it saved.
+
+## Amended (2026-12-11, #2744): TESTS.md's corpus count is merged as what each side added
+
+Every change that adds a corpus case recounts TESTS.md's corpus row,
+`| ↳ corpus | 3,213 Rust programs ...`, so two such changes landing
+together conflicted on that one number, a frame line the ledger didn't
+merge, and the rebase stopped: the author merged it by hand, and the push
+ran its whole selection again. The row is a count, not prose: where both
+sides changed only its number, the right merge is what each added to it,
+main's plus the change's less the base's, 3,212 to 3,213 and 3,214 is
+3,215.
+
+A ledger's `counted` names such a line, its first group the count; the
+TESTS.md ledger's is its corpus row. `countsMerged` (scripts/ledgers.ts)
+writes the summed count on both sides before git's merge, which then sees
+one change. Where either side changed the row past its count, or the row
+isn't there once on every side, it's left as it was, a conflict for the
+author, as any frame's is.
+
+Proof: test/ledgers.test.ts' "a conflict in TESTS.md's corpus count keeps
+what each side added to it; one past its count stops", through the driver
+as push's rebase calls it. Mutations `counts-merged-ours-alone`,
+`counts-merged-past-the-count` and `counts-merged-unasked`
+(scripts/mutations/ledgers.ts), each caught.

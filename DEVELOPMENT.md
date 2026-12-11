@@ -862,7 +862,9 @@ checked:
   and a rebase alike: docs/dev-loop.md's rows, a mutation list's
   mutations, TESTS.md's `Changed on` lines, the decisions' index, a
   decision's amendments and the known lists, each new entry kept, the
-  newest first in dev-loop.md and TESTS.md and main's first elsewhere.
+  newest first in dev-loop.md and TESTS.md and main's first elsewhere;
+  TESTS.md's corpus count, where each side only recounted it, is what
+  each added to it, main's plus the change's less the base's (#2744).
   Its driver `ledger` (scripts/ledgers.ts' `ledgers`, the one catalog,
   which .gitattributes' `merge=ledger` lines are held to) is named in
   git's config by `bun install`. A conflict in a ledger's prose or

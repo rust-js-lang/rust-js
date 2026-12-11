@@ -44,12 +44,17 @@ export type Part = { entry: boolean; lines: string[] };
  * `refused` ends what's said where it isn't merged: "the rebase stopped on
  * a conflict in <file> <refused>". `patched`: a merge of it changes what
  * the round's checks judged, so push run again past it isn't carried on
- * from the round's patches with it left out (`withoutRemade`). */
+ * from the round's patches with it left out (`withoutRemade`). `counted`:
+ * a line of its frame that holds a count each change recounts, its first
+ * group the count, `3,212`; where both sides changed only that count, it's
+ * merged as what each side added to it, ours' plus theirs' less the base's,
+ * before the rest is (`countsMerged`, #2744). */
 export type Ledger = {
   name: string;
   paths: string[];
   refused: string;
   patched?: boolean;
+  counted?: RegExp;
 } & ({ rule: "set"; order: "newest first" | "appended"; parts: (text: string) => Part[] } | { rule: "appended" });
 
 const frame = (line: string): Part => ({ entry: false, lines: [line] });
@@ -185,6 +190,8 @@ export const ledgers: Ledger[] = [
     order: "newest first",
     parts: changedOn,
     refused: "beyond its `Changed on` lines, aborted",
+    // Its corpus row, which each change adding a case recounts (#2744).
+    counted: /^\| ↳ corpus \| (\d[\d,]*) Rust programs /,
   },
   {
     // A row each loop fix adds atop its Active table (#2472, #2608).
@@ -315,6 +322,28 @@ function mergeFile(base: string, ours: string, theirs: string): { text: string; 
   }
 }
 
+/** `count` as TESTS.md writes it, `3,212`. */
+const countText = (count: number) => count.toLocaleString("en-US");
+
+/** The three sides, `base`, `ours` and `theirs`, with the line `counted`
+ * matches merged where each side changed only its count: ours' plus
+ * theirs' less the base's, what each added to it, written on both sides,
+ * so git's merge takes it as one change (#2744). As they were where the
+ * line isn't one each, or it differs past its count, which stays a
+ * conflict. */
+export function countsMerged(counted: RegExp, base: string, ours: string, theirs: string): [string, string, string] {
+  const sides = [base, ours, theirs].map((text) => text.split("\n"));
+  const at = sides.map((lines) => lines.findIndex((line) => counted.test(line)));
+  if (at.some((i) => i < 0) || sides.some((lines) => lines.filter((line) => counted.test(line)).length !== 1)) return [base, ours, theirs];
+  const rows = sides.map((lines, i) => lines[at[i]!]!);
+  const counts = rows.map((row) => Number(counted.exec(row)![1]!.replaceAll(",", "")));
+  const rest = rows.map((row) => row.replace(counted.exec(row)![1]!, "#"));
+  if (new Set(rest).size !== 1 || counts[1] === counts[0] || counts[2] === counts[0]) return [base, ours, theirs];
+  const merged = rows[1]!.replace(counted.exec(rows[1]!)![1]!, countText(counts[1]! + counts[2]! - counts[0]!));
+  for (const i of [1, 2]) sides[i]![at[i]!] = merged;
+  return [base, sides[1]!.join("\n"), sides[2]!.join("\n")];
+}
+
 /** `file`'s three sides merged as its ledger merges them (`Ledger`):
  * `base` the text both had, `ours` the commit the rebase is onto, main,
  * `theirs` the one replayed. Undefined where `file` is no ledger, or its
@@ -324,6 +353,7 @@ export function mergedLedger(file: string, base: string, ours: string, theirs: s
   const of = ledger(file);
   if (of === undefined) return undefined;
   if (of.rule === "appended") return appendedBoth(base, ours, theirs);
+  if (of.counted !== undefined) [base, ours, theirs] = countsMerged(of.counted, base, ours, theirs);
   const merge = mergeFile(...([base, ours, theirs].map((text) => `${encoded(of.parts(text))}\n`) as [string, string, string]));
   const lines = merge.clean ? merge.text.split("\n") : mergedSet(merge.text, of.order);
   return lines === undefined ? undefined : decoded(lines.slice(0, -1));

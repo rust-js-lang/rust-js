@@ -100,6 +100,27 @@ test("a conflict in TESTS.md's `Changed on` lines keeps both sides' new lines, n
   expect(merged([...base.slice(0, 5), "| corpus | 3 |"], [...base.slice(0, 5), "| corpus | 4 |"])).toBeUndefined();
 });
 
+// Two changes that each add a corpus case recount TESTS.md's corpus row,
+// so a push whose check ran while another landed stopped on it, #2738's
+// twice (#2744): the row's count is merged as what each side added, the
+// rest of the row the same; a row changed past its count still stops.
+test("a conflict in TESTS.md's corpus count keeps what each side added to it; one past its count stops", () => {
+  const row = (count: string, what = "Each one's binary's JS runs as native Rust's binary does") => `| ↳ corpus | ${count} Rust programs (\`test/corpus/*.rs\`) | ${what} | about half the suite |`;
+  const head = ["# Tests at a glance", ""];
+  const table = (count: string, what?: string) => ["| Suite | Tests | What | Time |", row(count, what)];
+  const base = [...head, "Changed on 1: a", "", ...table("3,212")];
+  const merged = (ours: string[], theirs: string[]) => mergedLedger("TESTS.md", lines(...base), lines(...ours), lines(...theirs));
+  const changed = (line: string, count: string, what?: string) => [...head, line, "", "Changed on 1: a", "", ...table(count, what)];
+  expect(merged(changed("Changed on 2: main's", "3,213"), changed("Changed on 2: mine", "3,214"))).toBe(lines(...head, "Changed on 2: mine", "", "Changed on 2: main's", "", "Changed on 1: a", "", ...table("3,215")));
+  // One taken off on main, two added here; and one side's alone, as git's.
+  expect(merged(changed("Changed on 2: main's", "3,211"), changed("Changed on 2: mine", "3,214"))).toBe(lines(...head, "Changed on 2: mine", "", "Changed on 2: main's", "", "Changed on 1: a", "", ...table("3,213")));
+  expect(merged(changed("Changed on 2: main's", "3,212"), changed("Changed on 2: mine", "3,214"))).toBe(lines(...head, "Changed on 2: mine", "", "Changed on 2: main's", "", "Changed on 1: a", "", ...table("3,214")));
+  // Its count as TESTS.md writes it past a thousand.
+  const small = [...head, "Changed on 1: a", "", ...table("999")];
+  expect(mergedLedger("TESTS.md", lines(...small), lines(...changed("Changed on 2: main's", "1,000")), lines(...changed("Changed on 2: mine", "1,001")))).toBe(lines(...head, "Changed on 2: mine", "", "Changed on 2: main's", "", "Changed on 1: a", "", ...table("1,002")));
+  expect(merged(changed("Changed on 2: main's", "3,213", "changed"), changed("Changed on 2: mine", "3,214"))).toBeUndefined();
+});
+
 // Two pushes amending one decision at once each append to its end: katniss
 // agent's stopped twice on ADR 1150 (2026-11-18). Both kept, main's first,
 // each whole; a change to the text they share still stops.

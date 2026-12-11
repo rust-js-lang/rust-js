@@ -10,6 +10,7 @@ const changes = ["test/ledgers.test.ts", "-t", "a conflict in TESTS.md's `Change
 const decision = ["test/ledgers.test.ts", "-t", "a conflict in a decision both sides only appended to"];
 const index = ["test/ledgers.test.ts", "-t", "a conflict in the decisions' index"];
 const known = ["test/ledgers.test.ts", "-t", "a conflict in a known list"];
+const counted = ["test/ledgers.test.ts", "-t", "a conflict in TESTS.md's corpus count"];
 const driver = ["test/ledgers.test.ts", "-t", "git's driver merges each ledger's conflict"];
 const shape = ["test/mutations.test.ts", "-t", "each mutation list cuts into the mutations it loads"];
 
@@ -248,5 +249,29 @@ export const mutations: Mutation[] = [
     find: "  if (merged === undefined) return { refused: `the conflict in ${file} is ${of.refused.replace(/, aborted$/, \"\")}: it's yours to merge` };\n",
     replace: "  if (merged === undefined) return { refused: \"\" };\n",
     tests: driver,
+  },
+  {
+    name: "counts-merged-ours-alone",
+    breaks: "a conflict in TESTS.md's corpus row, both sides adding cases, keeps main's count, so the replayed change's cases are counted out (#2744)",
+    file,
+    find: "countText(counts[1]! + counts[2]! - counts[0]!)",
+    replace: "countText(counts[1]!)",
+    tests: counted,
+  },
+  {
+    name: "counts-merged-past-the-count",
+    breaks: "a conflict in TESTS.md's corpus row whose words differ past the count is merged as a count's, one side's words lost where the author should merge them (#2744)",
+    file,
+    find: "  if (new Set(rest).size !== 1 || counts[1] === counts[0] || counts[2] === counts[0]) return [base, ours, theirs];\n",
+    replace: "  if (counts[1] === counts[0] || counts[2] === counts[0]) return [base, ours, theirs];\n",
+    tests: counted,
+  },
+  {
+    name: "counts-merged-unasked",
+    breaks: "the TESTS.md ledger's merge never merges its corpus count, so every two pushes that add cases conflict there and the rebase stops (#2744)",
+    file,
+    find: "  if (of.counted !== undefined) [base, ours, theirs] = countsMerged(of.counted, base, ours, theirs);\n",
+    replace: "",
+    tests: counted,
   },
 ];
