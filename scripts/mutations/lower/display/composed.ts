@@ -100,4 +100,20 @@ export const mutations: Mutation[] = [
     replace: "                            let _ = around;\n",
     tests: ["test/corpus.test.ts", "-t", "^printing_std_wrappers_stopped_part_way.rs$"],
   },
+  {
+    name: "composed-formatter-named-as-its-word",
+    breaks: "a builder's formatter of a `Debug` std builds, `$composed((f) => ..)`, takes the program's `f` it shows, a crash, \"a read of `f` is of another variable spelled so, nearer\" (nightly #2757)",
+    file: "crates/rust-js-lower/src/display/composed.rs",
+    find: "        finish: &str,\n    ) -> Expr {\n        let f = self.fresh(Role::F);\n",
+    replace: "        finish: &str,\n    ) -> Expr {\n        let f = declared(Role::F);\n",
+    tests: ["test/corpus.test.ts", "-t", "^debug_builder_shows_a_variable_named_as_its_formatter.rs$"],
+  },
+  {
+    name: "composed-written-formatter-named-as-its-word",
+    breaks: "a range's `Debug` written to the formatter, `$composed((f) => { f.write(..) })`, takes the program's `f` it shows, a crash (nightly #2757)",
+    file: "crates/rust-js-lower/src/display/composed.rs",
+    find: "    pub(crate) fn composed_written(&mut self, pieces: Vec<Expr>) -> Expr {\n        let f = self.fresh(Role::F);\n",
+    replace: "    pub(crate) fn composed_written(&mut self, pieces: Vec<Expr>) -> Expr {\n        let f = declared(Role::F);\n",
+    tests: ["test/corpus.test.ts", "-t", "^debug_builder_shows_a_variable_named_as_its_formatter.rs$"],
+  },
 ];

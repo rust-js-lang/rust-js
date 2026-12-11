@@ -519,3 +519,15 @@ solver says may not be `Clone`, where it's made, is cloned apart by none,
 and is made as any other adapter. Case (ADR 0262): results change, Rust's
 kept. Corpus case `adapter_of_items_not_clone_beside_generic_code_cloning_one`;
 mutation `cloned-apart-of-what-isnt-clone`.
+
+## Amendment: what isn't `Clone` where it's made is never cloned apart, a `pub` chain's too (2026-12-11, nightly #2757)
+
+With `may_clone` (the amendment before), a `pub` generic function's chain
+of an `I` not bound by `Clone`, stepped from its back beside another's
+clone of a chain of its own, is no longer refused as one its callers may
+clone (#1119): nothing can clone it. It runs, and so does a chain or a map
+such a function returns, which its caller clones as its own instance
+(`generic_chain_of_what_isnt_clone_beside_a_cloned_one`).
+test/diagnostics.test.ts' row of the refusal holds an `I` that's `Clone`
+through `Copy` alone, whose `Clone` no dictionary gives, which is still
+refused.

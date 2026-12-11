@@ -1,0 +1,3 @@
+#1562 P2 (neighbours): size_hint() of a dyn Iterator is refused in a crate that takes a dyn Iterator from a library or a binding, a neighbour's
+refused /`size_hint\(\)` of a `[^`]*` in a crate that takes a `dyn Iterator` from a library or a binding/
+plain std adapter_given_back_stepped_from_its_back.rs beside take_of_an_iterator_with_no_upper_bound_hints_its_count.rs

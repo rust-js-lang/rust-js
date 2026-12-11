@@ -251,7 +251,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
     /// piece that stops part-way leaves those before it written, and those
     /// after it unmade, as `?` returns (#1530).
     pub(crate) fn composed_written(&mut self, pieces: Vec<Expr>) -> Expr {
-        let f = declared(Role::F);
+        let f = self.fresh(Role::F);
         let written: Vec<Stmt> = (pieces.into_iter())
             .map(|piece| {
                 StmtKind::Expr(Expr::call(Expr::member(Expr::var(f.clone()), "write"), vec![piece])).at(js::Span::NONE)
@@ -305,7 +305,7 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
         steps: Vec<(&str, Vec<Expr>)>,
         finish: &str,
     ) -> Expr {
-        let f = declared(Role::F);
+        let f = self.fresh(Role::F);
         let (made, role) = self.builder_of(kind, Expr::var(f.clone()), type_name, pretty);
         let builder = self.fresh(role);
         let mut body = vec![StmtKind::Const(builder.clone(), made).at(js::Span::NONE)];

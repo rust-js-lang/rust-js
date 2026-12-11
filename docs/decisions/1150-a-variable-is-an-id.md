@@ -1606,3 +1606,18 @@ Rows: corpus case `tuple_parts_held_in_a_drop_scope`, in
 test/tidy-stages.test.ts' few cases, which failed at `again/names/never
 taken`; `js::name::tests::an_unspelled_name_given_apart_is_unspelled_of_it`.
 Mutation `unspelled-given-apart-by-its-word`, caught.
+
+## Amendment (2026-12-11): a `Debug` builder's formatter is given apart from the program's names (nightly #2757)
+
+`$composed((f) => ..)`, std's `Debug` built through its builders where a
+write may fail (#1561), named its formatter by its word alone,
+`declared(Role::F)`, which preparation spells as it is: inside it, a value
+the program holds in its own `f`, `Some(&f)`'s, read the formatter, and
+`js::validate` refused the module, "a read of `f` is of another variable
+spelled so, nearer". The neighbour shuffle found it, `recursive_eq` beside
+a crate's generic `Read`, which makes its writes fallible. Now the
+formatter is `FnCx::fresh(Role::F)`, given apart from the function's names
+as an arrow's parameter around a program's value is (#1667), `(f$1) =>`,
+reclaimed to `f` where nothing it would hide is read. Case (ADR 0262):
+none differs, a crash ended.
+`test/corpus/debug_builder_shows_a_variable_named_as_its_formatter.rs`.

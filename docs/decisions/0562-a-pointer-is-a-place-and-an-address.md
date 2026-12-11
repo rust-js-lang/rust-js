@@ -1995,3 +1995,17 @@ runs"; and the metamorphic net's `observe-borrows` and `observe-lens` of
 `default-in-a-dictionary-asks-its-impl` and `stored-within-dropped`.
 
 Amended by [1219](1219-a-box-of-a-number-a-pointer-may-point-at-holds-it-apart.md) (#2717): a pointer to what a `Box` of a number holds, where a raw pointer may point at it, is its own allocation's, `$ptr(b, "value", 0)`, never the slot's that holds the box.
+
+## Amendment: generic code's pointer to an unsized value is to its data (2026-12-11, nightly #2757)
+
+Generic code's raw pointer to a value of its type parameter, `r as *const
+T` of a `&T`, in a crate that asks an address, was refused where no
+instance's object is at a known place in a slot (`known_within` answering
+`None`), meant for an `Rc`'s, a `Box`'s or a reference's value (#2697). An
+unsized instance, a slice or a `dyn` (a `str` given so is refused before,
+ADR 1114), answers `None` too, as no slot holds it, yet its pointer is to
+its data, which its JS is, `$ptrTo(r)`, as where the type is known. So where
+every instance the crate gives is a slice, a `str` or a `dyn`
+(`each_instance_unsized`, lent.rs), the pointer is made at its start. Case
+(ADR 0262): none differs, a refusal lifted.
+`test/corpus/pointer_of_generic_code_to_an_unsized_value_in_a_crate_asking_addresses.rs`.

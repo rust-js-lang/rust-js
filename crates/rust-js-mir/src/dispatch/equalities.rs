@@ -91,10 +91,12 @@ impl<'mcx, 'a, 'tcx> MirCx<'mcx, 'a, 'tcx> {
         };
         let (a, b) = (next(self, out)?, next(self, out)?);
         // A `Box` and an uncounted `Rc` are what they point at, as `==`
-        // compares them (ADR 0023).
+        // compares them (ADR 0023); not a box held apart, `{ value }`, an
+        // object of its own, which `eq_value` reads (#2717).
         let mut held = payload;
         while let ty::Adt(_, args) = held.kind()
-            && (held.is_box() || self.is_rc(held) && self.counted_rc(held).is_none())
+            && (held.is_box() && self.boxed_apart(held).is_none()
+                || self.is_rc(held) && self.counted_rc(held).is_none())
         {
             held = args.type_at(0);
         }

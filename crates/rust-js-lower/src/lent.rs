@@ -198,6 +198,10 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             Within::Unknown if self.krate.stored_places.asks() => {
                 match self.known_within(pointee, span, "a pointer to a value of a type parameter")? {
                     Some(within) => within,
+                    // Where each is unsized, a slice, a `str` or a `dyn`, no
+                    // slot holds it: its pointer is to its data, which its
+                    // JS is, as it is where the type is known.
+                    None if self.each_instance_unsized(pointee) => InSlot::At(0),
                     None => {
                         return Err(refuse(
                             self.tcx,
@@ -215,6 +219,18 @@ impl<'a, 'tcx> FnCx<'a, 'tcx> {
             None => Expr::call(Expr::helper("$ptrTo"), vec![object]),
             Some(within) => Expr::call(Expr::helper("$ptrOuter"), vec![object, within]),
         })
+    }
+
+    /// Whether each instance of `ty` the crate gives generic code is
+    /// unsized, `[u8]` of a `T: ?Sized`: none where it can't see them all.
+    fn each_instance_unsized(&self, ty: Ty<'tcx>) -> bool {
+        let crate::instances::Seen::These(instances) =
+            self.krate.stored_places.instances(self.tcx, ty, self.generics_fn())
+        else {
+            return false;
+        };
+        let unsized_ = |instance: &Ty<'tcx>| matches!(instance.kind(), ty::Slice(_) | ty::Str | ty::Dynamic(..));
+        !instances.is_empty() && instances.iter().all(unsized_)
     }
 
     /// Where a record of an object stored in a slot of type `ty` says it is

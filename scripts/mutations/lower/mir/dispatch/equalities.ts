@@ -60,10 +60,19 @@ export const mutations: Mutation[] = [
     breaks:
       "two held `Option`s of `Option<Box<u32>>`s are compared through `$eq`, where `===` is their `==` (ADR 1017)",
     file,
-    find: "            && (held.is_box() || self.is_rc(held) && self.counted_rc(held).is_none())\n",
+    find: "            && (held.is_box() && self.boxed_apart(held).is_none()\n                || self.is_rc(held) && self.counted_rc(held).is_none())\n",
     replace: "            && false\n",
     tests: ["test/corpus.test.ts", "-t", "^nested_option_held_as_payload.rs$"],
     snapshots: true,
+  },
+  {
+    name: "nested-option-box-apart-peeled",
+    breaks:
+      "two held `Option`s of `Option<Box<u32>>`s, the box held apart, `{ value }`, are compared by `===`, which tells two boxes of the same value apart: `Some(&a) == Some(&b)` `false` where native prints `true` (#2757)",
+    file,
+    find: "            && (held.is_box() && self.boxed_apart(held).is_none()\n",
+    replace: "            && (held.is_box()\n",
+    tests: ["test/corpus.test.ts", "-t", "^nested_option_of_a_box_held_apart_compared.rs$"],
   },
   {
     name: "nested-option-is-some-flipped",

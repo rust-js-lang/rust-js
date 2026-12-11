@@ -340,3 +340,16 @@ apart, each fixed where its rule is owned:
 Case (ADR 0262): results change, Rust's kept. Where every box is held
 apart, `vec![1, 2]` reads `let tmp = [1, 2]; const w = tmp;`, which tidy
 doesn't fold yet; a crate without such generic code is as before.
+
+## Amendment: an `Option` of an `Option` of a box held apart compares what it holds (2026-12-11, nightly #2757)
+
+Two `Option`s of `Option`s held as their payload (ADR 1017), compared,
+`Some(&a) == Some(&b)` of `Option<Box<u32>>`s, are `===` where the payload's
+own `==` is (`nested_equality`, rust-js-mir's dispatch/equalities.rs), which
+took a `Box` for what it points at (ADR 0023). A box held apart is
+`{ value }`, an object of its own, so two boxes of the same value were
+unequal: `nested_option_held_as_payload` beside `box_held_apart_made_a_dyn`
+counted 4 runs where native counts 3. Now a box held apart is not seen
+through there: `eq_value` compares the two, reading each one's `value`, as it
+does every box held apart. Case (ADR 0262): results change, Rust's kept.
+`test/corpus/nested_option_of_a_box_held_apart_compared.rs`.

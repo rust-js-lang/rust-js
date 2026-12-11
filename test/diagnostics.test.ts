@@ -382,8 +382,10 @@ for (const [name, source, message, crate] of [
   // Generic code given no `Clone` of its source can't clone the filter it makes (ADR 0525); a
   // map it gives back is std's struct, whose compiled `Clone` its caller's dictionaries give (ADR 0871).
   // Of generic code whose callers aren't all seen, its own chain may be any instance, one
-  // another generic function's clone makes apart among them (#1119).
-  ["a pub generic chain stepped from its back beside another's cloned", "pub fn chained<I: DoubleEndedIterator<Item = i32>>(a: I, b: I) -> Option<i32> { a.chain(b).map(|x| x + 1).next_back() }\npub fn cycled<J: Iterator<Item = i32> + Clone>(a: J, b: J) -> Vec<i32> { a.chain(b).cycle().take(5).collect() }", "made where `I` isn't bound by `Clone`"],
+  // another generic function's clone makes apart among them (#1119); its `I`, `Clone` through
+  // `Copy` alone, has no `Clone` dictionary to clone it by. One of an `I` that isn't `Clone`
+  // at all is cloned by none, and runs (`generic_chain_of_what_isnt_clone_beside_a_cloned_one`).
+  ["a pub generic chain stepped from its back beside another's cloned", "pub fn chained<I: DoubleEndedIterator<Item = i32> + Copy>(a: I, b: I) -> Option<i32> { a.chain(b).map(|x| x + 1).next_back() }\npub fn cycled<J: Iterator<Item = i32> + Clone>(a: J, b: J) -> Vec<i32> { a.chain(b).cycle().take(5).collect() }", "made where `I` isn't bound by `Clone`"],
   ["a new closure assigned through a &mut to one", 'pub fn replace<F: FnMut()>(f: &mut F, g: F) { *f = g; }', "assigning a whole value through a `&mut`"],
   // A `&mut` to an object within a struct's field, an `Option<&mut T>`,
   // where generic code has the box and its caller the object; one the
