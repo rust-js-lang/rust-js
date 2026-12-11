@@ -505,3 +505,17 @@ restarts. Mutations `cloned-apart-map-function-undropped`
 `cycle-replaced-drop-unwinding-keeps-old` retargeted to the case, caught;
 `cycle-restart-drop-first`'s tests gain it, as `cycled_iterators.rs`
 alone no longer tells the two orders apart.
+
+## Amendment: a type that isn't `Clone` is cloned apart by none (nightly #2757)
+
+`cloned_apart` (`iterators/stepping.rs`) takes an adapter for one of the
+crate's cloned types where generic code's may be it: a public generic
+function's `Map<I, F>` cloned, whose callers can't all be seen, `I` any
+type, made every map of the crate cloned apart, `makeMap(..)`. One of a
+`vec::IntoIter` of items with a destructor, which aren't `Clone`, so the map
+isn't, lost the close that drops what its source holds: a fallible collect
+stopping at a `None` never dropped the items left. Now a type rustc's trait
+solver says may not be `Clone`, where it's made, is cloned apart by none,
+and is made as any other adapter. Case (ADR 0262): results change, Rust's
+kept. Corpus case `adapter_of_items_not_clone_beside_generic_code_cloning_one`;
+mutation `cloned-apart-of-what-isnt-clone`.

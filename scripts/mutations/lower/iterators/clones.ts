@@ -71,8 +71,8 @@ export const mutations: Mutation[] = [
     breaks:
       "generic code's adapter of its own type parameters is asked as any type they may be, not as each instance its callers give it: `last`'s `Chain<I, I>` stepped from its back is taken for `cycled`'s, which rustc names alike, and refused as cloned where `I` isn't `Clone` (#1119, #1243)",
     file: "crates/rust-js-lower/src/iterators/clones.rs",
-    find: "    adapter(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)\n",
-    replace: "    adapter(ty) && cloned_as(ty)\n",
+    find: "    adapter(ty) && may_clone(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)\n",
+    replace: "    adapter(ty) && may_clone(ty) && cloned_as(ty)\n",
     tests: ["test/corpus.test.ts", "-t", "^generic_chains_cloned_by_their_instances.rs$"],
     snapshots: true,
   },
@@ -83,5 +83,14 @@ export const mutations: Mutation[] = [
     find: "        self.iterator_cloned(ty) && !self.is_its_source(ty) && !self.copied_given(ty)\n",
     replace: "        self.iterator_cloned(ty) && !self.copied_given(ty)\n",
     tests: ["test/corpus.test.ts", "-t", "^(copied_clone_of_its_own|lazy_iterator_clone|generic_copied_cloned).rs$"],
+  },
+  {
+    name: "cloned-apart-of-what-isnt-clone",
+    breaks:
+      "a map of a `vec::IntoIter` of items that aren't `Clone` is taken for one generic code's `Map<I, F>` clones, its `I` any type, so it's made cloned apart, never closed: a fallible collect that stops at a `None` never drops the items left (nightly #2757)",
+    file: "crates/rust-js-lower/src/iterators/clones.rs",
+    find: "    adapter(ty) && may_clone(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)\n",
+    replace: "    adapter(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)\n",
+    tests: ["test/corpus.test.ts", "-t", "^adapter_of_items_not_clone_beside_generic_code_cloning_one.rs$"],
   },
 ];

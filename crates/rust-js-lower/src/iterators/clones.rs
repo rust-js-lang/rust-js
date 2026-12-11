@@ -138,8 +138,24 @@ pub(crate) fn cloned_apart<'tcx>(
                 )
         })
     };
+    // A type that isn't `Clone` where it's made is cloned by none: generic
+    // code's `Map<I, F>` cloned, its `I` any type, is never a `Map` of a
+    // `vec::IntoIter` of items that aren't `Clone`, so that map is made as
+    // one not cloned apart is, closed to drop what its source holds
+    // (nightly #2757).
+    let may_clone = |ty: ty::Ty<'tcx>| {
+        use rustc_trait_selection::infer::{InferCtxtExt, TyCtxtInferExt};
+        let Some(clone) = tcx.lang_items().clone_trait() else {
+            return true;
+        };
+        let infcx = tcx.infer_ctxt().build(ty::TypingMode::PostAnalysis);
+        let ty = tcx.erase_and_anonymize_regions(ty);
+        infcx
+            .type_implements_trait(clone, [ty], typing_env.param_env)
+            .may_apply()
+    };
     // Of generic code's own type parameters, as each instance its callers
     // give it, so another generic function's adapter of its own
     // parameters, which rustc names alike, isn't taken for it (#1119).
-    adapter(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)
+    adapter(ty) && may_clone(ty) && cloned.as_any_instance(tcx, ty, owner, cloned_as)
 }

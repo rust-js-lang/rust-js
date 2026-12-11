@@ -306,4 +306,13 @@ export const mutations: Mutation[] = [
     replace: "                if let Some(y) = term(Value::Local(y), state) {\n                    state.related(x, y, true);\n",
     tests: ["test/corpus.test.ts", "-t", "^length_shifted_past_a_push.rs$"],
   },
+  {
+    name: "switched-bits-unsigned",
+    breaks:
+      "a match arm of a negative integer takes MIR's bits for its value, an `i8`'s `-1` its `255`, already a `u8`'s, so `a as u8` in the arm is dropped and gives `-1` where native gives `255` (nightly #2757)",
+    file: "crates/rust-js-lower/src/analysis/intervals.rs",
+    find: "            true => Some(((bits << shift) as i128) >> shift),\n",
+    replace: "            true => i128::try_from(bits).ok(),\n",
+    tests: ["test/corpus.test.ts", "-t", "^match_arm_of_a_negative_integer_casts_it.rs$"],
+  },
 ];

@@ -472,14 +472,39 @@ impl<'tcx> Walk<'_, 'tcx> {
 
     /// The integer range of `ty`, wasm32's `usize` 32 bits; none of what
     /// isn't an integer.
-    fn range(&self, ty: Ty<'tcx>) -> Option<Interval> {
-        let bits = |size: rustc_abi::Size| size.bits() as u32;
-        let pointer = bits(self.tcx.data_layout.pointer_size());
-        let (signed, width) = match *ty.kind() {
+    /// Whether an integer type is signed, and its width in bits; `None` of
+    /// another type.
+    fn width(&self, ty: Ty<'tcx>) -> Option<(bool, u32)> {
+        let pointer = self.tcx.data_layout.pointer_size().bits() as u32;
+        Some(match *ty.kind() {
             ty::Uint(u) => (false, u.bit_width().map_or(pointer, |w| w as u32)),
             ty::Int(i) => (true, i.bit_width().map_or(pointer, |w| w as u32)),
             _ => return None,
-        };
+        })
+    }
+
+    /// The integer a `SwitchInt`'s `bits` are of the integer type `ty`, as
+    /// MIR writes each value its bits: of a signed one, sign-extended, `-1`
+    /// of an `i8`'s `255`, never `255`, which `a as u8` in its arm would
+    /// take for a value it holds already (nightly #2757). `None` of a
+    /// 128-bit one, never known (`range`).
+    fn switched(&self, ty: Ty<'tcx>, bits: u128) -> Option<i128> {
+        let (signed, width) = self.width(ty)?;
+        if width >= 128 {
+            return None;
+        }
+        // Of a signed one, its sign bit shifted to the top and back, which
+        // drops what's past its width, as custom MIR may write it, `-26883`
+        // of an `i16` as `u128::MAX - 26882`.
+        let shift = 128 - width;
+        match signed {
+            true => Some(((bits << shift) as i128) >> shift),
+            false => i128::try_from(bits).ok(),
+        }
+    }
+
+    fn range(&self, ty: Ty<'tcx>) -> Option<Interval> {
+        let (signed, width) = self.width(ty)?;
         // A 128-bit integer is never known: a `u128`'s range is past an
         // `i128`'s, and an `i128`'s ends are where `x + 1` or `-x` of them
         // would wrap here.
@@ -992,7 +1017,7 @@ impl<'tcx> Walk<'_, 'tcx> {
                         );
                     }
                     if let Some(l) = integer
-                        && let Ok(v) = i128::try_from(value)
+                        && let Some(v) = self.switched(self.body.local_decls[l].ty, value)
                     {
                         narrowed.intervals.set(l, Some(Interval { lo: v, hi: v }));
                         // Of a slice's length, `match list.len() { 1 => .. }`.
@@ -1013,7 +1038,8 @@ impl<'tcx> Walk<'_, 'tcx> {
                 if let Some(l) = integer
                     && let Some(mut known) = otherwise.intervals[l].or_else(|| self.range(self.body.local_decls[l].ty))
                 {
-                    let listed = |n: i128| u128::try_from(n).is_ok_and(|n| values.contains(&n));
+                    let ty = self.body.local_decls[l].ty;
+                    let listed = |n: i128| values.iter().any(|&bits| self.switched(ty, bits) == Some(n));
                     while known.lo < known.hi && listed(known.lo) {
                         known.lo += 1;
                     }

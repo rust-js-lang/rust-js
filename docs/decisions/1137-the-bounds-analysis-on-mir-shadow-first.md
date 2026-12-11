@@ -1305,3 +1305,18 @@ without the intervals keeps the checks they leave out".
 ## Amended by [1199](1199-one-shadow-flag.md) (2026-11-24, #2490)
 
 `--intervals-shadow` is `--shadow intervals=<file>`, the one shadow flag, its lines each after their kind; the old flag is refused, naming the new form.
+
+## Amendment: a switch's value is its integer, sign-extended (nightly #2757)
+
+MIR writes each value a `SwitchInt` tests as its integer's bits, an `i8`'s
+`-1` its `255`. `edges_rules` took the bits for the value, so the arm of
+`match a { -1 => a as u8, .. }` knew `a` as `255`, already a `u8`'s, and
+the cast was proved a no-op and dropped: `-1` where native gives `255`, of
+each cast of a negative value a match arm names to an unsigned or wider
+type. Now `switched` reads each value as its type's integer, sign-extended
+where it's signed (its sign bit shifted to the top and back, which drops
+what custom MIR writes past its width, Rustlantis' `-26883` of an `i16` as
+`u128::MAX - 26882`), the arm's and the rest's alike. Case (ADR 0262):
+results change, Rust's kept. Corpus case
+`match_arm_of_a_negative_integer_casts_it`; mutation
+`switched-bits-unsigned`.
