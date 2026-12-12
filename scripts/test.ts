@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
 
-import { admission, forge, junitCounts } from "./forge";
+import { admission, forge, junitCounts, recordRun } from "./forge";
 import { stopGroup } from "../test/child";
 import { currentBuild, prune } from "../test/compiles";
 import { pruneKeptStores } from "../test/kept";
@@ -153,7 +153,7 @@ const ignored = [...Object.values(caseFiles), ...browsers, ...(atNight ? [] : ni
 // failing tests of (scripts/attribute.ts), each made where its directory
 // is (`junitReport`).
 const junitDir = join(root, junitReports);
-const junit = (name: string) => profile && !atNight && !selectionArg ? junitReport(profile + ".junit", name) : (atNight || selectionArg ? junitReport(junitDir, name) : []);
+const junit = (name: string) => junitReport(junitDir, name);
 const of = `${index}-of-${count}`;
 let restRunning = true;
 // Of a selection, the files it selected but the case files' and the
@@ -189,8 +189,7 @@ const cases = await new Promise<number[]>((done) => {
       const started = performance.now();
       void run([file, ...(report ?? junit(name))], { RUST_JS_CASES: part }).then((code) => {
         const kind = file === caseFiles.corpus ? measured.pool.corpus : measured.pool.metamorphic;
-        const seconds = wall(started);
-        kind.seconds += seconds;
+        kind.seconds += wall(started);
         measured.pool.wall = wall(began);
         codes.push(code);
         active--;
@@ -217,7 +216,8 @@ watchdog.kill();
 const verified = schedule?.finish(!process.env.BLESS && cases.every((code) => code === 0));
 measured.pool.corpus.cases = verified ? Object.keys(verified.times).length : 0;
 const receipt = process.argv.find((arg) => arg.startsWith("--forge-receipt="))?.slice("--forge-receipt=".length);
-if (profile) writeFileSync(profile, JSON.stringify({ ...setup, tests: wall(began), spans, capacity, cache: verified?.cache, files: everyFile.length, verified: verified && Object.keys(verified.times).length }), { flag: "wx" });
+const exit = restCode || cases.find((code) => code !== 0) || pages;
+if (!receipt) recordRun(root, "suite", exit === 0, { ...setup, tests: wall(began), spans, capacity, cache: verified?.cache, files: everyFile.length, verified: verified && Object.keys(verified.times).length }, profile);
 if (receipt && verified && !restCode && !pages) writeFileSync(receipt, JSON.stringify({ ...verified, spans, capacity, setup }), { flag: "wx" });
 // Of the timings file, bun's times of the files it ran and what it held
 // before of the rest (`timingsKept`), never the plan's it read; none where
@@ -228,4 +228,4 @@ if (keptHere !== undefined && rest.length > 0) {
   measured.recorded = rest.reduce((sum, file) => sum + (kept.files?.[file] ?? 0) / 1000, 0);
   writeFileSync(written, `${JSON.stringify({ ...kept, shard: measured }, null, 2)}\n`);
 }
-process.exit(restCode || cases.find((code) => code !== 0) || pages);
+process.exit(exit);

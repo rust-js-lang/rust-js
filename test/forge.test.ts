@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { admission, assignments, bunCounts, observations } from "../scripts/forge";
+import { admission, assignments, bunTotals, bunCounts, observations } from "../scripts/forge";
 
 test("a shard owns the same cases even when machines have different widths and histories", () => {
   const names = ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs"];
@@ -51,4 +51,14 @@ test("a check counts completed Bun summaries and leaves truncated jobs unknown",
   expect(bunCounts(" 7 pass\n 3 skip\n 1 fail\n 12 expect() calls\nRan 11 tests across 2 files. [25ms]\n")).toEqual({ passed: 7, failed: 1, skipped: 3 });
   expect(bunCounts(" 7 pass\n")).toBeUndefined();
   expect(bunCounts(" 1 pass\n 0 fail\nRan 1 test across 1 file. [10ms]")).toEqual({ passed: 1, failed: 0, skipped: 0 });
+});
+
+test("a failed check keeps measured passes apart from skipped and incomplete jobs", () => {
+  const spans = [
+    { bun: true, counts: { passed: 3, failed: 1, skipped: 2 } },
+    { bun: true },
+    { bun: false },
+  ];
+  expect(bunTotals(spans)).toEqual({ jobs: 2, ran: 4, passed: 3, failed: 1, skipped: 2, jobs_without_counts: 1 });
+  expect(bunTotals([{ bun: false }])).toBeUndefined();
 });

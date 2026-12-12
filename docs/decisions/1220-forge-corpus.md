@@ -62,3 +62,11 @@ in a common plan before doing that. Local passes on uncommitted work are
 development feedback. Distributed evidence requires dedicated clean checkouts
 and trusted workers. Neither a corpus sweep nor a focused run replaces the
 remaining push checks.
+
+## Observability
+
+The suite and fast check write local JSON runs under target/forge/runs.
+A Forge invocation owns its own record, so the child returns a profile
+instead. Keep counts from complete Bun summaries or JUnit separate from
+verified case names. Missing counts remain unknown. Diagnostic write
+failures do not turn a failing run green or invalidate a passing check.

@@ -1,6 +1,6 @@
 // Forge owns the corpus schedule inside a runner. Across runners the sorted
 // deal is immutable. Timings can change placement only inside that deal.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dealtByGroup, junitReport, shard } from "./shard";
 import { parseJunit } from "./testTimes";
@@ -114,4 +114,58 @@ export function junitCounts(path: string) {
   const skipped = count("skipped");
   const passed = count("tests") - failed - skipped;
   if (Number.isSafeInteger(passed) && passed >= 0) return { passed, failed, skipped };
+}
+
+type Observation = { bun: boolean; counts?: ReturnType<typeof bunCounts> };
+
+export function bunTotals(spans: Observation[]) {
+  const total = { jobs: 0, ran: 0, passed: 0, failed: 0, skipped: 0, jobs_without_counts: 0 };
+  for (const { bun, counts } of spans) {
+    if (!bun) continue;
+    total.jobs++;
+    if (!counts) {
+      total.jobs_without_counts++;
+      continue;
+    }
+    total.ran += counts.passed + counts.failed;
+    total.passed += counts.passed;
+    total.failed += counts.failed;
+    total.skipped += counts.skipped;
+  }
+  return total.jobs ? total : undefined;
+}
+
+// A direct Bun invocation uses the same history as the optional Forge CLI.
+// Leave unobserved outcomes unknown and never let diagnostic I/O change a check.
+export function recordRun(root: string, command: "check" | "suite", ok: boolean, profile: { spans: Observation[]; verified?: number | undefined; [key: string]: unknown }, output?: string) {
+  try {
+    if (output) {
+      writeFileSync(output, JSON.stringify(profile), { flag: "wx" });
+      return;
+    }
+    const seconds = performance.now() / 1000;
+    const started_ms = Math.round(performance.timeOrigin);
+    const id = String(started_ms) + "000000-" + process.pid;
+    const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim();
+    const dir = join(root, "target/forge/runs");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, id + ".json");
+    const bun = bunTotals(profile.spans);
+    const totals = { bun, verified_cases: profile.verified };
+    const status = ok ? "passed" : "failed";
+    writeFileSync(path + ".tmp", JSON.stringify({ schema: 1, id, command, commit, status, started_ms, seconds, pid: process.pid, profile, totals }), { flag: "wx" });
+    renameSync(path + ".tmp", path);
+    if (process.env.GITHUB_STEP_SUMMARY && bun) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+        "### Forge " + command + " · " + status + " in " + seconds.toFixed(2) + " s",
+        "",
+        bun.ran + " Bun tests ran, " + bun.passed + " passed, " + bun.failed + " failed. " +
+        bun.skipped + " skipped registrations and " + bun.jobs_without_counts + " jobs without counts.",
+        profile.verified === undefined ? "" : profile.verified + " corpus cases verified.",
+        "",
+      ].join("\n"));
+    }
+  } catch (e) {
+    console.warn("Forge run metrics unavailable", e);
+  }
 }

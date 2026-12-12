@@ -1,6 +1,14 @@
 import type { Mutation } from "../mutations";
 export const mutations: Mutation[] = [
   {
+    name: "forge-loses-incomplete",
+    breaks: "an interrupted Bun job disappears from the totals",
+    file: "scripts/forge.ts",
+    find: "total.jobs_without_counts++;",
+    replace: "",
+    tests: ["test/forge.test.ts", "-t", "a failed check keeps"],
+  },
+  {
     name: "forge-skips-pass",
     breaks: "a skipped test counts as passing",
     file: "scripts/forge.ts",

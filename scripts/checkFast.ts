@@ -17,7 +17,7 @@
 // `--all` is the check before a push: `test/ci.test.ts` holds it to
 // check.yml, each command its jobs run one of `jobs`' or one `leftToCi`
 // names, and each test file its suite runs one a job here runs (#732).
-import { bunCounts, forge } from "./forge";
+import { bunCounts, forge, recordRun } from "./forge";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
@@ -1306,14 +1306,6 @@ if (import.meta.main) {
   });
   const results = await run(listed, compiler, cores, clock, logs, given === undefined ? jobTimesStore : join(own, "job-times"), leaseStore, args.includes("--fail-fast"));
   const verified = schedule?.finish(results.length === listed.length && results.every((r) => !r.cut && r.code === 0));
-  const profile = args.find((arg) => arg.startsWith("--forge-profile="))?.slice("--forge-profile=".length);
-  if (profile) {
-    const spans = results.map(({ job, code, start, end, locked, cpu, yielded, log, cut }) => {
-      const bun = job.cmd[0] === "bun" && job.cmd[1] === "test";
-      return { part: job.name, code, start, seconds: end - start, locked, cpu, yielded, cut, bun, counts: bun ? bunCounts(log) : undefined };
-    });
-    writeFileSync(profile, JSON.stringify({ lease: waited, build: prepared.build.seconds, jobs: listed.length, spans, cache: verified?.cache, available: cases.length, selected: corpus.length ? (picked?.cases ?? cases).length : 0, verified: verified && Object.keys(verified.times).length }), { flag: "wx" });
-  }
   const failed = results.filter((r) => r.code !== 0 && !r.cut);
   profiled(results, clock.samples, args.includes("--profile"));
   // The prunes beside the jobs, said as they've ended: one that failed
@@ -1352,6 +1344,14 @@ if (import.meta.main) {
   // or a retirement's run is its runner's line.
   if (owns) {
     devTimes("check:fast", { started: 0, phases: slowest(jobSeconds(results)), selection: scope, ok: failures === 0, note: failures ? `${failures} failed` : "" });
+  }
+  const profile = args.find((arg) => arg.startsWith("--forge-profile="))?.slice("--forge-profile=".length);
+  if (given === undefined) {
+    const spans = results.map(({ job, code, start, end, locked, cpu, yielded, log, cut }) => {
+      const bun = job.cmd[0] === "bun" && job.cmd[1] === "test";
+      return { part: job.name, code, start, seconds: end - start, locked, cpu, yielded, cut, bun, counts: bun ? bunCounts(log) : undefined };
+    });
+    recordRun(root, "check", failures === 0, { lease: waited, build: prepared.build.seconds, jobs: listed.length, spans, cache: verified?.cache, available: cases.length, selected: corpus.length ? (picked?.cases ?? cases).length : 0, verified: verified && Object.keys(verified.times).length }, profile);
   }
   process.exit(failures === 0 ? 0 : 1);
 }

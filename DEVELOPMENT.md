@@ -573,6 +573,13 @@ as the parallel Actions test jobs. It learns local durations in
 `target/forge/seconds.json`. Delete that file to forget the timings. With no
 history it balances by count. Test outcomes still come from the corpus harness.
 
+Completed checks and suites keep JSON profiles under `target/forge/runs`.
+Look at `totals.bun` for measured passes, failures, skipped registrations
+and jobs missing counts. A verified case is one corpus program. Controls and
+other tests count separately. With the optional CLI installed, use
+`forge inventory .`, `forge history .`, `forge report .` and `forge trace .`.
+The JSON trace uses worker-relative times and opens in Perfetto.
+
 For the corpus alone, run from the Rust.js root with dependencies installed.
 Give the receipt a new path each time. Use the same commit and denominator
 on every machine. A focused run takes case filenames after the receipt path.
