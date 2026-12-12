@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { dealtByGroup, junitReport, shard } from "./shard";
 import { parseJunit } from "./testTimes";
 
+// Constrain concurrency without moving a single case between hosts.
+// A low-memory runner can still finish its precomputed manifest.
+export function admission(wanted: number, slots: number) {
+  return { wanted, active: Math.max(1, Math.min(wanted, slots)) };
+}
+
 export function assignments(names: string[], index: number, count: number, width: number, times: ReadonlyMap<string, number>) {
   if (new Set(names).size !== names.length || names.some((name) => !name.endsWith(".rs") || /[\r\n]/.test(name))) throw new Error("invalid or duplicate corpus case");
   if (!Number.isSafeInteger(width) || width < 1) throw new Error("invalid process count");
@@ -58,7 +64,7 @@ export function forge(root: string, names: string[], index: number, count: numbe
     const name = `corpus-${ordinal}-of-${width * count}`;
     writeFileSync(file, batch.join("\n"));
     const args = junitReport(dir, name);
-    return { batch, ordinal, name, args, part: `${ordinal}/${width * count}=${file}`, xml: join(dir, name + ".xml") };
+    return { batch, ordinal, name, args, stats: file + ".stats", part: `${ordinal}/${width * count}=${file}`, xml: join(dir, name + ".xml") };
   });
   return {
     parts,
@@ -71,14 +77,41 @@ export function forge(root: string, names: string[], index: number, count: numbe
         }
         if (!ok) return;
         for (const part of parts) Object.assign(results, observations(readFileSync(part.xml, "utf8"), part.batch, part.ordinal === 1));
+        const stats = { hit: 0, miss: 0, bypass: 0, damaged: 0 };
+        for (const part of parts) {
+          const one = JSON.parse(readFileSync(part.stats, "utf8"));
+          for (const key of Object.keys(stats) as (keyof typeof stats)[]) stats[key] += one[key];
+        }
+        console.log(`Forge JS compiles: ${stats.hit} reused, ${stats.miss} missed, ${stats.bypass} bypassed, ${stats.damaged} damaged entries`);
         const next = join(dir, "seconds.json");
         writeFileSync(next, JSON.stringify({ ...Object.fromEntries(times), ...results }));
         renameSync(next, path);
         console.log(`Forge: verified ${Object.keys(results).length} corpus cases on shard ${index}/${count} in ${width} parts`);
-        return results;
+        return { times: results, cache: stats };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     },
   };
+}
+
+// A stopped process can leave an arbitrary prefix. Count only a final summary.
+export function bunCounts(log: string) {
+  const clean = Bun.stripANSI(log);
+  const summary = /(?:^|\n) *(\d+) pass\n((?: *\d+ (?:skip|todo)\n)*) *(\d+) fail\n(?: *\d+ (?:errors?|expect\(\) calls)\n)*Ran \d+ tests? across \d+ files?\.[^\n]*\s*$/.exec(clean);
+  if (!summary) return;
+  const skipped = [...summary[2]!.matchAll(/(\d+) /g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  return { passed: Number(summary[1]), failed: Number(summary[3]), skipped };
+}
+
+export function junitCounts(path: string) {
+  if (!existsSync(path)) return;
+  const xml = readFileSync(path, "utf8");
+  if (!xml.trimEnd().endsWith("</testsuites>")) return;
+  const header = xml.match(/<testsuites\s[^>]*>/)?.[0];
+  const count = (key: string) => Number(header?.match(new RegExp(key + '="(\\d+)"'))?.[1]);
+  const failed = count("failures");
+  const skipped = count("skipped");
+  const passed = count("tests") - failed - skipped;
+  if (Number.isSafeInteger(passed) && passed >= 0) return { passed, failed, skipped };
 }

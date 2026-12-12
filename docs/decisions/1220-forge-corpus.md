@@ -32,9 +32,15 @@ use. The worker checks the digest again after testing. Only the coordinator
 can check that all expected workers reported for the requested revision.
 
 The local compile cache excludes the lease PID, startup marker and allocated
-core count. These are harness bookkeeping. The existing dep-info check
-declines reuse if the program itself reads any excluded variable. Version 3
+core count, CODEX_TOOL_CALL_ID and RUST_JS_COMMAND_NOTICE_MS. These are harness bookkeeping. The existing dep-info check
+declines reuse if the program itself reads any excluded variable. Version 4
 discards earlier entries, including ones made when a variable was absent.
+
+Version 4 also verifies the stored output checksum before reuse. Damage
+causes a miss. The host limits concurrent processes to its memory allowance.
+Successful worker receipts carry separate lease, Cargo and test durations,
+Cargo artifact counts, pool limits, part spans and compile cache counters.
+These measurements describe execution and never authorize a pass.
 
 ## Why
 

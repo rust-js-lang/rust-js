@@ -14,6 +14,7 @@ import { floorBytes } from "./bounded";
 import { cacheLayout, capBytes, compileCache, currentBuild, keptCompile, parseRecord, prune, unread } from "./compiles";
 import { target } from "./packages-of";
 import { buildCompiler, compiler, fixture, root } from "./support";
+import { underLoad } from "../scripts/timing";
 import { compilerRustFiles } from "../scripts/compiler-crates";
 
 beforeAll(buildCompiler, 600_000);
@@ -67,7 +68,7 @@ test("a compile is given again only where all it's made of is the same", () => {
   expect(readFileSync(js, "utf8")).toBe(first);
   // Moving between Forge workers on this host changes the lease and job
   // metadata. Neither change affects the compilation.
-  kept([], { RUST_JS_LEASED: "12345", RUST_JS_STARTED: "job-a", RUST_JS_CORES: "2" });
+  kept([], { RUST_JS_LEASED: "12345", CODEX_TOOL_CALL_ID: "other", RUST_JS_COMMAND_NOTICE_MS: "40000", RUST_JS_STARTED: "job-a", RUST_JS_CORES: "2" });
   expect(ran.length).toBe(1);
   // A file it read changed, which only its record names.
   writeFileSync(join(dir, "text.txt"), "second");
@@ -500,15 +501,58 @@ test("an entry another build kept is never given again", () => {
   let why: string | undefined;
   expect(keptCompile(cmd, root, own, compile, room, (said) => (why = said)).code).toBe(0);
   expect(why).toBeUndefined();
-  const store = join(compileCache, cacheLayout);
-  const mine = readdirSync(store)
-    .filter((build) => !build.startsWith("."))
-    .flatMap((build) => readdirSync(join(store, build)).map((key) => join(store, build, key)))
-    .flatMap((at) => (statSync(at).isDirectory() ? readdirSync(at).filter((name) => !name.startsWith(".")).map((name) => join(at, name, "entry.json")) : []))
-    .filter((file) => existsSync(file) && readFileSync(file, "utf8").includes(join(dir, "lib.rs").slice(root.length + 1)));
+  const mine = ownEntries(dir);
   expect(mine.length).toBeGreaterThan(0);
   for (const file of mine) writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), identity: "another build" }));
   const compiled = ran.length;
   expect(keptCompile(cmd, root, own, compile, room).code).toBe(0);
   expect(ran.length).toBe(compiled + 1);
 }, 300_000);
+
+function ownEntries(dir: string) {
+  const store = join(compileCache, cacheLayout);
+  return readdirSync(store)
+    .filter((build) => !build.startsWith("."))
+    .flatMap((build) => readdirSync(join(store, build)).map((key) => join(store, build, key)))
+    .flatMap((at) => (statSync(at).isDirectory() ? readdirSync(at).filter((name) => !name.startsWith(".")).map((name) => join(at, name, "entry.json")) : []))
+    .filter((file) => existsSync(file) && readFileSync(file, "utf8").includes(join(dir, "lib.rs").slice(root.length + 1)));
+}
+
+test("a damaged JS output is never published and its replacement is reused", () => {
+  const dir = fixture("damaged-js");
+  const source = join(dir, "lib.rs");
+  const out = join(dir, "lib.js");
+  writeFileSync(source, "pub fn five() -> u32 { 5 }\n");
+  const { ran, compile, own } = counting();
+  const cmd = [compiler, source, "-o", out, "--", "-Awarnings"];
+  const run = () => expect(keptCompile(cmd, root, own, compile, room).code).toBe(0);
+  run();
+  const expected = readFileSync(out);
+  const entries = ownEntries(dir);
+  expect(entries.length).toBeGreaterThan(0);
+  for (const path of entries) {
+    const { wrote } = JSON.parse(readFileSync(path, "utf8"));
+    const [, index] = wrote.find(([file]: [string]) => resolve(root, file) === out);
+    writeFileSync(join(path, "..", String(index)), Buffer.alloc(expected.length, 88));
+  }
+  rmSync(out);
+  run();
+  expect(readFileSync(out)).toEqual(expected);
+  expect(ran.length).toBe(2);
+  run();
+  expect(ran.length).toBe(2);
+}, underLoad(120_000));
+
+test("an env read of a scheduler variable keeps the program out of the compile cache", () => {
+  const dir = fixture("scheduler-env");
+  const source = join(dir, "lib.rs");
+  writeFileSync(source, 'pub const ID: Option<&str> = option_env!("RUST_JS_CORES");\n');
+  const { ran, compile, own } = counting();
+  const cmd = [compiler, source, "-o", join(dir, "lib.js"), "--", "-Awarnings"];
+  for (let n = 0; n < 2; n++) {
+    let reason = "";
+    expect(keptCompile(cmd, root, own, compile, room, (why) => (reason = why)).code).toBe(0);
+    expect(reason).toContain("env!");
+  }
+  expect(ran.length).toBe(2);
+});

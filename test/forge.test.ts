@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assignments, observations } from "../scripts/forge";
+import { admission, assignments, bunCounts, observations } from "../scripts/forge";
 
 test("a shard owns the same cases even when machines have different widths and histories", () => {
   const names = ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs"];
@@ -24,4 +24,31 @@ test("a green process with missing, repeated, skipped or foreign cases is incomp
     expect(() => observations(report(body), ["a.rs"], false)).toThrow();
   }
   expect(() => observations(report(row), ["a.rs"], true)).toThrow();
+});
+
+test("the cold deal and every warm schedule agree with an independent sorted oracle at fleet scale", () => {
+  const cases = Array.from({ length: 3228 }, (_, i) => `case-${3228 - i}.rs`);
+  const ordered = [...cases].sort();
+  for (const count of [1, 3, 9]) {
+    for (let i = 0; i < count; i++) {
+      const times = new Map(cases.filter((_, j) => j % 3 !== 0).map((name, j) => [name, (i + j * 7) % 31 + 1]));
+      const expected = ordered.filter((_, j) => j % count === i);
+      for (const history of [new Map<string, number>(), times]) {
+        const actual = assignments(cases, i + 1, count, 2 + i, history);
+        expect(actual.flat().sort()).toEqual(expected);
+      }
+    }
+  }
+});
+
+test("memory pressure limits running parts without dropping the last slot", () => {
+  expect(admission(14, 3)).toEqual({ wanted: 14, active: 3 });
+  expect(admission(14, 0).active).toBe(1);
+  expect(admission(4, 20).active).toBe(4);
+});
+
+test("a check counts completed Bun summaries and leaves truncated jobs unknown", () => {
+  expect(bunCounts(" 7 pass\n 3 skip\n 1 fail\n 12 expect() calls\nRan 11 tests across 2 files. [25ms]\n")).toEqual({ passed: 7, failed: 1, skipped: 3 });
+  expect(bunCounts(" 7 pass\n")).toBeUndefined();
+  expect(bunCounts(" 1 pass\n 0 fail\nRan 1 test across 1 file. [10ms]")).toEqual({ passed: 1, failed: 0, skipped: 0 });
 });

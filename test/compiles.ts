@@ -40,7 +40,8 @@ import { buildOf, compiler as testsCompiler } from "./support";
 export const compileCache = join(target, "compile-cache");
 // Entries made before Forge could include an option_env! of an absent
 // scheduling variable. Rebuild them once under the expanded exclusion.
-const VERSION = 3;
+// v4 also binds the ordered output paths and bytes to the entry.
+const VERSION = 4;
 export const cacheLayout = `v${VERSION}`;
 const store = join(compileCache, cacheLayout);
 
@@ -54,7 +55,7 @@ export const capBytes = (env: Record<string, string | undefined> = {}) => Number
  * a check's job's share of the cores, its part of the cases, the compiler
  * by its path, which a check links anew each run, which run logs the
  * times (scripts/devTimes.ts), and the shell's. */
-export const unread = ["RUST_JS_LEASED", "RUST_JS_STARTED", "RUST_JS_CORES", "RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
+export const unread = ["RUST_JS_LEASED", "CODEX_TOOL_CALL_ID", "RUST_JS_COMMAND_NOTICE_MS", "RUST_JS_STARTED", "RUST_JS_CORES", "RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
 
 const sha = (...parts: (string | Uint8Array)[]) => {
   const hash = createHash("sha256");
@@ -174,7 +175,12 @@ export function parseRecord(text: string): { wrote: string[]; read: string[]; en
   return { wrote: split(rule.slice(0, at)), read: split(rule.slice(at + 2)), env };
 }
 
+// Process-local counters, flushed once per corpus part. Reading them never
+// changes whether an invocation is eligible for reuse.
+export const compileStats = { hit: 0, miss: 0, bypass: 0, damaged: 0 };
+
 type Entry = {
+  checksum: string;
   /** The build that made it, the compiler's identity as it ran (#2363). */
   identity: string;
   read: [string, string][];
@@ -182,6 +188,21 @@ type Entry = {
   stdout: string;
   stderr: string;
 };
+
+function checksum(entry: Omit<Entry, "checksum">, files: Buffer[]) {
+  return sha(JSON.stringify([entry.read, entry.wrote, entry.stdout, entry.stderr]), ...files);
+}
+
+// Move a damaged entry out of the lookup path before the compiler tries
+// to replace it. A concurrent prune or repair may already have moved it.
+function damaged(at: string) {
+  compileStats.damaged++;
+  const away = join(at, "..", ".building-repair-" + crypto.randomUUID());
+  try {
+    renameSync(at, away);
+    rmSync(away, { recursive: true, force: true });
+  } catch {}
+}
 
 /** A kept compile of `key` whose every file read is as it was, its files
  * written again where they aren't so, and what it printed. Where a
@@ -199,19 +220,31 @@ function found(dir: string, cwd: string, manifest: string | undefined, identity:
     let entry: Entry;
     try {
       entry = JSON.parse(readFileSync(join(at, "entry.json"), "utf8"));
+      if (!entry || !Array.isArray(entry.read) || !Array.isArray(entry.wrote)) throw new Error("invalid compile entry");
     } catch {
+      damaged(at);
       continue;
     }
     // Made by this build, never another's kept where this one's is (#2363).
     if (entry.identity !== identity) continue;
+    // Verify the whole output set first. If the second file is damaged,
+    // restoring the first could change a manifest before the real compile.
+    let files: Buffer[];
+    try {
+      files = entry.wrote.map((_, i) => readFileSync(join(at, String(i))));
+      if (entry.checksum !== checksum(entry, files)) throw new Error("damaged compiler output");
+    } catch {
+      damaged(at);
+      continue;
+    }
     if (!entry.read.every(([file, hash]) => fingerprint(resolve(cwd, file)) === hash)) continue;
     if (manifest !== undefined && existsSync(manifest)) {
       const kept = entry.wrote.find(([file]) => resolve(cwd, file) === manifest);
-      if (!kept || !readFileSync(manifest).equals(readFileSync(join(at, String(kept[1]))))) continue;
+      if (!kept || !readFileSync(manifest).equals(files[kept[1]]!)) continue;
     }
     for (const [file, index] of entry.wrote) {
       const path = resolve(cwd, file);
-      const bytes = readFileSync(join(at, String(index)));
+      const bytes = files[index]!;
       // As rust-js publishes, a file that's the same is left as it is.
       if (existsSync(path) && readFileSync(path).equals(bytes)) continue;
       mkdirSync(resolve(path, ".."), { recursive: true });
@@ -269,7 +302,8 @@ function keep(dir: string, identity: string, read: [string, string][], wrote: st
   const building = join(dir, `.building-${process.pid}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(building, { recursive: true });
   files.forEach((file, i) => writeFileSync(join(building, String(i)), file));
-  const entry: Entry = { identity, read, wrote: wrote.map((file, i) => [file, i]), stdout: p.bytes.stdout.toString("base64"), stderr: p.bytes.stderr.toString("base64") };
+  const entry: Entry = { checksum: "", identity, read, wrote: wrote.map((file, i) => [file, i]), stdout: p.bytes.stdout.toString("base64"), stderr: p.bytes.stderr.toString("base64") };
+  entry.checksum = checksum(entry, files);
   writeFileSync(join(building, "entry.json"), JSON.stringify(entry));
   // Its size as it lies on the disk, every file's blocks, `entry.json`'s
   // too, `bytesOf`'s, as every store of the loop's is counted: its files'
@@ -400,6 +434,7 @@ function keeping(cmds: string[][], cwd: string, env: Record<string, string | und
     return p && !existsSync(join(p.dir, unrecordableMark)) ? p : undefined;
   });
   const exits: (Exit | undefined)[] = planned.map((p) => p && found(p.dir, cwd, p.manifest, p.compiler.identity));
+  for (let i = 0; i < exits.length; i++) compileStats[exits[i] ? "hit" : planned[i] ? "miss" : "bypass"]++;
   const left = exits.flatMap((exit, i) => (exit ? [] : [i]));
   if (left.length > 0 && planned.some(Boolean)) mkdirSync(join(store, ".records"), { recursive: true });
   const given = left.map((i) => planned[i]?.recorded ?? cmds[i]);

@@ -14,11 +14,11 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
 
-import { forge } from "./forge";
+import { admission, forge, junitCounts } from "./forge";
 import { stopGroup } from "../test/child";
 import { currentBuild, prune } from "../test/compiles";
 import { pruneKeptStores } from "../test/kept";
-import { browsers, caseFiles, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, restFiles, type ShardRun, shardArg, shardTimings, SUITE_DEADLINE_SECONDS, testFileSeconds, testShardFiles, timingsArgs, timingsKept } from "./shard";
+import { browsers, caseFiles, atOnce, casePoolJobs, casePoolWidth, junitReport, junitReports, nightly, restFiles, type ShardRun, shardArg, shardTimings, SUITE_DEADLINE_SECONDS, testFileSeconds, testShardFiles, timingsArgs, timingsKept } from "./shard";
 import { machine } from "./shard";
 
 const root = join(import.meta.dir, "..");
@@ -27,6 +27,8 @@ const root = join(import.meta.dir, "..");
 // CI's test shards give the one its cache keeps of the compiler's sources
 // (.github/actions/build-rust-js), else this checkout's, built first, as
 // test/support.ts's `buildCompiler` decides of a test.
+const profile = process.argv.find((arg) => arg.startsWith("--forge-profile="))?.slice("--forge-profile=".length);
+const building = performance.now();
 if (!process.env.RUST_JS_COMPILER) {
   const build = Bun.spawnSync(["cargo", "build", "--quiet"], { cwd: root, stdout: "inherit", stderr: "inherit" });
   if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
@@ -37,8 +39,11 @@ if (!process.env.RUST_JS_COMPILER) {
 // (test/kept.ts): native programs' builds, and the corpus's verified runs;
 // and the compiles kept (test/compiles.ts): another build's, and past the
 // cap.
+const pruning = performance.now();
 pruneKeptStores();
+const compiles = performance.now();
 prune({ current: currentBuild() });
+const setup = { build: (pruning - building) / 1000, stores: (compiles - pruning) / 1000, compiles: (performance.now() - compiles) / 1000 };
 
 // A suite past twice its usual minutes says what it's waiting on, each
 // minute: the processes then, and, on Linux, what each of Bun's is blocked
@@ -72,7 +77,11 @@ if (selected) console.log(`the selection: ${selected.files.length} test files, $
 // runs its `1/m` of the parts, the metamorphic sample's first, as each
 // part of it is longer.
 const { index, count } = shardArg(shard) ?? { index: 1, count: 1 };
-const { cores } = machine();
+const host = machine();
+const { cores } = host;
+const slots = atOnce("test", host);
+const capacity = admission(casePoolWidth(cores, false), slots);
+if (capacity.active < capacity.wanted) console.log(`Forge: memory and CPU budget allows ${capacity.active} of ${capacity.wanted} concurrent case jobs`);
 // Of a selection, the corpus's parts of the cases it selected, none where
 // it selected none, and the metamorphic sample's where it selected it.
 const assigned = casePoolJobs(index, count, cores)
@@ -114,7 +123,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.exit(1);
   });
 }
+const spans: { part: string; start: number; seconds: number; code: number; bun: boolean; counts: ReturnType<typeof junitCounts> }[] = [];
 const run = async (args: string[], env: Record<string, string> = {}) => {
+  const started = performance.now();
   const suite = Bun.spawn([process.execPath, "test", ...args], {
     stdout: "inherit",
     stderr: "inherit",
@@ -130,6 +141,8 @@ const run = async (args: string[], env: Record<string, string> = {}) => {
   const code = (await suite.exited) ?? 1;
   clearTimeout(stop);
   running.delete(suite.pid);
+  const xml = args.find((a) => a.startsWith("--reporter-outfile="))?.slice("--reporter-outfile=".length);
+  if (xml) spans.push({ part: xml.split("/").pop()!.replace(/\.xml$/, ""), start: (started - began) / 1000, seconds: wall(started), code, bun: true, counts: junitCounts(xml) });
   return code;
 };
 const ignored = [...Object.values(caseFiles), ...browsers, ...(atNight ? [] : nightly)].map((file) => `--path-ignore-patterns=${file}`);
@@ -140,7 +153,7 @@ const ignored = [...Object.values(caseFiles), ...browsers, ...(atNight ? [] : ni
 // failing tests of (scripts/attribute.ts), each made where its directory
 // is (`junitReport`).
 const junitDir = join(root, junitReports);
-const junit = (name: string) => (atNight || selectionArg ? junitReport(junitDir, name) : []);
+const junit = (name: string) => profile && !atNight && !selectionArg ? junitReport(profile + ".junit", name) : (atNight || selectionArg ? junitReport(junitDir, name) : []);
 const of = `${index}-of-${count}`;
 let restRunning = true;
 // Of a selection, the files it selected but the case files' and the
@@ -165,7 +178,7 @@ const cases = await new Promise<number[]>((done) => {
   let next = 0;
   let active = 0;
   const fill = () => {
-    while (next < caseJobs.length && active < casePoolWidth(cores, restRunning)) {
+    while (next < caseJobs.length && active < admission(casePoolWidth(cores, restRunning), slots).active) {
       const { file, part, report } = caseJobs[next++]!;
       if (Date.now() >= deadline) {
         codes.push(1);
@@ -176,7 +189,8 @@ const cases = await new Promise<number[]>((done) => {
       const started = performance.now();
       void run([file, ...(report ?? junit(name))], { RUST_JS_CASES: part }).then((code) => {
         const kind = file === caseFiles.corpus ? measured.pool.corpus : measured.pool.metamorphic;
-        kind.seconds += wall(started);
+        const seconds = wall(started);
+        kind.seconds += seconds;
         measured.pool.wall = wall(began);
         codes.push(code);
         active--;
@@ -201,9 +215,10 @@ measured.browsers = { wall: pageFiles.length === 0 ? 0 : wall(paged), files: pag
 // them, beside which the measures are kept.
 watchdog.kill();
 const verified = schedule?.finish(!process.env.BLESS && cases.every((code) => code === 0));
-measured.pool.corpus.cases = verified ? Object.keys(verified).length : 0;
+measured.pool.corpus.cases = verified ? Object.keys(verified.times).length : 0;
 const receipt = process.argv.find((arg) => arg.startsWith("--forge-receipt="))?.slice("--forge-receipt=".length);
-if (receipt && verified && !restCode && !pages) writeFileSync(receipt, JSON.stringify(verified), { flag: "wx" });
+if (profile) writeFileSync(profile, JSON.stringify({ ...setup, tests: wall(began), spans, capacity, cache: verified?.cache, files: everyFile.length, verified: verified && Object.keys(verified.times).length }), { flag: "wx" });
+if (receipt && verified && !restCode && !pages) writeFileSync(receipt, JSON.stringify({ ...verified, spans, capacity, setup }), { flag: "wx" });
 // Of the timings file, bun's times of the files it ran and what it held
 // before of the rest (`timingsKept`), never the plan's it read; none where
 // bun wrote none, a run stopped at its deadline.

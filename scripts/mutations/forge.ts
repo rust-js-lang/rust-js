@@ -1,6 +1,22 @@
 import type { Mutation } from "../mutations";
 export const mutations: Mutation[] = [
   {
+    name: "forge-skips-pass",
+    breaks: "a skipped test counts as passing",
+    file: "scripts/forge.ts",
+    find: "passed: Number(summary[1]),",
+    replace: "passed: Number(summary[1]) + skipped,",
+    tests: ["test/forge.test.ts", "-t", "a check counts"],
+  },
+  {
+    name: "forge-ignores-memory",
+    breaks: "the pool starts all the jobs its cores allow when memory only holds some of them",
+    file: "scripts/forge.ts",
+    find: "Math.max(1, Math.min(wanted, slots))",
+    replace: "wanted",
+    tests: ["test/forge.test.ts", "-t", "memory pressure limits"],
+  },
+  {
     name: "forge-all-hosts-take-first",
     breaks: "all machines take the first runner's share, duplicating some cases and omitting others",
     file: "scripts/forge.ts",

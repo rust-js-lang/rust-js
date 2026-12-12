@@ -17,7 +17,10 @@ if (!names.length || names.some((name) => !all.includes(name)) || new Set(names)
 const expected = shard(names, index, count);
 if (existsSync(output)) throw new Error("receipt already exists");
 for (const key of Object.keys(process.env)) if (key === "BLESS" || key.startsWith("RUST_JS_")) delete process.env[key];
+const began = performance.now();
 holdLease("forge", { limit: 1500 });
+const elapsed = () => (performance.now() - began) / 1000;
+const lease = elapsed();
 mkdirSync("target", { recursive: true });
 const dir = mkdtempSync(join(root, "target", "forge-selection-"));
 function command(args: string[]) {
@@ -31,17 +34,31 @@ try {
   const selection = join(dir, "selection.json");
   const report = join(dir, "report.json");
   writeFileSync(selection, JSON.stringify({ all: false, files: [], cases: names }));
+  let artifacts = 0;
+  let fresh = 0;
   if (process.env.FORGE_BINARY_SHA256) {
     if (digest(compiler) !== process.env.FORGE_BINARY_SHA256) throw new Error("compiler digest mismatch");
-  } else command(["cargo", "build", "--locked"]);
+  } else {
+    const messages = command(["cargo", "build", "--locked", "--message-format=json-render-diagnostics"]);
+    for (const line of messages.split("\n")) {
+      const event = JSON.parse(line);
+      if (event.reason === "compiler-artifact") {
+        artifacts++;
+        if (event.fresh) fresh++;
+      }
+    }
+  }
+  const build = elapsed() - lease;
   const binary = digest(compiler);
+  const testing = elapsed();
   const child = Bun.spawn([process.execPath, "scripts/test.ts", "--shard=" + part, "--selection=" + selection, "--forge-receipt=" + report], {
     env: { ...process.env, RUST_JS_COMPILER: compiler }, stdout: "inherit", stderr: "inherit",
   });
   if (await child.exited !== 0) throw new Error("corpus failed");
-  const times = JSON.parse(readFileSync(report, "utf8"));
+  const tests = elapsed() - testing;
+  const { times, spans, cache, capacity, setup } = JSON.parse(readFileSync(report, "utf8"));
   if (JSON.stringify(Object.keys(times).sort()) !== JSON.stringify(expected) || binary !== digest(compiler)) throw new Error("invalid corpus evidence or changed compiler");
-  writeFileSync(output, JSON.stringify({ part, binary, bun: Bun.version, node: command(["node", "--version"]), rustc: command(["rustc", "-vV"]), times }), { flag: "wx" });
+  writeFileSync(output, JSON.stringify({ part, binary, profile: { available: all.length, selected: expected.length, lease, build, tests, artifacts, fresh, shared: !!process.env.FORGE_BINARY_SHA256, stores: setup.stores, compiles: setup.compiles, spans, cache, capacity }, bun: Bun.version, node: command(["node", "--version"]), rustc: command(["rustc", "-vV"]), times }), { flag: "wx" });
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

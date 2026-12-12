@@ -20,6 +20,7 @@ import { basename, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { build } from "vite";
 
+import { compileStats } from "./compiles";
 import { excerpt } from "./child";
 import { cases, corpus, directives, type Directives } from "./corpus-cases";
 import { same, type Outcome } from "./oracle";
@@ -367,6 +368,8 @@ firstPart("every snapshot in the corpus is the JS of a case that runs", () => {
 const owned = ownsTimes("corpus");
 let failedCases = 0;
 afterAll(() => {
+  const assigned = /^\d+\/\d+=(.+)$/.exec(process.env.RUST_JS_CASES ?? "");
+  if (assigned) writeFileSync(assigned[1] + ".stats", JSON.stringify(compileStats));
   if (owned) devTimes("corpus", { started: 0, selection: `${caseShard(cases).length} cases`, ok: failedCases === 0, note: failedCases ? `${failedCases} failed` : "" });
 });
 

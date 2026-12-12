@@ -3,6 +3,14 @@ import type { Mutation } from "../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "compile-restore-damaged",
+    breaks: "a corrupted cache entry can replace the JS being checked",
+    file: "test/compiles.ts",
+    find: "if (entry.checksum !== checksum(entry, files)) throw",
+    replace: "if (false) throw",
+    tests: ["test/compiles.test.ts", "-t", "a damaged JS output"],
+  },
+  {
     name: "compile-key-lease",
     breaks: "moving the same work to another process recompiles it solely because the lease PID changed",
     file: "test/compiles.ts",
