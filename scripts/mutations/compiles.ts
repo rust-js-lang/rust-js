@@ -3,6 +3,14 @@ import type { Mutation } from "../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "compile-key-app-seed",
+    breaks: "a new check process loses every kept compile when its app fixture directory changes",
+    file: "test/compiles.ts",
+    find: '"RUST_JS_APPS_SEED", ',
+    replace: "",
+    tests: ["test/compiles.test.ts", "-t", "a compile is given again only"],
+  },
+  {
     name: "compile-restore-damaged",
     breaks: "a corrupted cache entry can replace the JS being checked",
     file: "test/compiles.ts",

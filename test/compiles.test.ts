@@ -68,7 +68,9 @@ test("a compile is given again only where all it's made of is the same", () => {
   expect(readFileSync(js, "utf8")).toBe(first);
   // Moving between Forge workers on this host changes the lease and job
   // metadata. Neither change affects the compilation.
-  kept([], { RUST_JS_LEASED: "12345", CODEX_TOOL_CALL_ID: "other", RUST_JS_COMMAND_NOTICE_MS: "40000", RUST_JS_STARTED: "job-a", RUST_JS_CORES: "2" });
+  kept([], { RUST_JS_APPS_SEED: "/different/check-fast/42/apps-seed" });
+  expect(ran.length).toBe(1);
+  kept([], { CARGO_BUILD_JOBS: "7", RUST_TEST_THREADS: "7", RUST_JS_TIMED_OTHERS: "3", RUST_JS_LEASED: "12345", CODEX_TOOL_CALL_ID: "other", RUST_JS_COMMAND_NOTICE_MS: "40000", RUST_JS_STARTED: "job-a", RUST_JS_CORES: "2" });
   expect(ran.length).toBe(1);
   // A file it read changed, which only its record names.
   writeFileSync(join(dir, "text.txt"), "second");
@@ -546,13 +548,15 @@ test("a damaged JS output is never published and its replacement is reused", () 
 test("an env read of a scheduler variable keeps the program out of the compile cache", () => {
   const dir = fixture("scheduler-env");
   const source = join(dir, "lib.rs");
-  writeFileSync(source, 'pub const ID: Option<&str> = option_env!("RUST_JS_CORES");\n');
-  const { ran, compile, own } = counting();
-  const cmd = [compiler, source, "-o", join(dir, "lib.js"), "--", "-Awarnings"];
-  for (let n = 0; n < 2; n++) {
-    let reason = "";
-    expect(keptCompile(cmd, root, own, compile, room, (why) => (reason = why)).code).toBe(0);
-    expect(reason).toContain("env!");
+  for (const name of ["RUST_JS_CORES", "RUST_JS_APPS_SEED", "RUST_TEST_THREADS", "CARGO_BUILD_JOBS", "RUST_JS_TIMED_OTHERS"]) {
+    writeFileSync(source, `pub const ID: Option<&str> = option_env!("${name}");\n`);
+    const { ran, compile, own } = counting();
+    const cmd = [compiler, source, "-o", join(dir, "lib.js"), "--", "-Awarnings"];
+    for (let n = 0; n < 2; n++) {
+      let reason = "";
+      expect(keptCompile(cmd, root, own, compile, room, (why) => (reason = why)).code).toBe(0);
+      expect(reason).toContain("env!");
+    }
+    expect(ran.length).toBe(2);
   }
-  expect(ran.length).toBe(2);
 });

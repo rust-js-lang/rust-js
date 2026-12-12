@@ -1,6 +1,6 @@
 # Tests at a glance
 
-Changed on 2026-12-12 (ADR 1220). The seven tests in test/forge.test.ts cover heterogeneous shard membership, duration balancing, incomplete receipts, fleet coverage, memory limits and incomplete jobs and summaries. test/compiles.test.ts checks reuse across metadata changes, environment dependencies and damaged entries.
+Changed on 2026-12-12 (ADR 1220). The seven tests in test/forge.test.ts cover heterogeneous shard membership, duration balancing, incomplete receipts, fleet coverage, memory limits and incomplete jobs and summaries. test/compiles.test.ts checks reuse across metadata changes, environment dependencies and damaged entries. The v5 regression changes the per-process fixture path and job budget, and exercises each excluded variable with option_env!.
 
 Changed on 2026-12-11 (nightly #2757, ADR 1219 amended): corpus gains `boxed_function_beside_generic_code_holding_every_box_apart`, a closure boxed as a `dyn FnMut` and given through generic code, a `dyn Fn`'s, a function item's and a `fn` pointer's box beside generic code's `Box<T>` that holds every box apart, a crash before in both builds (the push check's metamorphic `dyn-fn` rewrite of `box_made_uninit_held_apart`), against native after in both; one mutation; the corpus row recounted, 3,223 (`ls test/corpus/*.rs | wc -l`).
 

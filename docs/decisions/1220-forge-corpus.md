@@ -70,3 +70,14 @@ A Forge invocation owns its own record, so the child returns a profile
 instead. Keep counts from complete Bun summaries or JUnit separate from
 verified case names. Missing counts remain unknown. Diagnostic write
 failures do not turn a failing run green or invalidate a passing check.
+
+## Amendment 2026-12-12. A check's fixture directory
+
+A fast check builds its app fixtures under a path containing its PID.
+A second check of unchanged compiler sources missed all 9,420 eligible
+corpus compiles. Changing just RUST_JS_APPS_SEED in a focused regression
+also forced an extra compile. Version 5 leaves that variable and the
+CARGO_BUILD_JOBS, RUST_TEST_THREADS and RUST_JS_TIMED_OTHERS counters
+out of direct compile keys. A program reading any of them still bypasses
+reuse. The layout bump prevents old entries for absent variables from
+aliasing new requests. Cargo and app fixture builds keep their own inputs.

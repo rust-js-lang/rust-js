@@ -41,7 +41,9 @@ export const compileCache = join(target, "compile-cache");
 // Entries made before Forge could include an option_env! of an absent
 // scheduling variable. Rebuild them once under the expanded exclusion.
 // v4 also binds the ordered output paths and bytes to the entry.
-const VERSION = 4;
+// v5 ignores the per-process app seed, job limits and timing counter.
+// Scripts can change them for each job without changing the program.
+const VERSION = 5;
 export const cacheLayout = `v${VERSION}`;
 const store = join(compileCache, cacheLayout);
 
@@ -55,7 +57,7 @@ export const capBytes = (env: Record<string, string | undefined> = {}) => Number
  * a check's job's share of the cores, its part of the cases, the compiler
  * by its path, which a check links anew each run, which run logs the
  * times (scripts/devTimes.ts), and the shell's. */
-export const unread = ["RUST_JS_LEASED", "CODEX_TOOL_CALL_ID", "RUST_JS_COMMAND_NOTICE_MS", "RUST_JS_STARTED", "RUST_JS_CORES", "RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
+export const unread = ["RUST_JS_LEASED", "RUST_JS_APPS_SEED", "RUST_JS_TIMED_OTHERS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "CODEX_TOOL_CALL_ID", "RUST_JS_COMMAND_NOTICE_MS", "RUST_JS_STARTED", "RUST_JS_CORES", "RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
 
 const sha = (...parts: (string | Uint8Array)[]) => {
   const hash = createHash("sha256");
