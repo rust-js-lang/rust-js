@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { runSync, type Exit } from "./child";
 import { bytesOf, freeBytes } from "../tooling/bounded.js";
 import { floorBytes } from "./bounded";
-import { capBytes, compileCache, currentBuild, keptCompile, parseRecord, prune, unread } from "./compiles";
+import { cacheLayout, capBytes, compileCache, currentBuild, keptCompile, parseRecord, prune, unread } from "./compiles";
 import { target } from "./packages-of";
 import { buildCompiler, compiler, fixture, root } from "./support";
 import { compilerRustFiles } from "../scripts/compiler-crates";
@@ -65,6 +65,10 @@ test("a compile is given again only where all it's made of is the same", () => {
   expect(kept().code).toBe(0);
   expect(ran.length).toBe(1);
   expect(readFileSync(js, "utf8")).toBe(first);
+  // Moving between Forge workers on this host changes the lease and job
+  // metadata. Neither change affects the compilation.
+  kept([], { RUST_JS_LEASED: "12345", RUST_JS_STARTED: "job-a", RUST_JS_CORES: "2" });
+  expect(ran.length).toBe(1);
   // A file it read changed, which only its record names.
   writeFileSync(join(dir, "text.txt"), "second");
   kept();
@@ -296,7 +300,7 @@ test("a kept compile is counted by its blocks on the disk, so a store pruned to 
       return false;
     }
   };
-  const kept = entries(join(compileCache, "v2")).filter((at) => ownEntry(at) && (statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= started);
+  const kept = entries(join(compileCache, cacheLayout)).filter((at) => ownEntry(at) && (statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= started);
   expect(kept.length).toBeGreaterThan(0);
   for (const at of kept) expect(Number(/-(\d+)$/.exec(at)?.[1])).toBe(bytesOf(at));
   // Five of it in a store of its own, pruned to the room of two and a half:
@@ -305,13 +309,13 @@ test("a kept compile is counted by its blocks on the disk, so a store pruned to 
   const each = bytesOf(kept[0]!);
   const name = kept[0]!.split("/").at(-1)!;
   for (let i = 0; i < 5; i++) {
-    const at = join(cache, "v2", "current", `k${i}`, name);
+    const at = join(cache, cacheLayout, "current", `k${i}`, name);
     cpSync(kept[0]!, at, { recursive: true });
     utimesSync(at, 1_000 + i, 1_000 + i);
   }
   const cap = Math.floor(2.5 * each);
   expect(prune({ root: cache, current: "current", cap, free: () => Infinity }).removed).toBe(3);
-  const left = entries(join(cache, "v2"));
+  const left = entries(join(cache, cacheLayout));
   expect(left.length).toBe(2);
   expect(left.reduce((sum, at) => sum + bytesOf(at), 0)).toBeLessThanOrEqual(cap);
 });
@@ -319,7 +323,7 @@ test("a kept compile is counted by its blocks on the disk, so a store pruned to 
 test("what's kept is bounded: another build's dropped, then the least recently used past the cap", () => {
   const cache = join(fixture("bounded"), "compile-cache");
   const entry = (build: string, key: string, name: string, bytes: number, used: number) => {
-    const at = join(cache, "v2", build, key, `${name}-${bytes}`);
+    const at = join(cache, cacheLayout, build, key, `${name}-${bytes}`);
     mkdirSync(at, { recursive: true });
     writeFileSync(join(at, "0"), Buffer.alloc(bytes));
     utimesSync(at, used, used);
@@ -353,7 +357,7 @@ test("what's kept is bounded: another build's dropped, then the least recently u
 // named otherwise was read as a kept compile with no size, `NaN` (#2107).
 test("the store's other names are dot-names, which pruning neither counts nor removes as kept compiles", () => {
   const cache = join(fixture("dot-names"), "compile-cache");
-  const key = join(cache, "v2", "current", "k");
+  const key = join(cache, cacheLayout, "current", "k");
   const kept = join(key, "a-100");
   mkdirSync(kept, { recursive: true });
   writeFileSync(join(kept, "0"), Buffer.alloc(100));
@@ -369,7 +373,7 @@ test("the store's other names are dot-names, which pruning neither counts nor re
 // compile is, till a prune an hour on removes what's left (#2107).
 test("a compile being built counts in the store's size till a prune an hour on removes it", () => {
   const cache = join(fixture("building-counted"), "compile-cache");
-  const key = join(cache, "v2", "current", "k");
+  const key = join(cache, cacheLayout, "current", "k");
   const building = join(key, ".building-1-young");
   mkdirSync(building, { recursive: true });
   writeFileSync(join(building, "0"), Buffer.alloc(8192));
@@ -496,7 +500,7 @@ test("an entry another build kept is never given again", () => {
   let why: string | undefined;
   expect(keptCompile(cmd, root, own, compile, room, (said) => (why = said)).code).toBe(0);
   expect(why).toBeUndefined();
-  const store = join(compileCache, "v2");
+  const store = join(compileCache, cacheLayout);
   const mine = readdirSync(store)
     .filter((build) => !build.startsWith("."))
     .flatMap((build) => readdirSync(join(store, build)).map((key) => join(store, build, key)))

@@ -1089,19 +1089,19 @@ export function expectSnapshot(
  * `check:fast` picks them (scripts/testMap.ts, #877). A file naming one
  * that isn't a case of `known`, the corpus's for a runner of some of them,
  * is refused, naming each (`refuseUnmatched`): one of paths ran nothing,
- * and passed. */
+ * and passed. Forge gives an already assigned list as i/n=<file>. The
+ * ordinal still owns firstPart, but the list must not be dealt twice. */
 export function caseShard<T extends string>(cases: T[], known: readonly string[] = cases): T[] {
   const given = process.env.RUST_JS_CASES ?? "1/1";
-  const split = given.indexOf(":");
+  const split = given.search(/[:=]/);
   const [i, n] = (split < 0 ? given : given.slice(0, split)).split("/").map(Number);
   if (split < 0) return shard(cases, i, n);
   const named = new Set(readFileSync(given.slice(split + 1), "utf8").split("\n").filter(Boolean));
   refuseUnmatched([...named], new Set(known), { list: `RUST_JS_CASES=${given}`, what: "corpus cases" });
-  return shard(
-    cases.filter((name) => named.has(name)),
-    i,
-    n,
-  );
+  const selected = cases.filter((name) => named.has(name));
+  if (given[split] !== "=") return shard(selected, i, n);
+  shard([], i, n); // validate the ordinal even for an empty assignment
+  return selected;
 }
 
 /** What isn't a case runs in the first part alone. */

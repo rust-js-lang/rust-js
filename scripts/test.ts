@@ -10,10 +10,11 @@
 // `--selection=<file>`, a selection the selector wrote (scripts/select.ts,
 // CI's `plan`), runs only the files and the corpus's cases it selected,
 // unless it's `all`.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
 
+import { forge } from "./forge";
 import { stopGroup } from "../test/child";
 import { currentBuild, prune } from "../test/compiles";
 import { pruneKeptStores } from "../test/kept";
@@ -58,12 +59,7 @@ const shard = process.argv.slice(2).filter((arg) => arg.startsWith("--shard="));
 const selectionArg = process.argv.find((arg) => arg.startsWith("--selection="))?.slice("--selection=".length);
 const selection: { all: boolean; files: string[]; cases: string[] } | undefined = selectionArg ? JSON.parse(readFileSync(selectionArg, "utf8")) : undefined;
 const selected = selection && !selection.all ? selection : undefined;
-const caseList = join(root, "target", "selected-cases.txt");
-if (selected) {
-  mkdirSync(join(root, "target"), { recursive: true });
-  writeFileSync(caseList, selected.cases.map((name) => `${name}\n`).join(""));
-  console.log(`the selection: ${selected.files.length} test files, ${selected.cases.length} corpus cases`);
-}
+if (selected) console.log(`the selection: ${selected.files.length} test files, ${selected.cases.length} corpus cases`);
 // The files of cases, the corpus and the metamorphic sample, in small
 // parts, each a process of its own, through one pool beside the rest
 // (scripts/shard.ts's `casePoolWidth`): a file of 1,300 cases one after
@@ -79,9 +75,15 @@ const { index, count } = shardArg(shard) ?? { index: 1, count: 1 };
 const { cores } = machine();
 // Of a selection, the corpus's parts of the cases it selected, none where
 // it selected none, and the metamorphic sample's where it selected it.
-const caseJobs = casePoolJobs(index, count, cores)
-  .filter(({ file }) => !selected || (file === caseFiles.corpus ? selected.cases.length > 0 || selected.files.includes(file) : selected.files.includes(file)))
-  .map((job) => (selected && job.file === caseFiles.corpus ? { ...job, part: `${job.part}:${caseList}` } : job));
+const assigned = casePoolJobs(index, count, cores)
+  .filter(({ file }) => !selected || (file === caseFiles.corpus ? selected.cases.length > 0 || selected.files.includes(file) : selected.files.includes(file)));
+const corpusNames = selected?.cases ?? readdirSync(join(root, "test", "corpus")).filter((name) => name.endsWith(".rs"));
+const width = Math.min(assigned.filter((job) => job.file === caseFiles.corpus).length, Math.max(1, Math.ceil(corpusNames.length / count / 8)));
+const schedule = width ? forge(root, corpusNames, index, count, width, atNight || selectionArg ? join(root, junitReports) : undefined) : undefined;
+const caseJobs = [
+  ...assigned.filter((job) => job.file !== caseFiles.corpus).map((job) => ({ ...job, report: undefined })),
+  ...(schedule?.parts ?? []).map(({ part, args }) => ({ file: caseFiles.corpus, part, report: args })),
+];
 // How long each file took, this checkout's, and the last CI run's shards'
 // where `bun scripts/ci.ts test-timings` put them: the shards are dealt by
 // them all, and `bun test --parallel` starts the slowest first by them,
@@ -164,7 +166,7 @@ const cases = await new Promise<number[]>((done) => {
   let active = 0;
   const fill = () => {
     while (next < caseJobs.length && active < casePoolWidth(cores, restRunning)) {
-      const { file, part } = caseJobs[next++]!;
+      const { file, part, report } = caseJobs[next++]!;
       if (Date.now() >= deadline) {
         codes.push(1);
         continue;
@@ -172,7 +174,7 @@ const cases = await new Promise<number[]>((done) => {
       active++;
       const name = `${file === caseFiles.corpus ? "corpus" : "metamorphic"}-${part}`;
       const started = performance.now();
-      void run([file, ...junit(name)], { RUST_JS_CASES: part }).then((code) => {
+      void run([file, ...(report ?? junit(name))], { RUST_JS_CASES: part }).then((code) => {
         const kind = file === caseFiles.corpus ? measured.pool.corpus : measured.pool.metamorphic;
         kind.seconds += wall(started);
         measured.pool.wall = wall(began);
@@ -197,9 +199,11 @@ measured.browsers = { wall: pageFiles.length === 0 ? 0 : wall(paged), files: pag
 // The corpus's cases its parts ran, a `1/count` of those selected, or of
 // every case; and the rest's files' recorded seconds, as `bun test` wrote
 // them, beside which the measures are kept.
-const ranCorpus = caseJobs.some((job) => job.file === caseFiles.corpus);
-const corpusCases = selected ? selected.cases.length : readdirSync(join(root, "test", "corpus")).filter((name) => name.endsWith(".rs")).length;
-measured.pool.corpus.cases = ranCorpus ? Math.round(corpusCases / count) : 0;
+watchdog.kill();
+const verified = schedule?.finish(!process.env.BLESS && cases.every((code) => code === 0));
+measured.pool.corpus.cases = verified ? Object.keys(verified).length : 0;
+const receipt = process.argv.find((arg) => arg.startsWith("--forge-receipt="))?.slice("--forge-receipt=".length);
+if (receipt && verified && !restCode && !pages) writeFileSync(receipt, JSON.stringify(verified), { flag: "wx" });
 // Of the timings file, bun's times of the files it ran and what it held
 // before of the rest (`timingsKept`), never the plan's it read; none where
 // bun wrote none, a run stopped at its deadline.
@@ -209,5 +213,4 @@ if (keptHere !== undefined && rest.length > 0) {
   measured.recorded = rest.reduce((sum, file) => sum + (kept.files?.[file] ?? 0) / 1000, 0);
   writeFileSync(written, `${JSON.stringify({ ...kept, shard: measured }, null, 2)}\n`);
 }
-watchdog.kill();
 process.exit(restCode || cases.find((code) => code !== 0) || pages);

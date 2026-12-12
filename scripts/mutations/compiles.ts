@@ -3,6 +3,14 @@ import type { Mutation } from "../mutations";
 
 export const mutations: Mutation[] = [
   {
+    name: "compile-key-lease",
+    breaks: "moving the same work to another process recompiles it solely because the lease PID changed",
+    file: "test/compiles.ts",
+    find: 'export const unread = ["RUST_JS_LEASED", ',
+    replace: 'export const unread = [',
+    tests: ["test/compiles.test.ts", "-t", "a compile is given again only"],
+  },
+  {
     name: "kept-compile-counted-by-lengths",
     breaks: "a kept compile is counted by its files' lengths, not the blocks it takes, `entry.json`'s left out, so a store `prune` holds to its 2 GiB cap takes 5 on the disk (ADR 1118, amended)",
     file: "test/compiles.ts",

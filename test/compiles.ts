@@ -38,8 +38,11 @@ import { buildOf, compiler as testsCompiler } from "./support";
 /** Where compiles are kept, and the layout's version, which a change to
  * the layout or the key bumps. */
 export const compileCache = join(target, "compile-cache");
-const VERSION = 2;
-const store = join(compileCache, `v${VERSION}`);
+// Entries made before Forge could include an option_env! of an absent
+// scheduling variable. Rebuild them once under the expanded exclusion.
+const VERSION = 3;
+export const cacheLayout = `v${VERSION}`;
+const store = join(compileCache, cacheLayout);
 
 /** The most it keeps: 2 GB, or `RUST_JS_COMPILE_CACHE_MB`; 0 keeps none,
  * and a compile given it in its environment is neither kept nor found, as
@@ -51,7 +54,7 @@ export const capBytes = (env: Record<string, string | undefined> = {}) => Number
  * a check's job's share of the cores, its part of the cases, the compiler
  * by its path, which a check links anew each run, which run logs the
  * times (scripts/devTimes.ts), and the shell's. */
-export const unread = ["RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
+export const unread = ["RUST_JS_LEASED", "RUST_JS_STARTED", "RUST_JS_CORES", "RUST_JS_LOAD_SCALE", "RUST_JS_CASES", "RUST_JS_COMPILER", "RUST_JS_COMPILE_CACHE_MB", "RUST_JS_KEEP_FIXTURES", "RUST_JS_COMPILE_TIMEOUT", "RUST_JS_TIMED_BY", "RUST_JS_DEV_TIMES", "BUN_TEST_WORKER_ID", "_", "PWD", "OLDPWD", "SHLVL"];
 
 const sha = (...parts: (string | Uint8Array)[]) => {
   const hash = createHash("sha256");
@@ -513,10 +516,10 @@ export function prune({ cap = capBytes(), current, free, root = compileCache }: 
   size: number;
   builds: number;
 } {
-  const store = join(root, `v${VERSION}`);
+  const store = join(root, cacheLayout);
   let builds = 0;
   for (const name of existsSync(root) ? readdirSync(root) : []) {
-    if (/^v\d+$/.test(name) && name !== `v${VERSION}`) rmSync(join(root, name), { recursive: true, force: true });
+    if (/^v\d+$/.test(name) && name !== cacheLayout) rmSync(join(root, name), { recursive: true, force: true });
   }
   if (current !== undefined && existsSync(store)) {
     for (const build of readdirSync(store)) {

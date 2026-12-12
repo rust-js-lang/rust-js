@@ -566,6 +566,31 @@ What keeps them there:
   the next builds; and each mutant's run stops at its first failure
   (`bun test --bail`), which is the answer (ADR 1031, amended).
 
+## Forge on a workstation and on CI
+
+The corpus in `bun run check:fast` and `bun run test` uses the same scheduler
+as the parallel Actions test jobs. It learns local durations in
+`target/forge/seconds.json`. Delete that file to forget the timings. With no
+history it balances by count. Test outcomes still come from the corpus harness.
+
+For the corpus alone, run from the Rust.js root with dependencies installed.
+Give the receipt a new path each time. Use the same commit and denominator
+on every machine. A focused run takes case filenames after the receipt path.
+
+```sh
+bun scripts/forgeRun.ts 1/1 target/local.json
+bun scripts/forgeRun.ts 1/1 target/focused.json adapter_drops.rs
+# On two separate workers, respectively
+bun scripts/forgeRun.ts 1/2 target/first.json
+bun scripts/forgeRun.ts 2/2 target/second.json
+```
+
+The standalone runner waits for the machine turn, builds the debug compiler
+once, then uses the ordinary native, Bun and Node comparisons. The separate
+Forge CLI automates SSH placement and receipt verification. No private
+service or credentials are required for the in-tree scheduler.
+See [ADR 1220](docs/decisions/1220-forge-corpus.md).
+
 ## Keeping the loop fast
 
 The loop is part of the product: a slow step is paid on every change, by

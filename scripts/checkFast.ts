@@ -17,6 +17,7 @@
 // `--all` is the check before a push: `test/ci.test.ts` holds it to
 // check.yml, each command its jobs run one of `jobs`' or one `leftToCi`
 // names, and each test file its suite runs one a job here runs (#732).
+import { forge } from "./forge";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
@@ -1297,7 +1298,14 @@ if (import.meta.main) {
   const clock: Clock = { began: Date.now(), samples: [] };
   const logs = checkLogRun();
   const listed = given === undefined ? check.jobs : check.jobs.filter((job) => job.cmd[0] === "bun" && job.cmd[1] === "test");
+  const corpus = listed.filter((job) => job.cmd[2] === "test/corpus.test.ts" && job.name.startsWith("corpus "));
+  const schedule = corpus.length ? forge(root, picked?.cases ?? cases, 1, 1, corpus.length) : undefined;
+  schedule?.parts.forEach(({ part, args }, i) => {
+    corpus[i]!.env.RUST_JS_CASES = part;
+    corpus[i]!.cmd.push(...args);
+  });
   const results = await run(listed, compiler, cores, clock, logs, given === undefined ? jobTimesStore : join(own, "job-times"), leaseStore, args.includes("--fail-fast"));
+  schedule?.finish(results.every((r) => !r.cut && r.code === 0));
   const failed = results.filter((r) => r.code !== 0 && !r.cut);
   profiled(results, clock.samples, args.includes("--profile"));
   // The prunes beside the jobs, said as they've ended: one that failed
